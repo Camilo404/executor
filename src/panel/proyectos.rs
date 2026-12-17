@@ -34,7 +34,10 @@ impl Panel {
             url: None,
             puerto_ocupado: None,
             falta_programa: None,
+            dueno_puerto: None,
             pgid: None,
+            entrada: None,
+            historial_entrada: Vec::new(),
             reiniciar: false,
             inicio: None,
             ultima: None,
@@ -176,6 +179,9 @@ impl Panel {
     /// Rehace lo que depende del proyecto a la vista: búsqueda y ajustes.
     fn al_cambiar_de_proyecto(&mut self, cx: &mut Context<Self>) {
         self.recalcular_busqueda();
+        self.salto_error = None;
+        self.posicion_historial = None;
+        self.campo_entrada.update(cx, |c, cx| c.poner_texto("", cx));
         if self.ajustes {
             self.cargar_ajustes(cx);
         }

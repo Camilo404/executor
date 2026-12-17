@@ -116,6 +116,28 @@ pub fn boton_barra(
         .child(texto.into())
 }
 
+/// Botón de la barra del registro con un color propio (rojo para los errores, por ejemplo).
+pub fn boton_barra_de(
+    id: impl Into<ElementId>,
+    texto: impl Into<SharedString>,
+    hex: u32,
+) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .h(px(22.))
+        .px_2()
+        .rounded_md()
+        .text_xs()
+        .cursor_pointer()
+        .text_color(alfa(hex, 0.85))
+        .hover(move |s| s.bg(alfa(hex, 0.12)).text_color(rgb(hex)))
+        .child(texto.into())
+}
+
 /// Atajo de teclado, como un `<kbd>`.
 pub fn tecla(texto: impl Into<SharedString>) -> Div {
     div()
@@ -200,6 +222,77 @@ pub fn indicador(hex: u32, periodo: Option<u64>, id: impl Into<ElementId>) -> An
             |d, t| d.opacity(t),
         )
         .into_any_element()
+}
+
+/// Minigráfica de barras: `valores` entre 0 y 1, de la más vieja a la más
+/// nueva. Siempre ocupa `huecos` barras; si hay menos valores, se alinean a la
+/// derecha. Las barras viejas se ven más apagadas.
+pub fn minigrafica(valores: &[f32], huecos: usize, hex: u32) -> Div {
+    const ALTO: f32 = 16.;
+    let vacios = huecos.saturating_sub(valores.len());
+    let n = valores.len().max(1) as f32;
+    div()
+        .flex_none()
+        .flex()
+        .items_end()
+        .gap(px(1.))
+        .h(px(ALTO))
+        .children((0..vacios).map(|_| {
+            div()
+                .w(px(2.))
+                .h(px(1.))
+                .rounded(px(1.))
+                .bg(alfa(color::BORDE, 0.6))
+        }))
+        .children(valores.iter().enumerate().map(|(i, v)| {
+            let alto = (v.clamp(0., 1.) * ALTO).max(1.5);
+            div()
+                .w(px(2.))
+                .h(px(alto))
+                .rounded(px(1.))
+                .bg(alfa(hex, 0.3 + 0.7 * (i as f32 + 1.) / n))
+        }))
+}
+
+/// Recuadro de una métrica: etiqueta arriba, valor abajo y, si hay, una
+/// minigráfica a la derecha.
+pub fn tarjeta_metrica(
+    etiqueta: &'static str,
+    valor: impl Into<SharedString>,
+    hex: u32,
+    grafica: Option<Div>,
+) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_3()
+        .h(px(40.))
+        .px_3()
+        .rounded_lg()
+        .bg(alfa(color::NEGRO, 0.22))
+        .border_1()
+        .border_color(rgb(color::BORDE_SUAVE))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(color::TENUE))
+                        .child(etiqueta),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(hex))
+                        .child(valor.into()),
+                ),
+        )
+        .children(grafica)
 }
 
 /// Interruptor de encendido/apagado.

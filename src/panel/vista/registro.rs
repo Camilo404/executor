@@ -15,7 +15,7 @@ use crate::{
         resaltado::{Clase, Nivel},
         seleccion,
     },
-    ui::{alfa, boton_barra, caja_campo, color, interruptor},
+    ui::{alfa, boton_barra, boton_barra_de, caja_campo, color, interruptor},
 };
 
 /// Medidas de una fila, que dependen del tamaño de letra.
@@ -42,13 +42,14 @@ impl Panel {
         let total = visibles.as_ref().map_or(r.len(), Vec::len);
         let (errores, avisos, lineas) = (r.errores(), r.avisos(), r.len());
         let vacio_del_todo = r.is_empty();
+        let con_entrada = p.entrada.is_some();
         let ultimo_numero = r.fin();
         self.visibles = visibles;
 
         let tamano = self.preferencias.tamano_letra;
         let ancho_caracter = tamano * 0.62;
         let medida = Medida {
-            alto: (tamano * 1.42).round(),
+            alto: crate::panel::registro::alto_linea(tamano),
             ancho_numero: ultimo_numero.to_string().len().max(3) as f32 * ancho_caracter + 14.,
             ancho_hora: self.preferencias.horas.then_some(8. * ancho_caracter + 14.),
         };
@@ -152,7 +153,74 @@ impl Panel {
             .child(cabecera)
             .children(busqueda)
             .child(cuerpo)
+            .when(con_entrada, |d| d.child(self.barra_entrada(window, cx)))
             .into_any_element()
+    }
+
+    /// Campo para escribirle al proceso, al pie del registro.
+    fn barra_entrada(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let enfocado = self.campo_entrada.read(cx).enfocado(window);
+        let pista = if enfocado {
+            div()
+                .flex_none()
+                .text_size(px(10.5))
+                .text_color(rgb(color::TENUE))
+                .child("Enter envía · ↑ ↓ historial · Esc sale")
+        } else {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .text_size(px(10.5))
+                .text_color(rgb(color::TENUE))
+                .child("entrada del proceso")
+                .child(crate::ui::tecla("Ctrl I"))
+        };
+        div()
+            .id("barra-entrada")
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(34.))
+            .px_3()
+            .border_t_1()
+            .border_color(if enfocado {
+                alfa(color::ACENTO, 0.45)
+            } else {
+                rgb(color::BORDE_SUAVE)
+            })
+            .bg(if enfocado {
+                alfa(color::ACENTO, 0.05)
+            } else {
+                rgb(color::SUPERFICIE)
+            })
+            .text_xs()
+            .cursor_text()
+            .on_click(cx.listener(|this, _, window, cx| this.enfocar_entrada(window, cx)))
+            .child(
+                div()
+                    .font_family(self.fuente_mono.clone())
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(if enfocado {
+                        color::ACENTO
+                    } else {
+                        color::TENUE
+                    }))
+                    .child("›"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_family(self.fuente_mono.clone())
+                    .child(self.campo_entrada.clone()),
+            )
+            .child(pista)
     }
 
     fn cabecera_registro(
@@ -257,6 +325,13 @@ impl Panel {
                     .flex_wrap()
                     .items_center()
                     .gap_0p5()
+                    .when(errores > 0, |d| {
+                        d.child(
+                            boton_barra_de("ir-error", "⚠ Ir al error", color::ROJO)
+                                .child(crate::ui::tecla("F8"))
+                                .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
+                        )
+                    })
                     .child(
                         boton_barra("buscar", "⌕ Buscar", self.buscando).on_click(cx.listener(
                             |this, _, window, cx| {

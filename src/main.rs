@@ -1,5 +1,6 @@
 mod config;
 mod deteccion;
+mod difuso;
 mod formato;
 mod panel;
 mod proceso;

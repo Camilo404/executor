@@ -5,7 +5,7 @@ use gpui::{
     Window, div, prelude::*, px, rgb,
 };
 
-use super::indicador_estado;
+use super::{ANCHO_LATERAL, indicador_estado};
 use crate::panel::{Panel, modelo::*};
 use crate::{
     formato::{self, sin_esquema},
@@ -42,13 +42,27 @@ impl Render for Arrastre {
 impl Panel {
     pub(super) fn barra_lateral(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let activos = self.proyectos.iter().filter(|p| p.corriendo()).count();
+        let memoria: u64 = self
+            .proyectos
+            .iter()
+            .filter_map(|p| p.medidas.uso.map(|u| u.memoria))
+            .sum();
         let resumen = match activos {
             0 => div()
                 .text_color(rgb(color::TENUE))
                 .child("Nada en ejecución"),
             n => div()
+                .flex()
+                .gap_1()
                 .text_color(rgb(color::VERDE))
-                .child(crate::formato::plural(n, "en ejecución", "en ejecución")),
+                .child(crate::formato::plural(n, "en ejecución", "en ejecución"))
+                .when(memoria > 0, |d| {
+                    d.child(
+                        div()
+                            .text_color(rgb(color::TENUE))
+                            .child(format!("· {}", formato::bytes(memoria))),
+                    )
+                }),
         };
         let hay_ejecutables = self
             .proyectos
@@ -56,7 +70,7 @@ impl Panel {
             .any(|p| !p.corriendo() && p.comando_activo().is_some());
         let hay_activos = activos > 0 || self.proyectos.iter().any(Proyecto::esperando);
         div()
-            .w(px(244.))
+            .w(px(ANCHO_LATERAL))
             .h_full()
             .flex()
             .flex_col()
@@ -104,6 +118,33 @@ impl Panel {
                                 cx.notify();
                             })),
                     ),
+            )
+            // Buscador: abre la paleta de comandos.
+            .child(
+                div().px_3().pb_2().child(
+                    div()
+                        .id("abrir-paleta")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .h(px(30.))
+                        .px_2p5()
+                        .rounded_lg()
+                        .bg(rgb(color::SUPERFICIE))
+                        .border_1()
+                        .border_color(rgb(color::BORDE_SUAVE))
+                        .text_xs()
+                        .text_color(rgb(color::TENUE))
+                        .cursor_pointer()
+                        .hover(|s| {
+                            s.border_color(rgb(color::BORDE))
+                                .text_color(rgb(color::SECUNDARIO))
+                        })
+                        .child("⌕")
+                        .child(div().flex_1().child("Buscar o ejecutar…"))
+                        .child(tecla("Ctrl K"))
+                        .on_click(cx.listener(|this, _, window, cx| this.abrir_paleta(window, cx))),
+                ),
             )
             // Título de la sección y acciones de todos
             .child(
@@ -233,7 +274,7 @@ impl Panel {
                             .child(tecla("F5"))
                             .child("ejecutar")
                             .child(div().w_2())
-                            .child(tecla("Ctrl /"))
+                            .child(tecla("F1"))
                             .child("atajos"),
                     ),
             )

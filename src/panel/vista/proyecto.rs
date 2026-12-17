@@ -10,7 +10,10 @@ use crate::panel::{Panel, modelo::*};
 use crate::{
     formato::{self, ruta_corta, sin_esquema},
     proceso::Fin,
-    ui::{Tono, alfa, avatar, boton, boton_si, chip, color, sombra_tarjeta, tecla},
+    ui::{
+        Tono, alfa, avatar, boton, boton_si, chip, color, minigrafica, sombra_tarjeta,
+        tarjeta_metrica, tecla,
+    },
 };
 
 fn pastilla_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> gpui::Div {
@@ -193,14 +196,40 @@ impl Panel {
             .into_any_element()
         });
         let ocupado = p.puerto_ocupado.map(|puerto| {
+            // Si el dueño es otro proyecto de la lista, se dice cuál.
+            let otro = p.dueno_puerto.as_ref().and_then(|d| {
+                self.proyectos
+                    .iter()
+                    .find(|q| q.pgid.is_some() && q.pgid == d.grupo)
+                    .map(|q| q.nombre())
+            });
+            let quien = match (&p.dueno_puerto, &otro) {
+                (_, Some(nombre)) => format!("lo tiene «{nombre}», en Executor"),
+                (Some(d), None) => format!("lo tiene {} (pid {})", d.nombre, d.pid),
+                (None, None) => "otro proceso lo tiene abierto".to_string(),
+            };
             let texto = match puerto {
                 Some(n) => format!(
-                    "El puerto {n} ya está en uso: otro proceso lo tiene abierto. Ciérralo o usa otro puerto (p. ej. PORT={} en Ajustes).",
+                    "El puerto {n} ya está en uso: {quien}. Ciérralo o usa otro puerto (p. ej. PORT={} en Ajustes).",
                     n.saturating_add(1)
                 ),
                 None => "Un puerto que necesita el proceso ya está en uso.".to_string(),
             };
-            banda(color::AMARILLO, texto).into_any_element()
+            let boton_liberar = p.dueno_puerto.as_ref().map(|d| {
+                let etiqueta = match &otro {
+                    Some(nombre) => format!("Detener «{nombre}» y reintentar"),
+                    None => format!("Cerrar {} y reintentar", d.nombre),
+                };
+                boton(("liberar", id), etiqueta, Tono::Peligro)
+                    .h(px(24.))
+                    .on_click(cx.listener(move |this, _, _, cx| this.liberar_puerto(id, cx)))
+            });
+            banda(color::AMARILLO, texto)
+                .flex()
+                .items_center()
+                .gap_3()
+                .children(boton_liberar)
+                .into_any_element()
         });
 
         div()
@@ -246,43 +275,85 @@ impl Panel {
                 (Some(m), Some(t)) if m * 10 >= t => color::AMARILLO,
                 _ => color::TEXTO,
             };
-            return fila
-                .child(metrica(
+            // CPU sobre un mínimo del 20 % (o su máximo, si lo pasa), para que se vea
+            // la actividad sin que el ruido parezca un pico; memoria entre su
+            // mínimo y su máximo, para que se note si crece. Si casi no cambia,
+            // la gráfica queda plana a media altura.
+            let tope_cpu = m.historial.iter().map(|(c, _)| *c).fold(20., f32::max);
+            let cpus: Vec<f32> = m.historial.iter().map(|(c, _)| c / tope_cpu).collect();
+            let memorias: Vec<f32> = {
+                let minimo = m.historial.iter().map(|(_, b)| *b).min().unwrap_or(0) as f32;
+                let maximo = m.pico_memoria().unwrap_or(0) as f32;
+                let rango = maximo - minimo;
+                m.historial
+                    .iter()
+                    .map(|(_, b)| {
+                        if rango < maximo * 0.02 {
+                            0.5
+                        } else {
+                            0.25 + 0.75 * (*b as f32 - minimo) / rango
+                        }
+                    })
+                    .collect()
+            };
+            let grafica_cpu = (cpu_color != color::TEXTO).then_some(cpu_color);
+            let grafica_memoria = (memoria_color != color::TEXTO).then_some(memoria_color);
+            return div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(tarjeta_metrica(
                     "EN MARCHA",
                     p.inicio
                         .map_or("—".into(), |i| formato::duracion(i.elapsed())),
                     color::TEXTO,
+                    None,
                 ))
-                .child(metrica("CPU", cpu, cpu_color))
-                .child(metrica(
+                .child(tarjeta_metrica(
+                    "CPU",
+                    cpu,
+                    cpu_color,
+                    Some(minigrafica(
+                        &cpus,
+                        MUESTRAS,
+                        grafica_cpu.unwrap_or(color::ACENTO),
+                    )),
+                ))
+                .child(tarjeta_metrica(
                     "MEMORIA",
                     memoria.map_or("—".into(), formato::bytes),
                     memoria_color,
+                    Some(minigrafica(
+                        &memorias,
+                        MUESTRAS,
+                        grafica_memoria.unwrap_or(color::ACENTO_2),
+                    )),
                 ))
                 .when_some(m.uso.filter(|u| u.procesos > 1), |d, u| {
-                    d.child(metrica("PROCESOS", u.procesos.to_string(), color::TEXTO))
+                    d.child(tarjeta_metrica(
+                        "PROCESOS",
+                        u.procesos.to_string(),
+                        color::TEXTO,
+                        None,
+                    ))
                 })
                 .when(!m.puertos.is_empty(), |d| {
                     d.child(
-                        div()
-                            .flex()
-                            .items_center()
+                        tarjeta_metrica("PUERTOS", "", color::TEXTO, None)
                             .gap_1p5()
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(color::TENUE))
-                                    .child("PUERTOS"),
-                            )
                             .children(m.puertos.iter().map(|&puerto| {
                                 let url = format!("http://localhost:{puerto}");
                                 div()
                                     .id(("puerto", puerto as usize))
                                     .px_1p5()
+                                    .py_0p5()
                                     .rounded_md()
                                     .bg(alfa(color::VERDE, 0.10))
+                                    .border_1()
+                                    .border_color(alfa(color::VERDE, 0.2))
                                     .text_xs()
+                                    .font_family(self.fuente_mono.clone())
                                     .text_color(rgb(color::VERDE))
                                     .cursor_pointer()
                                     .hover(|s| s.bg(alfa(color::VERDE, 0.2)))
@@ -452,13 +523,29 @@ impl Panel {
 
 fn banda(hex: u32, texto: impl Into<SharedString>) -> gpui::Div {
     div()
+        .flex()
+        .items_center()
+        .gap_2p5()
         .px_3()
         .py_1p5()
-        .rounded_md()
+        .rounded_lg()
         .bg(alfa(hex, 0.08))
         .border_1()
         .border_color(alfa(hex, 0.25))
         .text_xs()
         .text_color(rgb(hex))
-        .child(texto.into())
+        .child(
+            div()
+                .size(px(16.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(alfa(hex, 0.18))
+                .text_size(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .child("!"),
+        )
+        .child(div().flex_1().min_w_0().child(texto.into()))
 }

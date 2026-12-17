@@ -2,11 +2,11 @@
 //! línea a línea por un canal.
 
 use std::{
-    io::{self, BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::process::{CommandExt, ExitStatusExt},
     path::Path,
-    process::{Command, Stdio},
-    sync::Mutex,
+    process::{ChildStdin, Command, Stdio},
+    sync::{Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -35,17 +35,48 @@ pub struct Ejecucion {
     /// Id del grupo de procesos: el shell y todo lo que lance.
     pub pgid: i32,
     pub eventos: UnboundedReceiver<Evento>,
+    pub entrada: Entrada,
+}
+
+/// La entrada estándar del proceso. Se escribe desde un hilo aparte para que un
+/// proceso que no lee nunca bloquee la ventana; al soltarla, el proceso recibe EOF.
+pub struct Entrada(mpsc::Sender<Vec<u8>>);
+
+impl Entrada {
+    fn nueva(mut stdin: ChildStdin) -> Self {
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            for bytes in rx {
+                if stdin.write_all(&bytes).and_then(|_| stdin.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        Entrada(tx)
+    }
+
+    /// Envía una línea (se le agrega el salto). Devuelve `false` si el proceso
+    /// ya cerró su entrada.
+    pub fn enviar_linea(&self, texto: &str) -> bool {
+        let mut bytes = texto.as_bytes().to_vec();
+        bytes.push(b'\n');
+        self.0.send(bytes).is_ok()
+    }
 }
 
 /// Ejecuta `linea` en un login shell del usuario, para que cargue su PATH
 /// (mise, nvm, etc.) y respete las versiones fijadas en la carpeta.
+///
+/// La entrada estándar queda abierta: así se le pueden mandar teclas al proceso
+/// (`r` para recargar Vite, por ejemplo) y los modos «watch» que terminan al
+/// recibir EOF (esbuild, por ejemplo) siguen vivos.
 pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Result<Ejecucion> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut hijo = Command::new(shell)
         .arg("-lc")
         .arg(linea)
         .current_dir(dir)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("NO_COLOR", "1")
@@ -59,6 +90,7 @@ pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Res
     if let Ok(mut activos) = ACTIVOS.lock() {
         activos.push(pgid);
     }
+    let entrada = Entrada::nueva(hijo.stdin.take().expect("stdin"));
     let (tx, rx) = unbounded();
     let lectores = [
         leer(hijo.stdout.take().expect("stdout"), false, tx.clone()),
@@ -82,7 +114,11 @@ pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Res
         }
         let _ = tx.unbounded_send(Evento::Termino(fin));
     });
-    Ok(Ejecucion { pgid, eventos: rx })
+    Ok(Ejecucion {
+        pgid,
+        eventos: rx,
+        entrada,
+    })
 }
 
 fn leer(
@@ -233,6 +269,20 @@ mod tests {
             eventos.last(),
             Some(Evento::Termino(Fin::Codigo(3)))
         ));
+    }
+
+    #[test]
+    fn manda_lineas_a_la_entrada() {
+        use futures::{StreamExt, executor::block_on};
+        let dir = tempfile::TempDir::new().unwrap();
+        let ej = iniciar(dir.path(), "read x; echo \"recibido $x\"", &[]).unwrap();
+        assert!(ej.entrada.enviar_linea("hola"));
+        let eventos: Vec<Evento> = block_on(ej.eventos.collect());
+        assert!(
+            eventos
+                .iter()
+                .any(|e| matches!(e, Evento::Salida { texto, .. } if texto == "recibido hola"))
+        );
     }
 
     #[test]
