@@ -1,0 +1,290 @@
+//! La lista de proyectos: agregar, quitar, elegir, ordenar y volver a detectar.
+
+use std::{path::PathBuf, time::Duration};
+
+use gpui::{Context, PathPromptOptions};
+
+use super::{Panel, modelo::*};
+use crate::{config::ProyectoGuardado, deteccion, proceso, sistema};
+
+impl Panel {
+    pub(super) fn crear_proyecto(&mut self, guardado: ProyectoGuardado) -> usize {
+        let id = self.siguiente_id;
+        self.siguiente_id += 1;
+        let ruta = guardado.ruta;
+        let carpeta = ruta
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ruta.display().to_string());
+        let deteccion = deteccion::detectar(&ruta);
+        let mut p = Proyecto {
+            id,
+            ruta,
+            carpeta: carpeta.into(),
+            alias: guardado.alias,
+            deteccion,
+            propios: guardado.propios,
+            comando: None,
+            entorno: guardado.entorno,
+            reinicio_automatico: guardado.reinicio_automatico,
+            al_abrir: guardado.al_abrir,
+            estado: Estado::Detenido,
+            lineas: Vec::new(),
+            mas_larga: 0,
+            base: 0,
+            errores: 0,
+            avisos: 0,
+            sin_leer: (0, 0),
+            url: None,
+            puerto_ocupado: None,
+            falta_programa: None,
+            pgid: None,
+            reiniciar: false,
+            inicio: None,
+            ultima: None,
+            reintentos: 0,
+            medidas: Medidas::default(),
+            _reintento: None,
+            _lector: None,
+        };
+        // Si el comando guardado ya no existe, se descarta.
+        p.comando = guardado.comando.filter(|c| p.existe_comando(c));
+        self.proyectos.push(p);
+        id
+    }
+
+    pub(super) fn agregar_carpetas(&mut self, rutas: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let mut repetidas = Vec::new();
+        let mut nuevas = 0;
+        let mut ultima = None;
+        for ruta in rutas {
+            let ruta = ruta.canonicalize().unwrap_or(ruta);
+            if !ruta.is_dir() {
+                continue;
+            }
+            if let Some(p) = self.proyectos.iter().find(|p| p.ruta == ruta) {
+                repetidas.push(p.nombre().to_string());
+                ultima = Some(p.id);
+                continue;
+            }
+            ultima = Some(self.crear_proyecto(ProyectoGuardado {
+                ruta,
+                ..Default::default()
+            }));
+            nuevas += 1;
+        }
+        if !repetidas.is_empty() {
+            self.avisar(
+                format!("Ya estaba en la lista: {}", repetidas.join(", ")),
+                TipoAviso::Info,
+                cx,
+            );
+        } else if nuevas > 1 {
+            self.avisar(
+                format!("Se agregaron {nuevas} proyectos"),
+                TipoAviso::Exito,
+                cx,
+            );
+        }
+        if let Some(id) = ultima {
+            self.seleccionar(id, cx);
+        }
+        self.guardar();
+        cx.notify();
+    }
+
+    pub(super) fn elegir_carpetas(&mut self, cx: &mut Context<Self>) {
+        let respuesta = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Agregar".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let resultado = respuesta.await;
+            this.update(cx, |this, cx| match resultado {
+                Ok(Ok(Some(rutas))) => this.agregar_carpetas(rutas, cx),
+                Ok(Err(e)) => this.avisar(
+                    format!(
+                        "No se pudo abrir el selector de carpetas: {e}. Arrastra la carpeta a la ventana."
+                    ),
+                    TipoAviso::Alerta,
+                    cx,
+                ),
+                _ => {}
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// El primer clic pide confirmación; el segundo, dentro de unos segundos, quita.
+    pub(super) fn pedir_quitar(&mut self, id: usize, cx: &mut Context<Self>) {
+        if self.confirmar_quitar == Some(id) {
+            self.confirmar_quitar = None;
+            self.quitar(id, cx);
+            return;
+        }
+        self.confirmar_quitar = Some(id);
+        self._confirmar = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            this.update(cx, |this, cx| {
+                this.confirmar_quitar = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn quitar(&mut self, id: usize, cx: &mut Context<Self>) {
+        if let Some(pgid) = self.proyecto(id).and_then(|p| p.pgid) {
+            proceso::detener(pgid);
+        }
+        let posicion = self.proyectos.iter().position(|p| p.id == id);
+        let nombre = self.proyecto(id).map(|p| p.nombre());
+        self.proyectos.retain(|p| p.id != id);
+        if self.seleccionado == Some(id) {
+            self.seleccionado = posicion
+                .and_then(|i| self.proyectos.get(i).or(self.proyectos.last()))
+                .map(|p| p.id);
+            self.al_cambiar_de_proyecto(cx);
+        }
+        if self.formulario.as_ref().is_some_and(|f| f.proyecto == id) {
+            self.formulario = None;
+        }
+        self.guardar();
+        if let Some(nombre) = nombre {
+            self.avisar(
+                format!("Se quitó «{nombre}» de la lista"),
+                TipoAviso::Info,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    pub(super) fn seleccionar(&mut self, id: usize, cx: &mut Context<Self>) {
+        if self.seleccionado != Some(id) {
+            self.seleccion = None;
+            self.seleccionado = Some(id);
+            self.seguir = true;
+            self.formulario = None;
+            self.al_cambiar_de_proyecto(cx);
+        }
+        self.marcar_leido();
+        self.bajar_al_final();
+        cx.notify();
+    }
+
+    /// Rehace lo que depende del proyecto a la vista: búsqueda y ajustes.
+    fn al_cambiar_de_proyecto(&mut self, cx: &mut Context<Self>) {
+        self.recalcular_busqueda();
+        if self.ajustes {
+            self.cargar_ajustes(cx);
+        }
+    }
+
+    pub(super) fn marcar_leido(&mut self) {
+        let activa = self.ventana_activa;
+        if let Some(id) = self.seleccionado
+            && activa
+            && let Some(p) = self.proyecto_mut(id)
+        {
+            p.sin_leer = (0, 0);
+        }
+    }
+
+    pub(super) fn elegir_comando(&mut self, id: usize, linea: String, cx: &mut Context<Self>) {
+        if let Some(p) = self.proyecto_mut(id) {
+            p.comando = Some(linea);
+        }
+        self.guardar();
+        cx.notify();
+    }
+
+    pub(super) fn volver_a_detectar(&mut self, id: usize, cx: &mut Context<Self>) {
+        if let Some(p) = self.proyecto_mut(id) {
+            p.deteccion = deteccion::detectar(&p.ruta);
+            if let Some(c) = p.comando.clone()
+                && !p.existe_comando(&c)
+            {
+                p.comando = None;
+            }
+            let total = p.deteccion.comandos.len();
+            let texto = match total {
+                0 => "No se encontró cómo ejecutarlo".to_string(),
+                n => crate::formato::plural(n, "comando detectado", "comandos detectados"),
+            };
+            self.avisar(texto, TipoAviso::Info, cx);
+        }
+        self.guardar();
+        cx.notify();
+    }
+
+    pub(super) fn mover_proyecto(&mut self, desde: usize, hasta: usize, cx: &mut Context<Self>) {
+        let (Some(i), Some(j)) = (
+            self.proyectos.iter().position(|p| p.id == desde),
+            self.proyectos.iter().position(|p| p.id == hasta),
+        ) else {
+            return;
+        };
+        if i == j {
+            return;
+        }
+        let p = self.proyectos.remove(i);
+        self.proyectos.insert(j, p);
+        self.guardar();
+        cx.notify();
+    }
+
+    pub(super) fn desplazar_seleccionado(&mut self, paso: isize, cx: &mut Context<Self>) {
+        let Some(i) = self
+            .seleccionado
+            .and_then(|id| self.proyectos.iter().position(|p| p.id == id))
+        else {
+            return;
+        };
+        let j = i.saturating_add_signed(paso).min(self.proyectos.len() - 1);
+        if i != j {
+            self.proyectos.swap(i, j);
+            self.guardar();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn mover_seleccion(&mut self, paso: isize, cx: &mut Context<Self>) {
+        let actual = self
+            .seleccionado
+            .and_then(|id| self.proyectos.iter().position(|p| p.id == id));
+        let destino = match actual {
+            Some(i) => i
+                .saturating_add_signed(paso)
+                .min(self.proyectos.len().saturating_sub(1)),
+            None => 0,
+        };
+        if let Some(id) = self.proyectos.get(destino).map(|p| p.id) {
+            self.seleccionar(id, cx);
+        }
+    }
+
+    pub(super) fn ir_a(&mut self, n: usize, cx: &mut Context<Self>) {
+        if let Some(id) = self.proyectos.get(n).map(|p| p.id) {
+            self.seleccionar(id, cx);
+        }
+    }
+
+    pub(super) fn abrir(&mut self, que: Abrir, cx: &mut Context<Self>) {
+        let Some(dir) = self.actual().map(|p| p.ruta.clone()) else {
+            return;
+        };
+        let resultado = match que {
+            Abrir::Carpeta => sistema::abrir_carpeta(&dir),
+            Abrir::Terminal => sistema::abrir_terminal(&dir),
+            Abrir::Editor => sistema::abrir_en_editor(&dir, &dir, None, None),
+        };
+        if let Err(e) = resultado {
+            self.avisar(e, TipoAviso::Alerta, cx);
+        }
+    }
+}

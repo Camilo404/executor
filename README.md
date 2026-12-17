@@ -63,18 +63,38 @@ si están instalados, o `$VISUAL` / `$EDITOR` en una terminal). La terminal, con
 
 ## Código
 
-| Módulo | Qué hace |
-| --- | --- |
-| `main.rs` | Arranque, ventana y limpieza al salir |
-| `panel/` | Estado y lógica (`mod.rs`), vista (`vista.rs`) y registro (`registro.rs`) |
-| `deteccion.rs` | Qué hay en una carpeta y cómo se ejecuta |
-| `proceso.rs` | Arranca y detiene grupos de procesos; lee su salida |
-| `resaltado.rs` | Realce de las líneas del registro |
-| `busqueda.rs`, `seleccion.rs` | Búsqueda y selección de texto en el registro |
-| `campo.rs` | Campo de texto de una línea (con IME) |
-| `sistema.rs` | Abrir carpeta/terminal/editor, CPU, memoria y puertos |
-| `config.rs` | Configuración en disco |
-| `ui.rs` | Colores y piezas visuales |
+```
+src/
+├── main.rs            Arranque, ventana y limpieza al salir
+├── panel/             La ventana principal
+│   ├── mod.rs         Estado (`Panel`) y su creación
+│   ├── modelo.rs      Proyectos, líneas del registro y estados (sin dibujo)
+│   ├── acciones.rs    Acciones, atajos de teclado y a qué método llama cada una
+│   ├── proyectos.rs   Agregar, quitar, elegir y ordenar proyectos
+│   ├── ejecucion.rs   Arrancar, detener y medir procesos; reinicio automático
+│   ├── ajustes.rs     Comandos propios y ajustes de cada proyecto
+│   ├── registro.rs    Filtrar, buscar, seleccionar, copiar y exportar la salida
+│   └── vista/         Cómo se dibuja: lateral, proyecto, comandos, ajustes, registro, ayuda
+├── deteccion/         Qué hay en una carpeta y cómo se ejecuta
+│   ├── mod.rs         Tipos, orden de los detectores y utilidades
+│   ├── node.rs        Node y Deno
+│   ├── python.rs      Python
+│   ├── lenguajes.rs   Rust, Go, .NET, Java, PHP, Ruby, Elixir, Flutter, Zig, Swift, Hugo, Jekyll
+│   └── tareas.rs      Makefile, justfile, Taskfile, Procfile y Docker Compose
+├── proceso.rs         Arranca y detiene grupos de procesos; lee su salida
+├── salida/            La salida como texto (sin interfaz)
+│   ├── resaltado.rs   Realce de las líneas del registro
+│   ├── diagnostico.rs URL del servidor, puerto ocupado, programa que falta
+│   ├── busqueda.rs    Búsqueda en el registro
+│   └── seleccion.rs   Selección de texto en el registro
+├── sistema/           Abrir carpeta/terminal/editor (`abrir`); CPU, memoria y puertos (`medidas`)
+├── config/            Configuración en disco y variables de entorno (`entorno`)
+├── formato.rs         Horas, duraciones, tamaños, rutas y plurales
+└── ui/                Tema, componentes y el campo de texto de una línea (con IME)
+```
+
+Las capas de abajo (`deteccion`, `proceso`, `salida`, `sistema`, `config`,
+`formato`) no dependen de GPUI; solo `ui` y `panel` dibujan.
 
 ```sh
 cargo test

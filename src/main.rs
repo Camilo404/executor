@@ -1,11 +1,9 @@
-mod busqueda;
-mod campo;
 mod config;
 mod deteccion;
+mod formato;
 mod panel;
 mod proceso;
-mod resaltado;
-mod seleccion;
+mod salida;
 mod sistema;
 mod ui;
 
@@ -18,7 +16,7 @@ fn main() {
     vigilar_senales();
     application().run(|cx: &mut App| {
         cx.set_app_identity("executor", "Executor");
-        campo::registrar_atajos(cx);
+        ui::campo::registrar_atajos(cx);
         panel::registrar_atajos(cx);
         let config = config::cargar();
         let (ancho, alto) = config

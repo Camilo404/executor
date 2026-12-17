@@ -1,0 +1,391 @@
+//! La barra lateral: la marca, la lista de proyectos y sus acciones.
+
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled,
+    Window, div, prelude::*, px, rgb,
+};
+
+use super::indicador_estado;
+use crate::panel::{Panel, modelo::*};
+use crate::{
+    formato::{self, sin_esquema},
+    ui::{Tono, alfa, avatar, boton_icono, color, insignia, logo, sombra_tarjeta, tecla},
+};
+
+/// Lo que se arrastra al reordenar la lista.
+#[derive(Clone)]
+pub(super) struct Arrastre {
+    id: usize,
+    nombre: SharedString,
+}
+
+impl Render for Arrastre {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1p5()
+            .rounded_lg()
+            .bg(rgb(color::ELEVADO))
+            .border_1()
+            .border_color(alfa(color::ACENTO, 0.5))
+            .shadow(sombra_tarjeta())
+            .text_size(px(13.))
+            .text_color(rgb(color::TEXTO))
+            .child(avatar(&self.nombre, 20.))
+            .child(self.nombre.clone())
+    }
+}
+
+impl Panel {
+    pub(super) fn barra_lateral(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let activos = self.proyectos.iter().filter(|p| p.corriendo()).count();
+        let resumen = match activos {
+            0 => div()
+                .text_color(rgb(color::TENUE))
+                .child("Nada en ejecución"),
+            n => div()
+                .text_color(rgb(color::VERDE))
+                .child(crate::formato::plural(n, "en ejecución", "en ejecución")),
+        };
+        let hay_ejecutables = self
+            .proyectos
+            .iter()
+            .any(|p| !p.corriendo() && p.comando_activo().is_some());
+        let hay_activos = activos > 0 || self.proyectos.iter().any(Proyecto::esperando);
+        div()
+            .w(px(244.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(color::LATERAL))
+            .border_r_1()
+            .border_color(rgb(color::BORDE_SUAVE))
+            // Marca
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2p5()
+                    .px_4()
+                    .pt_4()
+                    .pb_4()
+                    .child(logo(28., self.fuente_mono.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child("Executor"))
+                            .child(resumen.text_size(px(11.))),
+                    )
+                    .child(
+                        div()
+                            .id("ayuda")
+                            .size(px(22.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(rgb(color::BORDE))
+                            .text_xs()
+                            .text_color(rgb(color::TENUE))
+                            .cursor_pointer()
+                            .hover(|s| {
+                                s.text_color(rgb(color::TEXTO))
+                                    .border_color(rgb(color::BORDE_FUERTE))
+                            })
+                            .child("?")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.atajos = !this.atajos;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            // Título de la sección y acciones de todos
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .pt_2()
+                    .pb_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(color::TENUE))
+                            .child("PROYECTOS"),
+                    )
+                    .child(
+                        div()
+                            .px_1p5()
+                            .rounded_full()
+                            .bg(rgb(color::ELEVADO))
+                            .text_size(px(10.))
+                            .text_color(rgb(color::SECUNDARIO))
+                            .child(self.proyectos.len().to_string()),
+                    )
+                    .child(div().flex_1())
+                    .when(hay_ejecutables && self.proyectos.len() > 1, |d| {
+                        d.child(
+                            accion_lateral("ejecutar-todos", "▶ todos", color::VERDE)
+                                .on_click(cx.listener(|this, _, _, cx| this.ejecutar_todos(cx))),
+                        )
+                    })
+                    .when(hay_activos, |d| {
+                        d.child(
+                            accion_lateral("detener-todos", "■ todos", color::ROJO)
+                                .on_click(cx.listener(|this, _, _, cx| this.detener_todos(cx))),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .id("lista-proyectos")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px_2()
+                    .pb_2()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(
+                        self.proyectos
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| self.elemento_lista(i, p, cx)),
+                    )
+                    .when(self.proyectos.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .px_2()
+                                .py_3()
+                                .text_xs()
+                                .text_color(rgb(color::TENUE))
+                                .child("Todavía no hay proyectos."),
+                        )
+                    }),
+            )
+            // Pie: agregar, preferencias y atajos
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .border_t_1()
+                    .border_color(rgb(color::BORDE_SUAVE))
+                    .child(
+                        div()
+                            .id("agregar")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .h(px(30.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_dashed()
+                            .border_color(rgb(color::BORDE))
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(color::SECUNDARIO))
+                            .cursor_pointer()
+                            .hover(|s| {
+                                s.border_color(alfa(color::ACENTO, 0.6))
+                                    .bg(alfa(color::ACENTO, 0.08))
+                                    .text_color(rgb(color::TEXTO))
+                            })
+                            .child("+  Agregar carpeta")
+                            .child(tecla("Ctrl O"))
+                            .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
+                    )
+                    .child(
+                        div()
+                            .id("notificaciones")
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_1()
+                            .text_size(px(11.))
+                            .text_color(rgb(color::TENUE))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(rgb(color::SECUNDARIO)))
+                            .child(crate::ui::interruptor(self.preferencias.notificaciones))
+                            .child("Notificar si algo falla")
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.alternar_notificaciones(cx)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_1()
+                            .text_size(px(10.))
+                            .text_color(rgb(color::TENUE))
+                            .child(tecla("F5"))
+                            .child("ejecutar")
+                            .child(div().w_2())
+                            .child(tecla("Ctrl /"))
+                            .child("atajos"),
+                    ),
+            )
+    }
+
+    fn elemento_lista(&self, posicion: usize, p: &Proyecto, cx: &mut Context<Self>) -> AnyElement {
+        let id = p.id;
+        let seleccionado = self.seleccionado == Some(id);
+        let corriendo = p.corriendo();
+        let activo = corriendo || p.esperando();
+        let puede_ejecutar = p.comando_activo().is_some();
+        let nombre = p.nombre();
+        let subtitulo = if corriendo {
+            let texto = match (p.direccion(), p.inicio) {
+                (Some(url), _) => sin_esquema(&url).trim_end_matches('/').to_string(),
+                (None, Some(inicio)) => {
+                    format!("En ejecución · {}", formato::duracion(inicio.elapsed()))
+                }
+                (None, None) => "En ejecución".to_string(),
+            };
+            div().text_color(rgb(color::VERDE)).child(texto)
+        } else if p.esperando() {
+            div()
+                .text_color(rgb(color::AMARILLO))
+                .child(p.estado.texto())
+        } else {
+            div()
+                .text_color(rgb(color::TENUE))
+                .child(p.deteccion.resumen())
+        };
+        let (errores, avisos) = p.sin_leer;
+        div()
+            .id(("proyecto", id))
+            .group("proyecto")
+            .flex()
+            .items_center()
+            .gap_2p5()
+            .px_2()
+            .py_1p5()
+            .rounded_lg()
+            .border_1()
+            .cursor_pointer()
+            .when(seleccionado, |d| {
+                d.bg(alfa(color::ACENTO, 0.10))
+                    .border_color(alfa(color::ACENTO, 0.30))
+            })
+            .when(!seleccionado, |d| {
+                d.border_color(alfa(color::BLANCO, 0.))
+                    .hover(|s| s.bg(rgb(color::SUPERFICIE)))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.seleccionar(id, cx)))
+            .on_drag(
+                Arrastre {
+                    id,
+                    nombre: nombre.clone(),
+                },
+                |a: &Arrastre, _, _, cx| cx.new(|_| a.clone()),
+            )
+            .drag_over::<Arrastre>(|s, _, _, _| {
+                s.border_color(alfa(color::ACENTO, 0.8))
+                    .bg(alfa(color::ACENTO, 0.16))
+            })
+            .on_drop(
+                cx.listener(move |this, a: &Arrastre, _, cx| this.mover_proyecto(a.id, id, cx)),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(avatar(&nombre, 28.))
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(px(-3.))
+                            .right(px(-3.))
+                            .p(px(2.5))
+                            .rounded_full()
+                            .bg(rgb(color::LATERAL))
+                            .child(indicador_estado(&p.estado, ("punto-lista", id))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(nombre.clone()),
+                            )
+                            .when(posicion < 9, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .invisible()
+                                        .group_hover("proyecto", |s| s.visible())
+                                        .text_size(px(9.5))
+                                        .text_color(rgb(color::TENUE))
+                                        .child(format!("Ctrl {}", posicion + 1)),
+                                )
+                            }),
+                    )
+                    .child(subtitulo.text_size(px(11.)).truncate()),
+            )
+            .when(errores > 0, |d| d.child(insignia(errores, color::ROJO)))
+            .when(errores == 0 && avisos > 0, |d| {
+                d.child(insignia(avisos, color::AMARILLO))
+            })
+            .when(activo || puede_ejecutar, |d| {
+                d.child(
+                    boton_icono(
+                        ("accion", id),
+                        if activo { "■" } else { "▶" },
+                        if activo {
+                            Tono::Peligro
+                        } else {
+                            Tono::Fantasma
+                        },
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if activo {
+                            this.detener(id, cx);
+                        } else {
+                            this.ejecutar(id, cx);
+                        }
+                    })),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+fn accion_lateral(id: &'static str, texto: &'static str, hex: u32) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px_1p5()
+        .py_0p5()
+        .rounded_md()
+        .text_size(px(10.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(alfa(hex, 0.85))
+        .cursor_pointer()
+        .hover(move |s| s.bg(alfa(hex, 0.14)).text_color(rgb(hex)))
+        .child(texto)
+}

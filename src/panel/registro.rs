@@ -1,574 +1,423 @@
-//! El registro de salida: barra con filtros y búsqueda, y la lista de líneas.
+//! Lo que se hace con el registro de salida: filtrar, buscar, seleccionar,
+//! copiar, limpiar y exportar.
 
-use std::ops::Range;
+use std::time::{Duration, SystemTime};
 
-use gpui::{
-    AnyElement, Context, Div, FontWeight, HighlightStyle, ListHorizontalSizingBehavior,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, StyledText,
-    TextLayout, UnderlineStyle, Window, div, prelude::*, px, rgb, uniform_list,
+use gpui::{ClipboardItem, Context, Entity, ScrollStrategy, Window};
+
+use super::{Panel, modelo::*};
+use crate::{
+    config::{self, Preferencias},
+    formato,
+    salida::{
+        busqueda::Busqueda,
+        resaltado::Clase,
+        seleccion::{self, Punto, Seleccion},
+    },
+    sistema,
+    ui::campo::{Campo, EventoCampo},
 };
 
-use super::*;
-use crate::ui::{boton_barra, caja_campo, interruptor, plural};
-
-/// Medidas de una fila, que dependen del tamaño de letra.
-#[derive(Clone, Copy)]
-struct Medida {
-    alto: f32,
-    ancho_numero: f32,
-    ancho_hora: Option<f32>,
-}
-
 impl Panel {
-    pub(super) fn registro(
-        &mut self,
-        id: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(p) = self.proyecto(id) else {
-            return div().into_any_element();
-        };
-        // Qué líneas pasan el filtro, y cuál de ellas es la más larga.
-        let (visibles, mas_larga) = match self.filtro {
-            Filtro::Todo => (None, p.mas_larga),
-            f => {
-                let v: Vec<usize> = p
-                    .lineas
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| f.deja(l))
-                    .map(|(i, _)| i)
-                    .collect();
-                let larga = v
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(_, i)| p.lineas[**i].texto.len())
-                    .map_or(0, |(k, _)| k);
-                (Some(v), larga)
+    /// Líneas que pasan el filtro del proyecto a la vista.
+    fn cantidad_visible(&self, p: &Proyecto) -> usize {
+        match self.filtro {
+            Filtro::Todo => p.lineas.len(),
+            f => p.lineas.iter().filter(|l| f.deja(l)).count(),
+        }
+    }
+
+    pub(super) fn bajar_al_final(&self) {
+        if !self.seguir || self.seleccion.as_ref().is_some_and(|s| s.arrastrando) {
+            return;
+        }
+        if let Some(p) = self.actual() {
+            let total = self.cantidad_visible(p);
+            if total > 0 {
+                self.scroll
+                    .scroll_to_item(total - 1, ScrollStrategy::Bottom);
             }
-        };
-        let total = visibles.as_ref().map_or(p.lineas.len(), Vec::len);
-        let (errores, avisos, lineas) = (p.errores, p.avisos, p.lineas.len());
-        let vacio_del_todo = p.lineas.is_empty();
-        let ultimo_numero = p.base + p.lineas.len();
-        self.visibles = visibles;
+        }
+    }
 
-        let tamano = self.preferencias.tamano_letra;
-        let ancho_caracter = tamano * 0.62;
-        let medida = Medida {
-            alto: (tamano * 1.42).round(),
-            ancho_numero: ultimo_numero.to_string().len().max(3) as f32 * ancho_caracter + 14.,
-            ancho_hora: self.preferencias.horas.then_some(8. * ancho_caracter + 14.),
-        };
+    pub(super) fn ir_al_final(&mut self, cx: &mut Context<Self>) {
+        self.seguir = true;
+        self.bajar_al_final();
+        cx.notify();
+    }
 
-        let cabecera = self.cabecera_registro(id, lineas, errores, avisos, cx);
-        let busqueda = self.buscando.then(|| self.barra_busqueda(window, cx));
-
-        let cuerpo = div()
-            .id("cuerpo-registro")
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .py_1p5()
-            .text_size(px(tamano))
-            .line_height(px(medida.alto));
-        let cuerpo = if total == 0 {
-            let (icono, texto) = match (vacio_del_todo, self.filtro) {
-                (true, _) => (
-                    ">_",
-                    "Sin salida todavía. Pulsa Ejecutar o F5 para iniciar.",
-                ),
-                (false, Filtro::Errores) => ("✓", "No hay errores en la salida."),
-                (false, _) => ("✓", "No hay avisos ni errores en la salida."),
-            };
-            cuerpo
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_xs()
-                .child(
-                    div()
-                        .text_xl()
-                        .font_family(self.fuente_mono.clone())
-                        .text_color(rgb(color::BORDE))
-                        .child(icono),
-                )
-                .child(div().text_color(rgb(color::TENUE)).child(texto))
+    pub(super) fn poner_filtro(&mut self, filtro: Filtro, cx: &mut Context<Self>) {
+        self.filtro = if self.filtro == filtro && filtro != Filtro::Todo {
+            Filtro::Todo
         } else {
-            cuerpo
-                .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
-                    // Subir deja de seguir la salida; volver al final la sigue otra vez.
-                    let subiendo = ev.delta.pixel_delta(px(16.)).y > px(0.);
-                    let seguir = !subiendo && this.scroll.is_scrolled_to_end() != Some(false);
-                    if seguir != this.seguir {
-                        this.seguir = seguir;
-                        cx.notify();
-                    }
-                }))
-                .child(
-                    uniform_list(
-                        "registro",
-                        total,
-                        cx.processor(move |this, rango: Range<usize>, _, cx| {
-                            this.filas(id, rango, medida, cx)
-                        }),
-                    )
-                    .size_full()
-                    .font_family(self.fuente_mono.clone())
-                    .track_scroll(&self.scroll)
-                    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-                    .with_width_from_item(Some(mas_larga)),
-                )
-                .when(!self.seguir, |d| {
-                    d.child(
-                        div().absolute().bottom_3().right_4().child(
-                            div()
-                                .id("ir-al-final")
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .h(px(26.))
-                                .rounded_full()
-                                .bg(rgb(color::ELEVADO))
-                                .border_1()
-                                .border_color(alfa(color::ACENTO, 0.4))
-                                .shadow(crate::ui::sombra_tarjeta())
-                                .text_xs()
-                                .text_color(rgb(color::ACENTO_SUAVE))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(rgb(color::HOVER)))
-                                .child("↓  Ir al final")
-                                .child(crate::ui::tecla("Ctrl End"))
-                                .on_click(cx.listener(|this, _, _, cx| this.ir_al_final(cx))),
-                        ),
-                    )
-                })
+            filtro
         };
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .rounded_xl()
-            .overflow_hidden()
-            .border_1()
-            .border_color(rgb(color::BORDE_SUAVE))
-            .bg(rgb(color::LOGS))
-            .child(cabecera)
-            .children(busqueda)
-            .child(cuerpo)
-            .into_any_element()
+        self.seguir = true;
+        self.bajar_al_final();
+        cx.notify();
     }
 
-    fn cabecera_registro(
-        &self,
-        id: usize,
-        lineas: usize,
-        errores: usize,
-        avisos: usize,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let filtro = self.filtro;
-        let segmento = |clave: &'static str, texto: String, f: Filtro, hex: Option<u32>| {
-            let elegido = filtro == f;
-            div()
-                .id(clave)
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_2()
-                .h(px(20.))
-                .rounded_md()
-                .text_xs()
-                .cursor_pointer()
-                .when(elegido, |d| {
-                    d.bg(rgb(color::ELEVADO)).text_color(rgb(color::TEXTO))
-                })
-                .when(!elegido, |d| {
-                    d.text_color(rgb(color::TENUE))
-                        .hover(|s| s.text_color(rgb(color::TEXTO)))
-                })
-                .when_some(hex, |d, hex| d.child(crate::ui::punto(hex)))
-                .child(texto)
-                .on_click(cx.listener(move |this, _, _, cx| this.poner_filtro(f, cx)))
-        };
-        let filtros = div()
-            .flex()
-            .items_center()
-            .gap_0p5()
-            .p_0p5()
-            .rounded_lg()
-            .bg(rgb(color::LOGS))
-            .border_1()
-            .border_color(rgb(color::BORDE_SUAVE))
-            .child(segmento(
-                "filtro-todo",
-                plural(lineas, "línea", "líneas"),
-                Filtro::Todo,
-                None,
-            ))
-            .child(segmento(
-                "filtro-avisos",
-                plural(avisos, "aviso", "avisos"),
-                Filtro::Avisos,
-                Some(color::AMARILLO),
-            ))
-            .child(segmento(
-                "filtro-errores",
-                plural(errores, "error", "errores"),
-                Filtro::Errores,
-                Some(color::ROJO),
-            ));
-        let tamano = self.preferencias.tamano_letra;
-        let letra = div()
-            .flex()
-            .items_center()
-            .child(
-                boton_barra("letra-menos", "A−", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.cambiar_letra(-1., cx))),
-            )
-            .child(
-                div()
-                    .text_size(px(10.))
-                    .text_color(rgb(color::TENUE))
-                    .child(format!("{tamano:.0}")),
-            )
-            .child(
-                boton_barra("letra-mas", "A+", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.cambiar_letra(1., cx))),
-            );
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .border_b_1()
-            .border_color(rgb(color::BORDE_SUAVE))
-            .bg(rgb(color::SUPERFICIE))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(crate::ui::etiqueta_seccion("SALIDA"))
-                    .child(filtros),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_0p5()
-                    .child(
-                        boton_barra("buscar", "⌕ Buscar", self.buscando).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                if this.buscando {
-                                    this.cerrar_busqueda(window, cx)
-                                } else {
-                                    this.abrir_busqueda(window, cx)
-                                }
-                            },
-                        )),
-                    )
-                    .child(
-                        boton_barra("horas", "◷ Horas", self.preferencias.horas)
-                            .on_click(cx.listener(|this, _, _, cx| this.alternar_horas(cx))),
-                    )
-                    .child(letra)
-                    .child(
-                        div()
-                            .id("seguir")
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .h(px(22.))
-                            .rounded_md()
-                            .text_xs()
-                            .text_color(rgb(color::SECUNDARIO))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(rgb(color::ELEVADO)))
-                            .child(interruptor(self.seguir))
-                            .child("Seguir")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.seguir = !this.seguir;
-                                this.bajar_al_final();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        boton_barra(
-                            ("copiar", id),
-                            if self.copiado {
-                                "✓ Copiado"
-                            } else if self.seleccion_visible().is_some() {
-                                "Copiar selección"
-                            } else {
-                                "Copiar"
-                            },
-                            false,
-                        )
-                        .when(self.copiado, |b| b.text_color(rgb(color::VERDE)))
-                        .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
-                    )
-                    .child(
-                        boton_barra(("guardar", id), "Guardar", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.exportar(cx))),
-                    )
-                    .child(
-                        boton_barra(("limpiar", id), "Limpiar", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.limpiar(cx))),
-                    ),
-            )
+    pub(super) fn limpiar(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.seleccionado
+            && let Some(p) = self.proyecto_mut(id)
+        {
+            p.limpiar();
+        }
+        self.seleccion = None;
+        self.recalcular_busqueda();
+        cx.notify();
     }
 
-    fn barra_busqueda(
-        &self,
+    pub(super) fn cambiar_letra(&mut self, paso: f32, cx: &mut Context<Self>) {
+        let nuevo = if paso == 0. {
+            Preferencias::default().tamano_letra
+        } else {
+            (self.preferencias.tamano_letra + paso)
+                .clamp(config::TAMANO_MINIMO, config::TAMANO_MAXIMO)
+        };
+        if nuevo != self.preferencias.tamano_letra {
+            self.preferencias.tamano_letra = nuevo;
+            self.guardar_luego(cx);
+            self.bajar_al_final();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn alternar_horas(&mut self, cx: &mut Context<Self>) {
+        self.preferencias.horas = !self.preferencias.horas;
+        self.guardar_luego(cx);
+        cx.notify();
+    }
+
+    pub(super) fn alternar_notificaciones(&mut self, cx: &mut Context<Self>) {
+        self.preferencias.notificaciones = !self.preferencias.notificaciones;
+        let texto = if self.preferencias.notificaciones {
+            "Avisaremos en el escritorio cuando un proceso falle"
+        } else {
+            "Notificaciones del escritorio desactivadas"
+        };
+        self.avisar(texto, TipoAviso::Info, cx);
+        self.guardar();
+    }
+
+    /// Guarda el registro en un archivo que elige la persona.
+    pub(super) fn exportar(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.actual() else {
+            return;
+        };
+        if p.lineas.is_empty() {
+            self.avisar("El registro está vacío", TipoAviso::Info, cx);
+            return;
+        }
+        let horas = self.preferencias.horas;
+        let mut texto = p
+            .lineas
+            .iter()
+            .map(|l| {
+                if horas {
+                    format!("{}  {}", l.hora, l.texto)
+                } else {
+                    l.texto.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        texto.push('\n');
+        let nombre = format!(
+            "{}-{}.log",
+            p.nombre().replace(['/', ' '], "-"),
+            formato::marca_archivo(SystemTime::now())
+        );
+        let carpeta = dirs::download_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| p.ruta.clone());
+        let respuesta = cx.prompt_for_new_path(&carpeta, Some(&nombre));
+        cx.spawn(async move |this, cx| {
+            let ruta = match respuesta.await {
+                Ok(Ok(Some(ruta))) => ruta,
+                // Sin selector de archivos: se guarda directo en Descargas.
+                Ok(Err(_)) => carpeta.join(&nombre),
+                _ => return,
+            };
+            let resultado = std::fs::write(&ruta, texto);
+            this.update(cx, |this, cx| match resultado {
+                Ok(()) => this.avisar(
+                    format!("Registro guardado en {}", crate::formato::ruta_corta(&ruta)),
+                    TipoAviso::Exito,
+                    cx,
+                ),
+                Err(e) => this.avisar(
+                    format!("No se pudo guardar el registro: {e}"),
+                    TipoAviso::Alerta,
+                    cx,
+                ),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------ búsqueda
+
+    pub(super) fn abrir_busqueda(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.actual().is_none() {
+            return;
+        }
+        self.buscando = true;
+        // Si hay una palabra seleccionada en una línea, se busca esa.
+        if let Some(texto) = self.texto_seleccionado().filter(|t| !t.contains('\n')) {
+            self.campo_busqueda
+                .update(cx, |c, cx| c.poner_texto(texto.clone(), cx));
+            self.busqueda.consulta = texto;
+            self.busqueda.actual = None;
+            self.recalcular_busqueda();
+            self.ir_a_coincidencia(0, cx);
+        }
+        self.campo_busqueda
+            .update(cx, |c, cx| c.enfocar_y_seleccionar(window, cx));
+        cx.notify();
+    }
+
+    pub(super) fn cerrar_busqueda(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.buscando = false;
+        self.busqueda = Busqueda::default();
+        self.campo_busqueda
+            .update(cx, |c, cx| c.poner_texto("", cx));
+        window.focus(&self.foco, cx);
+        cx.notify();
+    }
+
+    pub(super) fn recalcular_busqueda(&mut self) {
+        let Some(p) = self
+            .seleccionado
+            .and_then(|id| self.proyectos.iter().find(|p| p.id == id))
+        else {
+            self.busqueda.resultados.clear();
+            self.busqueda.actual = None;
+            return;
+        };
+        self.busqueda
+            .recalcular(p.base, p.lineas.iter().map(|l| l.texto.as_ref()));
+    }
+
+    /// Salta a otra coincidencia (`paso` −1 = más arriba) y la centra en pantalla.
+    pub(super) fn ir_a_coincidencia(&mut self, paso: isize, cx: &mut Context<Self>) {
+        let linea = if paso == 0 {
+            self.busqueda.elegida().map(|r| r.linea)
+        } else {
+            self.busqueda.siguiente(paso).map(|r| r.linea)
+        };
+        let Some(linea) = linea else {
+            cx.notify();
+            return;
+        };
+        let Some(p) = self
+            .seleccionado
+            .and_then(|id| self.proyectos.iter().find(|p| p.id == id))
+        else {
+            return;
+        };
+        let indice = linea.saturating_sub(p.base);
+        // Si el filtro esconde la línea, se quita el filtro.
+        if p.lineas.get(indice).is_some_and(|l| !self.filtro.deja(l)) {
+            self.filtro = Filtro::Todo;
+        }
+        let visible = match self.filtro {
+            Filtro::Todo => indice,
+            f => p.lineas[..indice].iter().filter(|l| f.deja(l)).count(),
+        };
+        self.seguir = false;
+        self.scroll.scroll_to_item(visible, ScrollStrategy::Center);
+        cx.notify();
+    }
+
+    pub(super) fn evento_busqueda(
+        &mut self,
+        campo: &Entity<Campo>,
+        evento: &EventoCampo,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let b = &self.busqueda;
-        let total = b.resultados.len();
-        let (estado, hex) = match (b.consulta.is_empty(), total, b.actual) {
-            (true, _, _) => (String::new(), color::TENUE),
-            (false, 0, _) => ("Sin resultados".into(), color::ROJO),
-            (false, n, Some(i)) => (format!("{} de {n}", i + 1), color::SECUNDARIO),
-            (false, n, None) => (plural(n, "resultado", "resultados"), color::SECUNDARIO),
-        };
-        let enfocado = self.campo_busqueda.read(cx).enfocado(window);
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .border_b_1()
-            .border_color(rgb(color::BORDE_SUAVE))
-            .bg(alfa(color::ACENTO, 0.04))
-            .child(
-                caja_campo(enfocado)
-                    .flex_1()
-                    .max_w(px(420.))
-                    .child(div().text_color(rgb(color::TENUE)).child("⌕"))
-                    .child(self.campo_busqueda.clone())
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(11.))
-                            .text_color(rgb(hex))
-                            .child(estado),
-                    ),
-            )
-            .child(
-                boton_barra("anterior", "↑", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.ir_a_coincidencia(-1, cx))),
-            )
-            .child(
-                boton_barra("siguiente", "↓", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.ir_a_coincidencia(1, cx))),
-            )
-            .child(
-                div()
-                    .text_size(px(10.5))
-                    .text_color(rgb(color::TENUE))
-                    .child("Enter sube · ⇧Enter baja · mayúsculas = exacta"),
-            )
-            .child(div().flex_1())
-            .child(
-                boton_barra("cerrar-busqueda", "×", false)
-                    .on_click(cx.listener(|this, _, window, cx| this.cerrar_busqueda(window, cx))),
-            )
+    ) {
+        match evento {
+            EventoCampo::Cambio => {
+                self.busqueda.consulta = campo.read(cx).texto().to_string();
+                self.busqueda.actual = None;
+                self.recalcular_busqueda();
+                self.ir_a_coincidencia(0, cx);
+            }
+            EventoCampo::Enviar | EventoCampo::Arriba => self.ir_a_coincidencia(-1, cx),
+            EventoCampo::EnviarAtras | EventoCampo::Abajo => self.ir_a_coincidencia(1, cx),
+            EventoCampo::Cancelar => self.cerrar_busqueda(window, cx),
+        }
     }
 
-    /// Filas visibles del registro, de `rango` (índices en la lista filtrada).
-    fn filas(
+    // ------------------------------------------------------------ selección
+
+    pub(super) fn pulsar_registro(
         &mut self,
         id: usize,
-        rango: Range<usize>,
-        medida: Medida,
+        linea: usize,
+        byte: usize,
+        evento: &gpui::MouseDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Div> {
-        let Some(p) = self.proyecto(id) else {
-            return Vec::new();
+    ) {
+        let Some((texto, tramos)) = self
+            .proyecto(id)
+            .and_then(|p| p.lineas.get(linea.checked_sub(p.base)?))
+            .map(|l| (l.texto.clone(), l.resaltado.tramos.clone()))
+        else {
+            return;
         };
-        let indices: Vec<usize> = match &self.visibles {
-            None => (rango.start.min(p.lineas.len())..rango.end.min(p.lineas.len())).collect(),
-            Some(v) => v[rango.start.min(v.len())..rango.end.min(v.len())].to_vec(),
-        };
-        let seleccion = self.seleccion_visible();
-        let elegida = self.busqueda.elegida();
-        indices
-            .into_iter()
-            .filter_map(|i| {
-                let l = p.lineas.get(i)?;
-                let linea = p.base + i;
-                let largo = l.texto.len();
-                let elegido = seleccion.and_then(|s| s.en_linea(linea, largo));
-                let coincidencias = self.busqueda.en_linea(linea);
-                let actual = elegida
-                    .filter(|r| r.linea == linea)
-                    .map(|r| r.rango.clone());
-                let (fila, layout) =
-                    fila_registro(linea + 1, l, elegido, &coincidencias, actual, medida);
-                let layout_mov = layout.clone();
-                Some(
-                    fila.cursor_text()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                let byte = indice_en(&layout, ev.position, largo);
-                                this.pulsar_registro(id, linea, byte, ev, window, cx);
-                            }),
-                        )
-                        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                            if ev.pressed_button == Some(MouseButton::Left) {
-                                let byte = indice_en(&layout_mov, ev.position, largo);
-                                this.arrastrar_registro(id, linea, byte, cx);
-                            } else {
-                                this.soltar_registro(cx);
-                            }
-                        })),
-                )
-            })
-            .collect()
-    }
-}
-
-/// Una línea del registro: hora, número, marca lateral según el nivel y texto resaltado.
-fn fila_registro(
-    numero: usize,
-    l: &Linea,
-    elegido: Option<Range<usize>>,
-    coincidencias: &[Range<usize>],
-    actual: Option<Range<usize>>,
-    medida: Medida,
-) -> (Div, TextLayout) {
-    // (marca lateral, fondo, color del número, color del texto)
-    let (marca, fondo, color_numero, color_texto) = match l.nivel() {
-        None => (
-            alfa(color::ACENTO, 0.8),
-            alfa(color::ACENTO, 0.07),
-            alfa(color::ACENTO, 0.6),
-            rgb(color::ACENTO_SUAVE),
-        ),
-        Some(Nivel::Error) => (
-            alfa(color::LOG_ERROR, 0.9),
-            alfa(color::LOG_ERROR, 0.07),
-            alfa(color::LOG_ERROR, 0.6),
-            rgb(color::LOG_ERROR_TEXTO),
-        ),
-        Some(Nivel::Aviso) => (
-            alfa(color::LOG_AVISO, 0.9),
-            alfa(color::LOG_AVISO, 0.05),
-            alfa(color::LOG_AVISO, 0.6),
-            rgb(color::LOG_AVISO_TEXTO),
-        ),
-        Some(Nivel::Normal) => (
-            alfa(color::BLANCO, 0.),
-            alfa(color::BLANCO, 0.),
-            // Lo que llega por stderr sin ser un error se marca solo en el número.
-            rgb(if l.tipo == TipoLinea::Error {
-                color::LOG_STDERR
-            } else {
-                color::LOG_NUMERO_LINEA
-            }),
-            rgb(color::LOG_TEXTO),
-        ),
-    };
-    let realces = seleccion::cortar(&l.resaltado.tramos, elegido, coincidencias, actual)
-        .into_iter()
-        .map(|(rango, clase, marca)| {
-            let mut estilo = clase.map(estilo_clase).unwrap_or_default();
-            if marca.actual {
-                estilo.background_color = Some(alfa(color::LOG_COINCIDENCIA_ACTUAL, 0.85).into());
-                estilo.color = Some(rgb(color::NEGRO).into());
-                estilo.font_weight = Some(FontWeight::BOLD);
-            } else if marca.coincidencia {
-                // Las demás coincidencias: fondo claro y subrayado, sin tapar el color del texto.
-                estilo.background_color = Some(alfa(color::BLANCO, 0.16).into());
-                estilo.underline = Some(UnderlineStyle {
-                    thickness: px(1.5),
-                    color: Some(rgb(color::LOG_COINCIDENCIA).into()),
-                    wavy: false,
-                });
+        window.focus(&self.foco, cx);
+        // Ctrl + clic abre enlaces y archivos.
+        if evento.modifiers.control || evento.modifiers.platform {
+            let enlace = tramos
+                .iter()
+                .find(|(r, c)| r.contains(&byte) && matches!(c, Clase::Url | Clase::Ruta));
+            if let Some((rango, clase)) = enlace {
+                self.abrir_enlace(id, &texto[rango.clone()], *clase, cx);
+                return;
             }
-            if marca.seleccionado {
-                estilo.background_color = Some(alfa(color::ACENTO, 0.38).into());
+        }
+        let punto = |byte| Punto { linea, byte };
+        self.seleccion = Some(match evento.click_count {
+            2 => {
+                let r = seleccion::palabra(&texto, byte);
+                Seleccion::nueva(id, punto(r.start), punto(r.end))
             }
-            (rango, estilo)
+            n if n >= 3 => Seleccion::nueva(id, punto(0), punto(texto.len())),
+            _ => match self.seleccion.take() {
+                Some(s) if evento.modifiers.shift && s.proyecto == id => Seleccion {
+                    cursor: punto(byte),
+                    arrastrando: true,
+                    ..s
+                },
+                _ => Seleccion::nueva(id, punto(byte), punto(byte)),
+            },
         });
-    let texto = StyledText::new(l.texto.clone()).with_highlights(realces);
-    let layout = texto.layout().clone();
-    let fila = div()
-        .h(px(medida.alto))
-        .min_w_full()
-        .flex()
-        .items_center()
-        .whitespace_nowrap()
-        .pr_4()
-        .border_l_2()
-        .border_color(marca)
-        .bg(fondo)
-        .when_some(medida.ancho_hora, |d, ancho| {
-            d.child(
-                div()
-                    .w(px(ancho))
-                    .flex_none()
-                    .pl_2()
-                    .text_color(rgb(color::LOG_TENUE))
-                    .child(l.hora.clone()),
+        cx.notify();
+    }
+
+    fn abrir_enlace(&mut self, id: usize, texto: &str, clase: Clase, cx: &mut Context<Self>) {
+        if clase == Clase::Url {
+            cx.open_url(texto);
+            return;
+        }
+        let Some(dir) = self.proyecto(id).map(|p| p.ruta.clone()) else {
+            return;
+        };
+        let (ruta, linea, columna) = sistema::ruta_con_linea(texto);
+        match sistema::resolver_ruta(&dir, ruta) {
+            Some(archivo) => {
+                if let Err(e) = sistema::abrir_en_editor(&dir, &archivo, linea, columna) {
+                    self.avisar(e, TipoAviso::Alerta, cx);
+                }
+            }
+            None => self.avisar(
+                format!("No se encontró «{ruta}» en la carpeta del proyecto"),
+                TipoAviso::Info,
+                cx,
+            ),
+        }
+    }
+
+    pub(super) fn arrastrar_registro(
+        &mut self,
+        id: usize,
+        linea: usize,
+        byte: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(s) = &mut self.seleccion
+            && s.proyecto == id
+            && s.arrastrando
+        {
+            let cursor = Punto { linea, byte };
+            if s.cursor != cursor {
+                s.cursor = cursor;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn soltar_registro(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = &mut self.seleccion
+            && s.arrastrando
+        {
+            s.arrastrando = false;
+            if s.vacia() {
+                self.seleccion = None;
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn seleccionar_todo(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.actual() else {
+            return;
+        };
+        let Some(ultima) = p.lineas.last() else {
+            return;
+        };
+        self.seleccion = Some(Seleccion {
+            arrastrando: false,
+            ..Seleccion::nueva(
+                p.id,
+                Punto {
+                    linea: p.base,
+                    byte: 0,
+                },
+                Punto {
+                    linea: p.base + p.lineas.len() - 1,
+                    byte: ultima.texto.len(),
+                },
             )
-        })
-        .child(
-            div()
-                .w(px(medida.ancho_numero))
-                .flex_none()
-                .pr_3()
-                .text_right()
-                .text_color(color_numero)
-                .child(numero.to_string()),
-        )
-        .child(div().text_color(color_texto).child(texto));
-    (fila, layout)
-}
+        });
+        cx.notify();
+    }
 
-/// Byte del texto bajo el puntero; a la izquierda del texto da 0 y a la derecha, el final.
-fn indice_en(layout: &TextLayout, posicion: Point<Pixels>, largo: usize) -> usize {
-    layout
-        .index_for_position(posicion)
-        .unwrap_or_else(|i| i)
-        .min(largo)
-}
+    /// Selección del proyecto a la vista, si hay texto elegido.
+    pub(super) fn seleccion_visible(&self) -> Option<&Seleccion> {
+        self.seleccion
+            .as_ref()
+            .filter(|s| Some(s.proyecto) == self.seleccionado && !s.vacia())
+    }
 
-fn estilo_clase(clase: Clase) -> HighlightStyle {
-    let (hex, negrita) = match clase {
-        Clase::Tenue => (color::LOG_TENUE, false),
-        Clase::Etiqueta => (color::LOG_ETIQUETA, false),
-        Clase::Url => (color::LOG_URL, false),
-        Clase::Ruta => (color::LOG_RUTA, false),
-        Clase::Cadena => (color::LOG_CADENA, false),
-        Clase::Numero => (color::LOG_NUMERO, false),
-        Clase::Metodo => (color::LOG_METODO, true),
-        Clase::Info => (color::LOG_INFO, true),
-        Clase::Exito => (color::LOG_EXITO, true),
-        Clase::Aviso => (color::LOG_AVISO, true),
-        Clase::Error => (color::LOG_ERROR, true),
-    };
-    HighlightStyle {
-        color: Some(rgb(hex).into()),
-        font_weight: negrita.then_some(FontWeight::BOLD),
-        underline: (clase == Clase::Url).then(|| UnderlineStyle {
-            thickness: px(1.),
-            color: Some(alfa(hex, 0.4).into()),
-            wavy: false,
-        }),
-        ..Default::default()
+    fn texto_seleccionado(&self) -> Option<String> {
+        let p = self.actual()?;
+        let s = self.seleccion_visible()?;
+        Some(s.texto(p.base, p.lineas.iter().map(|l| l.texto.as_ref())))
+    }
+
+    /// Copia la selección; si no hay y `todo_si_no_hay`, el registro entero.
+    pub(super) fn copiar(&mut self, todo_si_no_hay: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.actual() else {
+            return;
+        };
+        let texto = match self.texto_seleccionado() {
+            Some(t) => t,
+            None if todo_si_no_hay && !p.lineas.is_empty() => p
+                .lineas
+                .iter()
+                .filter(|l| self.filtro.deja(l))
+                .map(|l| l.texto.as_ref())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            None => return,
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(texto));
+        self.copiado = true;
+        self._copiado = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                this.copiado = false;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 }
