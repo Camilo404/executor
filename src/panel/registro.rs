@@ -19,20 +19,12 @@ use crate::{
 };
 
 impl Panel {
-    /// Líneas que pasan el filtro del proyecto a la vista.
-    fn cantidad_visible(&self, p: &Proyecto) -> usize {
-        match self.filtro {
-            Filtro::Todo => p.lineas.len(),
-            f => p.lineas.iter().filter(|l| f.deja(l)).count(),
-        }
-    }
-
     pub(super) fn bajar_al_final(&self) {
         if !self.seguir || self.seleccion.as_ref().is_some_and(|s| s.arrastrando) {
             return;
         }
         if let Some(p) = self.actual() {
-            let total = self.cantidad_visible(p);
+            let total = p.registro.cantidad(self.filtro);
             if total > 0 {
                 self.scroll
                     .scroll_to_item(total - 1, ScrollStrategy::Bottom);
@@ -105,13 +97,14 @@ impl Panel {
         let Some(p) = self.actual() else {
             return;
         };
-        if p.lineas.is_empty() {
+        if p.registro.is_empty() {
             self.avisar("El registro está vacío", TipoAviso::Info, cx);
             return;
         }
         let horas = self.preferencias.horas;
         let mut texto = p
-            .lineas
+            .registro
+            .lineas()
             .iter()
             .map(|l| {
                 if horas {
@@ -197,7 +190,7 @@ impl Panel {
             return;
         };
         self.busqueda
-            .recalcular(p.base, p.lineas.iter().map(|l| l.texto.as_ref()));
+            .recalcular(p.registro.base(), p.registro.textos());
     }
 
     /// Salta a otra coincidencia (`paso` −1 = más arriba) y la centra en pantalla.
@@ -217,15 +210,15 @@ impl Panel {
         else {
             return;
         };
-        let indice = linea.saturating_sub(p.base);
         // Si el filtro esconde la línea, se quita el filtro.
-        if p.lineas.get(indice).is_some_and(|l| !self.filtro.deja(l)) {
+        if p.registro
+            .linea(linea)
+            .is_some_and(|l| !self.filtro.deja(l))
+        {
             self.filtro = Filtro::Todo;
         }
-        let visible = match self.filtro {
-            Filtro::Todo => indice,
-            f => p.lineas[..indice].iter().filter(|l| f.deja(l)).count(),
-        };
+        let indice = linea.saturating_sub(p.registro.base());
+        let visible = p.registro.posicion_visible(indice, self.filtro);
         self.seguir = false;
         self.scroll.scroll_to_item(visible, ScrollStrategy::Center);
         cx.notify();
@@ -264,7 +257,7 @@ impl Panel {
     ) {
         let Some((texto, tramos)) = self
             .proyecto(id)
-            .and_then(|p| p.lineas.get(linea.checked_sub(p.base)?))
+            .and_then(|p| p.registro.linea(linea))
             .map(|l| (l.texto.clone(), l.resaltado.tramos.clone()))
         else {
             return;
@@ -357,7 +350,7 @@ impl Panel {
         let Some(p) = self.actual() else {
             return;
         };
-        let Some(ultima) = p.lineas.last() else {
+        let Some(ultima) = p.registro.lineas().last() else {
             return;
         };
         self.seleccion = Some(Seleccion {
@@ -365,11 +358,11 @@ impl Panel {
             ..Seleccion::nueva(
                 p.id,
                 Punto {
-                    linea: p.base,
+                    linea: p.registro.base(),
                     byte: 0,
                 },
                 Punto {
-                    linea: p.base + p.lineas.len() - 1,
+                    linea: p.registro.fin() - 1,
                     byte: ultima.texto.len(),
                 },
             )
@@ -387,7 +380,7 @@ impl Panel {
     fn texto_seleccionado(&self) -> Option<String> {
         let p = self.actual()?;
         let s = self.seleccion_visible()?;
-        Some(s.texto(p.base, p.lineas.iter().map(|l| l.texto.as_ref())))
+        Some(s.texto(p.registro.base(), p.registro.textos()))
     }
 
     /// Copia la selección; si no hay y `todo_si_no_hay`, el registro entero.
@@ -397,8 +390,9 @@ impl Panel {
         };
         let texto = match self.texto_seleccionado() {
             Some(t) => t,
-            None if todo_si_no_hay && !p.lineas.is_empty() => p
-                .lineas
+            None if todo_si_no_hay && !p.registro.is_empty() => p
+                .registro
+                .lineas()
                 .iter()
                 .filter(|l| self.filtro.deja(l))
                 .map(|l| l.texto.as_ref())

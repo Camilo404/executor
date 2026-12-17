@@ -37,28 +37,12 @@ impl Panel {
             return div().into_any_element();
         };
         // Qué líneas pasan el filtro, y cuál de ellas es la más larga.
-        let (visibles, mas_larga) = match self.filtro {
-            Filtro::Todo => (None, p.mas_larga),
-            f => {
-                let v: Vec<usize> = p
-                    .lineas
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| f.deja(l))
-                    .map(|(i, _)| i)
-                    .collect();
-                let larga = v
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(_, i)| p.lineas[**i].texto.len())
-                    .map_or(0, |(k, _)| k);
-                (Some(v), larga)
-            }
-        };
-        let total = visibles.as_ref().map_or(p.lineas.len(), Vec::len);
-        let (errores, avisos, lineas) = (p.errores, p.avisos, p.lineas.len());
-        let vacio_del_todo = p.lineas.is_empty();
-        let ultimo_numero = p.base + p.lineas.len();
+        let r = &p.registro;
+        let (visibles, mas_larga) = r.visibles(self.filtro);
+        let total = visibles.as_ref().map_or(r.len(), Vec::len);
+        let (errores, avisos, lineas) = (r.errores(), r.avisos(), r.len());
+        let vacio_del_todo = r.is_empty();
+        let ultimo_numero = r.fin();
         self.visibles = visibles;
 
         let tamano = self.preferencias.tamano_letra;
@@ -406,7 +390,10 @@ impl Panel {
             return Vec::new();
         };
         let indices: Vec<usize> = match &self.visibles {
-            None => (rango.start.min(p.lineas.len())..rango.end.min(p.lineas.len())).collect(),
+            None => {
+                let total = p.registro.len();
+                (rango.start.min(total)..rango.end.min(total)).collect()
+            }
             Some(v) => v[rango.start.min(v.len())..rango.end.min(v.len())].to_vec(),
         };
         let seleccion = self.seleccion_visible();
@@ -414,8 +401,8 @@ impl Panel {
         indices
             .into_iter()
             .filter_map(|i| {
-                let l = p.lineas.get(i)?;
-                let linea = p.base + i;
+                let l = p.registro.lineas().get(i)?;
+                let linea = p.registro.base() + i;
                 let largo = l.texto.len();
                 let elegido = seleccion.and_then(|s| s.en_linea(linea, largo));
                 let coincidencias = self.busqueda.en_linea(linea);

@@ -1,9 +1,13 @@
-//! Los datos del panel: cada proyecto con su estado, su registro de salida y
-//! sus medidas. Aquí no se dibuja nada.
+//! Los datos del panel: cada proyecto con su estado, sus medidas y su
+//! [`Registro`] de salida. Aquí no se dibuja nada.
+
+mod registro;
+
+pub(super) use registro::{Filtro, Linea, Registro, TipoLinea};
 
 use std::{
     path::PathBuf,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 use gpui::{SharedString, Task};
@@ -11,14 +15,10 @@ use gpui::{SharedString, Task};
 use crate::{
     config::{ComandoPropio, ProyectoGuardado},
     deteccion::Deteccion,
-    formato,
     proceso::Fin,
-    salida::resaltado::{self, Nivel, Resaltado},
     sistema::Uso,
     ui::color,
 };
-
-pub(super) const MAX_LINEAS: usize = 10_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Estado {
@@ -67,46 +67,6 @@ impl Estado {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum TipoLinea {
-    Normal,
-    Error,
-    Sistema,
-}
-
-pub(super) struct Linea {
-    pub(super) texto: SharedString,
-    pub(super) tipo: TipoLinea,
-    pub(super) resaltado: Resaltado,
-    pub(super) hora: SharedString,
-}
-
-impl Linea {
-    pub(super) fn nivel(&self) -> Option<Nivel> {
-        (self.tipo != TipoLinea::Sistema).then_some(self.resaltado.nivel)
-    }
-}
-
-/// Qué líneas del registro se ven.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Filtro {
-    #[default]
-    Todo,
-    /// Avisos y errores.
-    Avisos,
-    Errores,
-}
-
-impl Filtro {
-    pub(super) fn deja(&self, l: &Linea) -> bool {
-        match (self, l.nivel()) {
-            (Filtro::Todo, _) | (_, None) => true,
-            (Filtro::Avisos, Some(n)) => n != Nivel::Normal,
-            (Filtro::Errores, Some(n)) => n == Nivel::Error,
-        }
-    }
-}
-
 /// Cómo acabó la última ejecución.
 pub(super) struct Ultima {
     pub(super) cuando: Instant,
@@ -136,13 +96,7 @@ pub(super) struct Proyecto {
     pub(super) reinicio_automatico: bool,
     pub(super) al_abrir: bool,
     pub(super) estado: Estado,
-    pub(super) lineas: Vec<Linea>,
-    /// Índice de la línea más larga, para medir el ancho del registro.
-    pub(super) mas_larga: usize,
-    /// Líneas ya descartadas por el tope: `lineas[0]` es la línea absoluta `base`.
-    pub(super) base: usize,
-    pub(super) errores: usize,
-    pub(super) avisos: usize,
+    pub(super) registro: Registro,
     /// Errores y avisos que llegaron sin que nadie mirara.
     pub(super) sin_leer: (usize, usize),
     pub(super) url: Option<String>,
@@ -211,66 +165,9 @@ impl Proyecto {
         })
     }
 
-    pub(super) fn agregar_linea(&mut self, texto: String, tipo: TipoLinea) -> usize {
-        let mut descartadas = 0;
-        if self.lineas.len() >= MAX_LINEAS {
-            descartadas = MAX_LINEAS / 10;
-            self.lineas.drain(..descartadas);
-            self.base += descartadas;
-            self.recontar();
-        }
-        let largo = texto.len();
-        let resaltado = match tipo {
-            TipoLinea::Sistema => Resaltado::default(),
-            _ => resaltado::analizar(&texto),
-        };
-        if tipo != TipoLinea::Sistema {
-            match resaltado.nivel {
-                Nivel::Error => self.errores += 1,
-                Nivel::Aviso => self.avisos += 1,
-                Nivel::Normal => {}
-            }
-        }
-        self.lineas.push(Linea {
-            texto: texto.into(),
-            tipo,
-            resaltado,
-            hora: formato::hora_local(SystemTime::now()).into(),
-        });
-        if self
-            .lineas
-            .get(self.mas_larga)
-            .is_none_or(|l| largo > l.texto.len())
-        {
-            self.mas_larga = self.lineas.len() - 1;
-        }
-        descartadas
-    }
-
-    fn recontar(&mut self) {
-        self.mas_larga = self
-            .lineas
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, l)| l.texto.len())
-            .map_or(0, |(i, _)| i);
-        self.errores = 0;
-        self.avisos = 0;
-        for l in &self.lineas {
-            match l.nivel() {
-                Some(Nivel::Error) => self.errores += 1,
-                Some(Nivel::Aviso) => self.avisos += 1,
-                _ => {}
-            }
-        }
-    }
-
+    /// Vacía el registro y olvida lo que se dedujo de él.
     pub(super) fn limpiar(&mut self) {
-        self.base += self.lineas.len();
-        self.lineas.clear();
-        self.mas_larga = 0;
-        self.errores = 0;
-        self.avisos = 0;
+        self.registro.limpiar();
         self.sin_leer = (0, 0);
         self.puerto_ocupado = None;
         self.falta_programa = None;
@@ -370,22 +267,5 @@ mod tests {
             etiqueta_de("python3 -m http.server 8000 --bind 127.0.0.1"),
             "python3 -m http.server…"
         );
-    }
-
-    #[test]
-    fn filtros_por_nivel() {
-        let linea = |texto: &str, tipo| Linea {
-            texto: texto.to_string().into(),
-            tipo,
-            resaltado: resaltado::analizar(texto),
-            hora: "".into(),
-        };
-        let error = linea("error: boom", TipoLinea::Normal);
-        let aviso = linea("warning: hmm", TipoLinea::Normal);
-        let normal = linea("todo bien", TipoLinea::Normal);
-        let sistema = linea("$ error", TipoLinea::Sistema);
-        assert!(Filtro::Errores.deja(&error) && !Filtro::Errores.deja(&aviso));
-        assert!(Filtro::Avisos.deja(&aviso) && !Filtro::Avisos.deja(&normal));
-        assert!(Filtro::Errores.deja(&sistema));
     }
 }

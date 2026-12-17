@@ -1,7 +1,7 @@
 //! La ventana principal: la lista de proyectos, sus procesos y el registro.
 //!
 //! El estado vive en [`Panel`] y cada archivo agrega una parte de su lógica:
-//! - `modelo`: proyectos, líneas del registro y estados (datos, sin dibujo).
+//! - `modelo`: proyectos, su estado y su registro de salida (datos, sin dibujo).
 //! - `acciones`: atajos de teclado y a qué método llama cada uno.
 //! - `proyectos`: agregar, quitar, elegir y ordenar proyectos.
 //! - `ejecucion`: arrancar, detener y medir procesos; reinicio automático.

@@ -127,9 +127,9 @@ impl Panel {
             let claves: Vec<&str> = entorno.iter().map(|(k, _)| k.as_str()).collect();
             cabecera.push_str(&format!("   [entorno: {}]", claves.join(", ")));
         }
-        p.agregar_linea(cabecera, TipoLinea::Sistema);
+        p.registro.agregar(cabecera, TipoLinea::Sistema);
         if !invalidas.is_empty() {
-            p.agregar_linea(
+            p.registro.agregar(
                 format!("Se ignoran variables mal escritas: {}", invalidas.join(" ")),
                 TipoLinea::Sistema,
             );
@@ -157,7 +157,8 @@ impl Panel {
                 }));
             }
             Err(e) => {
-                p.agregar_linea(format!("No se pudo iniciar: {e}"), TipoLinea::Error);
+                p.registro
+                    .agregar(format!("No se pudo iniciar: {e}"), TipoLinea::Error);
                 p.estado = Estado::Error(e.to_string());
             }
         }
@@ -174,7 +175,7 @@ impl Panel {
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
-        let primera_nueva = p.base + p.lineas.len();
+        let primera_nueva = p.registro.fin();
         let mut descartadas = 0;
         let mut termino = None;
         for evento in lote {
@@ -194,11 +195,13 @@ impl Panel {
                     } else {
                         TipoLinea::Normal
                     };
-                    let (errores, avisos) = (p.errores, p.avisos);
-                    descartadas += p.agregar_linea(texto, tipo);
+                    descartadas += p.registro.agregar(texto, tipo);
                     if !visto {
-                        p.sin_leer.0 += p.errores.saturating_sub(errores);
-                        p.sin_leer.1 += p.avisos.saturating_sub(avisos);
+                        match p.registro.lineas().last().and_then(Linea::nivel) {
+                            Some(Nivel::Error) => p.sin_leer.0 += 1,
+                            Some(Nivel::Aviso) => p.sin_leer.1 += 1,
+                            _ => {}
+                        }
                     }
                 }
                 Evento::Termino(fin) => termino = Some(fin),
@@ -209,7 +212,7 @@ impl Panel {
         }
         if self.seleccionado == Some(id) {
             if let Some(p) = self.proyectos.iter().find(|p| p.id == id) {
-                let base = p.base;
+                let base = p.registro.base();
                 if descartadas > 0 {
                     self.busqueda.recortar(base);
                     if let Some(s) = &self.seleccion
@@ -220,10 +223,7 @@ impl Panel {
                 }
                 if !self.busqueda.consulta.is_empty() {
                     let desde = primera_nueva.max(base);
-                    let lineas: Vec<&str> = p.lineas[desde - base..]
-                        .iter()
-                        .map(|l| l.texto.as_ref())
-                        .collect();
+                    let lineas = p.registro.desde(desde).iter().map(|l| l.texto.as_ref());
                     self.busqueda.agregar(desde, lineas);
                 }
             }
@@ -260,7 +260,7 @@ impl Panel {
             (false, Fin::Codigo(c)) => format!("El proceso terminó con código {c}"),
             (false, Fin::Senal(s)) => format!("El proceso terminó por la señal {s}"),
         };
-        p.agregar_linea(mensaje, TipoLinea::Sistema);
+        p.registro.agregar(mensaje, TipoLinea::Sistema);
         let fallo = !pedido && fin != Fin::Codigo(0);
         let reiniciar = std::mem::take(&mut p.reiniciar);
 
@@ -275,7 +275,7 @@ impl Panel {
                 p.reintentos += 1;
                 espera = Some(Duration::from_secs(segundos));
             } else {
-                p.agregar_linea(
+                p.registro.agregar(
                     format!(
                         "Se cayó {MAX_REINTENTOS} veces seguidas: el reinicio automático se detiene"
                     ),
@@ -289,7 +289,7 @@ impl Panel {
         }
         if let Some(espera) = espera {
             p.estado = Estado::Reintentando(Instant::now() + espera);
-            p.agregar_linea(
+            p.registro.agregar(
                 format!(
                     "Reinicio automático en {} (intento {})",
                     formato::duracion(espera),
@@ -311,10 +311,8 @@ impl Panel {
         if fallo && notificar {
             let nombre = p.nombre();
             let detalle = p
-                .lineas
-                .iter()
-                .rev()
-                .find(|l| l.nivel() == Some(Nivel::Error))
+                .registro
+                .ultimo_error()
                 .map(|l| recortar(&l.texto, 140))
                 .unwrap_or_else(|| p.estado.texto());
             let titulo = if espera.is_some() {
@@ -354,7 +352,8 @@ impl Panel {
             p._reintento = None;
             p.reintentos = 0;
             p.estado = Estado::Detenido;
-            p.agregar_linea("Reinicio automático cancelado".into(), TipoLinea::Sistema);
+            p.registro
+                .agregar("Reinicio automático cancelado".into(), TipoLinea::Sistema);
         } else if let Some(pgid) = p.pgid {
             proceso::detener(pgid);
             p.estado = Estado::Deteniendo;

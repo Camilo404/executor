@@ -68,7 +68,7 @@ src/
 ├── main.rs            Arranque, ventana y limpieza al salir
 ├── panel/             La ventana principal
 │   ├── mod.rs         Estado (`Panel`) y su creación
-│   ├── modelo.rs      Proyectos, líneas del registro y estados (sin dibujo)
+│   ├── modelo/        Proyecto y su estado; el registro de salida (`registro.rs`)
 │   ├── acciones.rs    Acciones, atajos de teclado y a qué método llama cada una
 │   ├── proyectos.rs   Agregar, quitar, elegir y ordenar proyectos
 │   ├── ejecucion.rs   Arrancar, detener y medir procesos; reinicio automático
