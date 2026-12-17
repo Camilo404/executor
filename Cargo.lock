@@ -1293,15 +1293,18 @@ name = "executor"
 version = "0.1.0"
 dependencies = [
  "dirs 7.0.0",
+ "embed-resource",
  "futures",
  "gpui",
  "gpui_platform",
  "libc",
  "serde",
  "serde_json",
+ "sha2",
  "signal-hook",
  "tempfile",
  "unicode-segmentation",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

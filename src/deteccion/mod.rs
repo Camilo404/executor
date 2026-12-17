@@ -97,7 +97,7 @@ pub fn detectar(dir: &Path) -> Deteccion {
         d.tecnologia(crate::idioma::t("HTML estático", "Static HTML"));
         d.comando(
             crate::idioma::t("servidor", "server"),
-            "python3 -m http.server 8000",
+            format!("{PYTHON} -m http.server 8000"),
         );
     }
     d
@@ -146,14 +146,37 @@ fn nombre_de(ruta: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Cita un argumento para el shell solo si hace falta.
+/// Python sin entorno virtual: `python3` en Linux; en Windows `python`, porque
+/// allí `python3` suele ser el atajo que abre la Microsoft Store.
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
+/// Ruta relativa para escribir en la línea de comandos: `./mvnw` en Linux,
+/// `.\mvnw` en Windows, donde cmd no acepta `/` en el nombre del programa.
+fn ruta_shell(partes: &[&str]) -> String {
+    partes.join(if cfg!(windows) { "\\" } else { "/" })
+}
+
+/// ¿Hay un programa `nombre` en `dir`? En Windows también vale `nombre.exe`.
+fn hay_programa(dir: &Path, nombre: &str) -> bool {
+    dir.join(nombre).is_file() || (cfg!(windows) && dir.join(format!("{nombre}.exe")).is_file())
+}
+
+/// Cita un argumento para el shell solo si hace falta: entre comillas simples
+/// para los shells de Linux, entre dobles para cmd.
 pub fn citar(arg: &str) -> String {
+    let seguros = if cfg!(windows) {
+        "-_.:/@+=,\\"
+    } else {
+        "-_.:/@+=,"
+    };
     let seguro = !arg.is_empty()
         && arg
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_.:/@+=,".contains(c));
+            .all(|c| c.is_ascii_alphanumeric() || seguros.contains(c));
     if seguro {
         arg.to_string()
+    } else if cfg!(windows) {
+        format!("\"{}\"", arg.replace('"', "\\\""))
     } else {
         format!("'{}'", arg.replace('\'', r"'\''"))
     }
@@ -198,7 +221,13 @@ mod tests {
     #[test]
     fn citar_solo_cuando_hace_falta() {
         assert_eq!(citar("start:dev"), "start:dev");
-        assert_eq!(citar("mi script"), "'mi script'");
-        assert_eq!(citar("it's"), r"'it'\''s'");
+        if cfg!(windows) {
+            assert_eq!(citar("mi script"), "\"mi script\"");
+            assert_eq!(citar(r#"di "hola""#), r#""di \"hola\"""#);
+            assert_eq!(citar(r"src\Api"), r"src\Api");
+        } else {
+            assert_eq!(citar("mi script"), "'mi script'");
+            assert_eq!(citar("it's"), r"'it'\''s'");
+        }
     }
 }

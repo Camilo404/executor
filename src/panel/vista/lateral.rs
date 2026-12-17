@@ -317,11 +317,22 @@ impl Panel {
                 "↓",
                 color::ACENTO,
                 tr!("Descargando {version}…", "Downloading {version}…"),
-                t(
-                    "Después se instala en una terminal",
-                    "Then it installs in a terminal",
-                )
+                if cfg!(windows) {
+                    t("Después se instala sola", "Then it installs itself")
+                } else {
+                    t(
+                        "Después se instala en una terminal",
+                        "Then it installs in a terminal",
+                    )
+                }
                 .into(),
+            ),
+            // En Windows se instala sola en un momento: no hay terminal.
+            EstadoActualizacion::Instalando(_) if cfg!(windows) => (
+                "↓",
+                color::ACENTO,
+                tr!("Instalando {version}…", "Installing {version}…"),
+                t("Solo un momento", "Just a moment").into(),
             ),
             EstadoActualizacion::Instalando(_) => (
                 ">_",
@@ -374,6 +385,7 @@ impl Panel {
                 )
                 .child(novedades),
             EstadoActualizacion::Descargando => div().child(novedades),
+            EstadoActualizacion::Instalando(_) if cfg!(windows) => div().child(novedades),
             EstadoActualizacion::Instalando(_) => div()
                 .child(
                     boton(

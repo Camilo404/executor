@@ -182,7 +182,9 @@ impl Panel {
         texto.push('\n');
         let nombre = format!(
             "{}-{}.log",
-            p.nombre().replace(['/', ' '], "-"),
+            // Sin los caracteres que Windows no admite en un nombre de archivo.
+            p.nombre()
+                .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|', ' '], "-"),
             formato::marca_archivo(SystemTime::now())
         );
         let carpeta = dirs::download_dir()

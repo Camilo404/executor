@@ -1,3 +1,7 @@
+// En Windows, sin la consola que se abriría junto a la ventana. En las
+// compilaciones de desarrollo se deja, para ver lo que imprime.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actualizacion;
 mod config;
 mod deteccion;
@@ -11,13 +15,12 @@ mod salida;
 mod sistema;
 mod ui;
 
-use std::thread;
-
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_platform::application;
 
 fn main() {
     vigilar_senales();
+    actualizacion::limpiar_restos();
     // Lo que dejó abierto una sesión anterior que terminó sin poder cerrarlo.
     let huerfanos = huerfanos::cerrar_los_que_quedaron();
     application().run(move |cx: &mut App| {
@@ -77,6 +80,7 @@ fn main() {
 
 /// Si la app recibe SIGTERM, SIGINT o SIGHUP (cerrar sesión, `kill`, Ctrl+C en la
 /// terminal), detiene los procesos que lanzó antes de salir, para no dejar huérfanos.
+#[cfg(unix)]
 fn vigilar_senales() {
     use signal_hook::{
         consts::{SIGHUP, SIGINT, SIGTERM},
@@ -85,12 +89,19 @@ fn vigilar_senales() {
     let Ok(mut senales) = Signals::new([SIGTERM, SIGINT, SIGHUP]) else {
         return;
     };
-    thread::spawn(move || {
+    std::thread::spawn(move || {
         if let Some(senal) = senales.forever().next() {
             detener_procesos();
             std::process::exit(128 + senal);
         }
     });
+}
+
+/// En Windows, lo mismo con los eventos de consola: Ctrl+C o cerrar la
+/// terminal desde la que se abrió Executor.
+#[cfg(windows)]
+fn vigilar_senales() {
+    proceso::vigilar_consola();
 }
 
 fn detener_procesos() {

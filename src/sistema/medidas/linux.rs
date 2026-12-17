@@ -1,16 +1,8 @@
-//! Cuánta CPU y memoria usa un grupo de procesos y en qué puertos escucha.
+//! Medidas en Linux: todo sale de `/proc`.
 
-use std::{collections::HashMap, fs, io::Read, os::unix::fs::MetadataExt, time::Duration};
+use std::{collections::HashMap, fs, io::Read, os::unix::fs::MetadataExt};
 
-/// Consumo de un grupo de procesos en un momento dado.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Uso {
-    /// Tiempo de CPU acumulado, en ticks del reloj del kernel.
-    pub ticks: u64,
-    /// Memoria residente, en bytes.
-    pub memoria: u64,
-    pub procesos: usize,
-}
+use super::{Dueno, Uso};
 
 /// Suma lo que usan todos los procesos cuyo grupo es `pgid`.
 #[cfg(test)]
@@ -76,20 +68,11 @@ fn pagina() -> u64 {
     if p > 0 { p as u64 } else { 4096 }
 }
 
+/// Ticks del reloj del kernel por segundo: la unidad de [`Uso::ticks`].
 pub fn ticks_por_segundo() -> f64 {
     // SAFETY: sysconf solo lee una constante del sistema.
     let t = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     if t > 0 { t as f64 } else { 100. }
-}
-
-/// Porcentaje de CPU entre dos medidas (100 % = un núcleo entero).
-pub fn cpu(antes: &Uso, ahora: &Uso, intervalo: Duration) -> f32 {
-    let segundos = intervalo.as_secs_f64();
-    if segundos <= 0. {
-        return 0.;
-    }
-    let ticks = ahora.ticks.saturating_sub(antes.ticks) as f64;
-    (ticks / ticks_por_segundo() / segundos * 100.) as f32
 }
 
 /// Memoria total del equipo en bytes, para saber cuánto es mucho.
@@ -203,15 +186,6 @@ fn puertos_de(pids: &[i32], inodos: &HashMap<u64, u16>) -> Vec<u16> {
     puertos
 }
 
-/// El proceso que escucha en un puerto.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Dueno {
-    pub pid: i32,
-    pub grupo: Option<i32>,
-    /// Nombre corto del programa (`node`, `python3`…).
-    pub nombre: String,
-}
-
 /// Quién escucha en `puerto`. Solo encuentra procesos de este usuario: los de
 /// otros usuarios no dejan ver sus sockets.
 pub fn dueno_puerto(puerto: u16) -> Option<Dueno> {
@@ -272,18 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn encuentra_quien_escucha_en_un_puerto() {
-        let oyente = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let puerto = oyente.local_addr().unwrap().port();
-        assert!(puerto_en_uso(puerto));
-        let dueno = dueno_puerto(puerto).expect("el puerto es de este proceso");
-        assert_eq!(dueno.pid, std::process::id() as i32);
-        drop(oyente);
-        assert!(!puerto_en_uso(puerto));
-        assert_eq!(dueno_puerto(puerto), None);
-    }
-
-    #[test]
     fn grupo_e_inicio_de_un_hijo() {
         use std::os::unix::process::CommandExt;
         let mut hijo = std::process::Command::new("sleep")
@@ -299,19 +261,5 @@ mod tests {
         hijo.kill().unwrap();
         hijo.wait().unwrap();
         assert!(procesos_de_grupo(pid).is_empty());
-    }
-
-    #[test]
-    fn cpu_entre_medidas() {
-        let antes = Uso {
-            ticks: 0,
-            ..Default::default()
-        };
-        let ahora = Uso {
-            ticks: ticks_por_segundo() as u64,
-            ..Default::default()
-        };
-        let pct = cpu(&antes, &ahora, Duration::from_secs(2));
-        assert!((pct - 50.).abs() < 0.01);
     }
 }

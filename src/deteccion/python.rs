@@ -3,7 +3,13 @@
 
 use std::{fs, path::Path};
 
-use super::Deteccion;
+use super::{Deteccion, PYTHON, hay_programa, ruta_shell};
+
+/// Dónde deja los programas un entorno virtual.
+const BIN_VENV: &str = if cfg!(windows) { "Scripts" } else { "bin" };
+
+/// Las carpetas donde se suele crear el entorno virtual.
+const VENVS: [&str; 3] = [".venv", "venv", "env"];
 
 pub(super) fn python(dir: &Path, d: &mut Deteccion) {
     let dependencias = ["requirements.txt", "pyproject.toml", "Pipfile"]
@@ -99,11 +105,11 @@ fn comando_script_python(dir: &Path, nombre: &str) -> String {
     if dir.join("uv.lock").exists() {
         return format!("uv run {nombre}");
     }
-    match [".venv", "venv", "env"]
+    match VENVS
         .iter()
-        .find(|v| dir.join(v).join("bin").join(nombre).exists())
+        .find(|v| hay_programa(&dir.join(v).join(BIN_VENV), nombre))
     {
-        Some(venv) => format!("{venv}/bin/{nombre}"),
+        Some(venv) => ruta_shell(&[venv, BIN_VENV, nombre]),
         None => nombre.to_string(),
     }
 }
@@ -112,35 +118,49 @@ fn interprete_python(dir: &Path) -> String {
     if dir.join("uv.lock").exists() {
         return "uv run python".into();
     }
-    if let Some(venv) = [".venv", "venv", "env"]
+    if let Some(venv) = VENVS
         .iter()
-        .find(|v| dir.join(v).join("bin/python").exists())
+        .find(|v| hay_programa(&dir.join(v).join(BIN_VENV), "python"))
     {
-        return format!("{venv}/bin/python");
+        return ruta_shell(&[venv, BIN_VENV, "python"]);
     }
     if dir.join("poetry.lock").exists() {
         return "poetry run python".into();
     }
-    "python3".into()
+    PYTHON.into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{
-        detectar,
+        PYTHON, detectar,
         prueba::{carpeta, lineas},
     };
 
+    /// Un programa del entorno virtual: el archivo que se crea y cómo se escribe
+    /// en la línea de comandos.
+    fn del_venv(nombre: &str) -> (String, String) {
+        if cfg!(windows) {
+            (
+                format!(".venv/Scripts/{nombre}.exe"),
+                format!(r".venv\Scripts\{nombre}"),
+            )
+        } else {
+            (format!(".venv/bin/{nombre}"), format!(".venv/bin/{nombre}"))
+        }
+    }
+
     #[test]
     fn django_usa_el_entorno_virtual() {
+        let (archivo, python) = del_venv("python");
         let dir = carpeta(&[
             ("manage.py", ""),
             ("requirements.txt", "Django==5.2\n"),
-            (".venv/bin/python", ""),
+            (archivo.as_str(), ""),
         ]);
         let d = detectar(dir.path());
         assert_eq!(d.tecnologias, ["Django"]);
-        assert_eq!(lineas(&d), [".venv/bin/python manage.py runserver"]);
+        assert_eq!(lineas(&d), [format!("{python} manage.py runserver")]);
     }
 
     #[test]
@@ -161,7 +181,7 @@ mod tests {
         let dir = carpeta(&[("requirements.txt", "streamlit\npandas\n"), ("app.py", "")]);
         let d = detectar(dir.path());
         assert_eq!(d.tecnologias, ["Streamlit"]);
-        assert_eq!(lineas(&d), ["python3 -m streamlit run app.py"]);
+        assert_eq!(lineas(&d), [format!("{PYTHON} -m streamlit run app.py")]);
     }
 
     #[test]
@@ -172,10 +192,11 @@ mod tests {
             lineas(&detectar(uv.path())),
             ["uv run mi-cli", "uv run otro"]
         );
-        let venv = carpeta(&[("pyproject.toml", pyproject), (".venv/bin/mi-cli", "")]);
+        let (archivo, mi_cli) = del_venv("mi-cli");
+        let venv = carpeta(&[("pyproject.toml", pyproject), (archivo.as_str(), "")]);
         let d = detectar(venv.path());
         assert_eq!(d.tecnologias, ["Python"]);
-        assert_eq!(lineas(&d), [".venv/bin/mi-cli", "otro"]);
+        assert_eq!(lineas(&d), [mi_cli.as_str(), "otro"]);
     }
 
     #[test]
@@ -187,7 +208,10 @@ mod tests {
         let d = detectar(dir.path());
         assert_eq!(
             lineas(&d),
-            ["python3 -m flask run --debug", "python3 -m pytest"]
+            [
+                format!("{PYTHON} -m flask run --debug"),
+                format!("{PYTHON} -m pytest")
+            ]
         );
     }
 }

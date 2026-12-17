@@ -1,9 +1,15 @@
 //! Actualizaciones desde las releases de GitHub: saber si hay una versión
-//! nueva, descargar su paquete de Arch y armar la orden que lo instala.
+//! nueva, descargar su paquete y dejarlo instalado.
 //!
-//! La red pasa por `curl` (un programa aparte) en vez de una biblioteca HTTP:
-//! son dos peticiones de vez en cuando y así el binario no carga con TLS.
-//! Todo esto bloquea: se llama desde el ejecutor de segundo plano.
+//! En Linux el paquete es el de Arch, y se instala en una terminal con `sudo
+//! pacman -U`. En Windows es el `.exe` mismo, y Executor se reemplaza solo: un
+//! ejecutable en uso no se puede sobrescribir pero sí renombrar, así que el
+//! viejo pasa a `executor.old.exe` y se borra al abrir la versión nueva.
+//!
+//! La red pasa por `curl` (un programa aparte, que Windows 10 y 11 traen) en
+//! vez de una biblioteca HTTP: son dos peticiones de vez en cuando y así el
+//! binario no carga con TLS. Todo esto bloquea: se llama desde el ejecutor de
+//! segundo plano.
 
 use std::{
     fs,
@@ -12,6 +18,7 @@ use std::{
 };
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::idioma::t;
 
@@ -24,8 +31,33 @@ pub const VERSION: &str = match option_env!("EXECUTOR_VERSION") {
     Some(v) => v,
     None => env!("CARGO_PKG_VERSION"),
 };
-/// Dónde instala el binario el paquete.
-pub const RUTA_INSTALADA: &str = "/usr/bin/executor";
+/// Dónde instala el binario el paquete de Arch.
+#[cfg(unix)]
+pub fn ruta_instalada() -> PathBuf {
+    PathBuf::from("/usr/bin/executor")
+}
+
+/// Dónde lo deja `bin/install.ps1`: la carpeta de programas del usuario, que
+/// se puede actualizar sin permisos de administrador.
+#[cfg(windows)]
+pub fn ruta_instalada() -> PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_default()
+        .join("Programs")
+        .join("Executor")
+        .join("executor.exe")
+}
+
+/// Cómo termina el nombre del archivo que sirve en este sistema, entre los
+/// que trae una release: `executor-0.2.0-1-x86_64.pkg.tar.zst` para Arch,
+/// `executor-0.2.0-x86_64-windows.exe` para Windows.
+pub fn sufijo_paquete(arquitectura: &str) -> String {
+    if cfg!(windows) {
+        format!("-{arquitectura}-windows.exe")
+    } else {
+        format!("-{arquitectura}.pkg.tar.zst")
+    }
+}
 
 /// Una versión publicada con un paquete para esta arquitectura.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,7 +117,15 @@ pub fn instalada() -> bool {
     std::env::current_exe().is_ok_and(|ruta| {
         // Si pacman ya reemplazó el archivo, Linux lo marca como «(deleted)».
         let ruta = ruta.to_string_lossy();
-        ruta.trim_end_matches(" (deleted)") == RUTA_INSTALADA
+        let ruta = ruta.trim_end_matches(" (deleted)");
+        let instalada = ruta_instalada();
+        let instalada = instalada.to_string_lossy();
+        // En Windows las rutas no distinguen mayúsculas.
+        if cfg!(windows) {
+            ruta.eq_ignore_ascii_case(&instalada)
+        } else {
+            ruta == instalada
+        }
     })
 }
 
@@ -94,7 +134,7 @@ pub fn instalada() -> bool {
 pub fn buscar() -> Result<Option<Release>, String> {
     let url = url_releases()
         .unwrap_or_else(|| format!("https://api.github.com/repos/{REPOSITORIO}/releases/latest"));
-    let salida = Command::new("curl")
+    let salida = curl()
         .args(["-fsSL", "--max-time", "20"])
         .args(["-H", "Accept: application/vnd.github+json"])
         .arg(&url)
@@ -113,11 +153,12 @@ pub fn buscar() -> Result<Option<Release>, String> {
         ));
     }
     let json = String::from_utf8_lossy(&salida.stdout);
-    elegir(&json, VERSION, std::env::consts::ARCH)
+    elegir(&json, VERSION, &sufijo_paquete(std::env::consts::ARCH))
 }
 
-/// De la respuesta de GitHub, la release que corresponde instalar.
-fn elegir(json: &str, actual: &str, arquitectura: &str) -> Result<Option<Release>, String> {
+/// De la respuesta de GitHub, la release que corresponde instalar: la que
+/// trae un archivo que termina en `sufijo`.
+fn elegir(json: &str, actual: &str, sufijo: &str) -> Result<Option<Release>, String> {
     let r: ReleaseGithub = serde_json::from_str(json).map_err(|e| {
         crate::tr!(
             "GitHub respondió algo inesperado: {e}",
@@ -128,8 +169,7 @@ fn elegir(json: &str, actual: &str, arquitectura: &str) -> Result<Option<Release
     if r.draft || r.prerelease || !mas_nueva(&version, actual) {
         return Ok(None);
     }
-    let sufijo = format!("-{arquitectura}.pkg.tar.zst");
-    let Some(asset) = r.assets.into_iter().find(|a| a.name.ends_with(&sufijo)) else {
+    let Some(asset) = r.assets.into_iter().find(|a| a.name.ends_with(sufijo)) else {
         return Ok(None);
     };
     Ok(Some(Release {
@@ -184,7 +224,7 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
     let destino = dir.join(&release.paquete.nombre);
     // Se baja aparte y se renombra al final: nunca queda un paquete a medias.
     let parcial = dir.join(format!(".{}.parcial", release.paquete.nombre));
-    let salida = Command::new("curl")
+    let salida = curl()
         .args(["-fsSL", "--max-time", "600", "-o"])
         .arg(&parcial)
         .arg(&release.paquete.url)
@@ -215,22 +255,38 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
 }
 
 fn sha256(ruta: &Path) -> Result<String, String> {
-    let salida = Command::new("sha256sum")
-        .arg(ruta)
-        .output()
-        .map_err(|e| e.to_string())?;
-    String::from_utf8_lossy(&salida.stdout)
-        .split_whitespace()
-        .next()
-        .filter(|_| salida.status.success())
-        .map(str::to_lowercase)
-        .ok_or_else(|| {
-            t(
-                "No se pudo comprobar el paquete",
-                "Could not check the package",
-            )
-            .into()
-        })
+    use std::io::Read;
+    let no_se_pudo = || -> String {
+        t(
+            "No se pudo comprobar el paquete",
+            "Could not check the package",
+        )
+        .into()
+    };
+    let mut archivo = fs::File::open(ruta).map_err(|_| no_se_pudo())?;
+    let mut suma = Sha256::new();
+    let mut bufer = vec![0u8; 64 * 1024];
+    loop {
+        match archivo.read(&mut bufer) {
+            Ok(0) => break,
+            Ok(n) => suma.update(&bufer[..n]),
+            Err(_) => return Err(no_se_pudo()),
+        }
+    }
+    Ok(suma.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// `curl`, sin la ventana de consola que Windows le abriría a un programa de
+/// consola lanzado desde una app gráfica.
+fn curl() -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut curl = Command::new("curl");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        &mut curl,
+        windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
+    );
+    curl
 }
 
 fn error_curl(e: &std::io::Error) -> String {
@@ -241,13 +297,69 @@ fn error_curl(e: &std::io::Error) -> String {
 }
 
 /// El archivo que deja la terminal cuando pacman instaló la versión.
+#[cfg(unix)]
 pub fn marca_instalada(dir: &Path, version: &str) -> PathBuf {
     dir.join(format!("instalada-{version}"))
+}
+
+/// Pone `nuevo` en lugar de `destino`, aunque `destino` sea el ejecutable que
+/// está corriendo: el viejo se aparta a `<nombre>.old.exe` (Windows deja
+/// renombrar un ejecutable abierto, no sobrescribirlo). Si algo falla, el
+/// viejo vuelve a su sitio. Solo lo usa Windows; se prueba en los dos.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn reemplazar_binario(nuevo: &Path, destino: &Path) -> Result<(), String> {
+    let error = |e: std::io::Error| {
+        crate::tr!(
+            "No se pudo instalar en {}: {e}",
+            "Could not install to {}: {e}",
+            destino.display()
+        )
+    };
+    let viejo = apartado(destino);
+    let _ = fs::remove_file(&viejo);
+    if let Some(carpeta) = destino.parent() {
+        fs::create_dir_all(carpeta).map_err(error)?;
+    }
+    let habia = destino.exists();
+    if habia {
+        fs::rename(destino, &viejo).map_err(error)?;
+    }
+    if let Err(e) = fs::copy(nuevo, destino) {
+        if habia {
+            let _ = fs::rename(&viejo, destino);
+        }
+        return Err(error(e));
+    }
+    Ok(())
+}
+
+/// `executor.exe` → `executor.old.exe`: donde queda la versión anterior.
+fn apartado(binario: &Path) -> PathBuf {
+    let nombre = binario
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let extension = binario
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    binario.with_file_name(format!("{nombre}.old{extension}"))
+}
+
+/// Al abrir: borra la versión anterior que dejó una actualización, si la hay.
+/// Si todavía se está cerrando, se borrará la próxima vez.
+pub fn limpiar_restos() {
+    if cfg!(windows)
+        && let Ok(actual) = std::env::current_exe()
+    {
+        let _ = fs::remove_file(apartado(&actual));
+    }
 }
 
 /// La orden que se abre en una terminal: instala el paquete con `sudo pacman -U`
 /// (pacman pide confirmación y sudo la contraseña), deja la marca si salió
 /// bien y espera un Enter para que se pueda leer lo que pasó.
+#[cfg(unix)]
 pub fn orden_instalar(paquete: &Path, marca: &Path, version: &str) -> Vec<String> {
     let guion = r#"printf '%s\n\n' "$3"
 if sudo pacman -U "$1"; then
@@ -323,14 +435,14 @@ mod tests {
 
     #[test]
     fn elige_el_paquete_de_la_arquitectura() {
-        let r = elegir(&respuesta("v0.2.0", false), "0.1.0", "x86_64")
+        let r = elegir(&respuesta("v0.2.0", false), "0.1.0", "-x86_64.pkg.tar.zst")
             .unwrap()
             .unwrap();
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.paquete.url, "https://x/x86_64");
         assert_eq!(r.paquete.sha256.as_deref(), Some("abc123"));
         assert!(r.pagina.ends_with("/v0.2.0"));
-        let otra = elegir(&respuesta("v0.2.0", false), "0.1.0", "aarch64")
+        let otra = elegir(&respuesta("v0.2.0", false), "0.1.0", "-aarch64.pkg.tar.zst")
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -342,25 +454,70 @@ mod tests {
     #[test]
     fn nada_que_actualizar() {
         // La misma versión, una más vieja, una preliminar o sin paquete para la máquina.
+        let arch = "-x86_64.pkg.tar.zst";
+        assert_eq!(elegir(&respuesta("v0.2.0", false), "0.2.0", arch), Ok(None));
+        assert_eq!(elegir(&respuesta("v0.2.0", false), "0.3.0", arch), Ok(None));
+        assert_eq!(elegir(&respuesta("v0.2.0", true), "0.1.0", arch), Ok(None));
         assert_eq!(
-            elegir(&respuesta("v0.2.0", false), "0.2.0", "x86_64"),
+            elegir(&respuesta("v0.2.0", false), "0.1.0", "-riscv64.pkg.tar.zst"),
             Ok(None)
         );
-        assert_eq!(
-            elegir(&respuesta("v0.2.0", false), "0.3.0", "x86_64"),
-            Ok(None)
-        );
-        assert_eq!(
-            elegir(&respuesta("v0.2.0", true), "0.1.0", "x86_64"),
-            Ok(None)
-        );
-        assert_eq!(
-            elegir(&respuesta("v0.2.0", false), "0.1.0", "riscv64"),
-            Ok(None)
-        );
-        assert!(elegir("<html>", "0.1.0", "x86_64").is_err());
+        assert!(elegir("<html>", "0.1.0", arch).is_err());
     }
 
+    #[test]
+    fn elige_el_exe_en_windows() {
+        let json = respuesta("v0.2.0", false).replace(
+            r#""assets": ["#,
+            r#""assets": [
+                {"name": "executor-0.2.0-x86_64-windows.exe",
+                 "browser_download_url": "https://x/exe", "digest": "sha256:FF"},"#,
+        );
+        let r = elegir(&json, "0.1.0", "-x86_64-windows.exe")
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.paquete.nombre, "executor-0.2.0-x86_64-windows.exe");
+        assert_eq!(r.paquete.sha256.as_deref(), Some("ff"));
+        // Y el paquete de Arch no le sirve a Windows, ni al revés.
+        assert_eq!(
+            elegir(&respuesta("v0.2.0", false), "0.1.0", "-x86_64-windows.exe"),
+            Ok(None)
+        );
+        assert!(sufijo_paquete("x86_64").starts_with("-x86_64"));
+    }
+
+    #[test]
+    fn suma_sha256() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let archivo = dir.path().join("a");
+        fs::write(&archivo, "abc").unwrap();
+        assert_eq!(
+            sha256(&archivo).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn reemplaza_el_binario_y_aparta_el_viejo() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let destino = dir.path().join("Programs/Executor/executor.exe");
+        let nuevo = dir.path().join("descargado.exe");
+        fs::write(&nuevo, "v2").unwrap();
+        // Sin versión anterior: crea la carpeta y lo copia.
+        reemplazar_binario(&nuevo, &destino).unwrap();
+        assert_eq!(fs::read_to_string(&destino).unwrap(), "v2");
+        // Con una anterior: queda apartada como .old.exe.
+        fs::write(&nuevo, "v3").unwrap();
+        reemplazar_binario(&nuevo, &destino).unwrap();
+        assert_eq!(fs::read_to_string(&destino).unwrap(), "v3");
+        let viejo = destino.with_file_name("executor.old.exe");
+        assert_eq!(fs::read_to_string(&viejo).unwrap(), "v2");
+        // Si no hay nada que copiar, el que estaba sigue en su sitio.
+        assert!(reemplazar_binario(&dir.path().join("no-existe"), &destino).is_err());
+        assert_eq!(fs::read_to_string(&destino).unwrap(), "v3");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn la_orden_deja_la_marca_solo_si_pacman_instala() {
         let dir = tempfile::TempDir::new().unwrap();

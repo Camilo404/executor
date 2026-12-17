@@ -1,0 +1,50 @@
+# Pruebas y lints en Linux y en Windows con cada push y pull request. Lo que
+# depende del sistema (procesos, señales o consola, medidas, rutas) tiene
+# pruebas en los dos.
+name: Pruebas
+
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - 'assets/**'
+      - 'LICENSE'
+      - '.gitignore'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    # `--init`: las pruebas que detienen grupos esperan a que alguien recoja
+    # a los nietos huérfanos, como hace systemd fuera del contenedor.
+    container:
+      image: archlinux:latest
+      options: --init
+    steps:
+      - name: Instalar herramientas y bibliotecas
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rustup \
+            libxcb libxkbcommon libxkbcommon-x11 wayland vulkan-icd-loader libglvnd \
+            fontconfig freetype2
+          rustup default stable
+          rustup component add clippy
+
+      - uses: actions/checkout@v4
+
+      - run: cargo test --locked
+      - run: cargo clippy --all-targets --locked -- -D warnings
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust estable
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy
+
+      - run: cargo test --locked
+      - run: cargo clippy --all-targets --locked -- -D warnings

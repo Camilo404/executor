@@ -1,11 +1,26 @@
 //! Arranca y detiene comandos en su propio grupo de procesos, y entrega su salida
 //! línea a línea por un canal.
+//!
+//! Lo que depende del sistema (con qué shell se corre la línea, cómo se agrupan
+//! los procesos y cómo se les pide que terminen) está en `unix.rs` y `windows.rs`.
+
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+use unix as plataforma;
+#[cfg(windows)]
+use windows as plataforma;
+
+#[cfg(windows)]
+pub(crate) use windows::{job, jobs, vigilar_consola};
 
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::process::{CommandExt, ExitStatusExt},
     path::Path,
-    process::{ChildStdin, Command, Stdio},
+    process::{ChildStdin, Stdio},
     sync::{Mutex, mpsc},
     thread,
     time::{Duration, Instant},
@@ -98,18 +113,15 @@ impl Entrada {
     }
 }
 
-/// Ejecuta `linea` en un login shell del usuario, para que cargue su PATH
-/// (mise, nvm, etc.) y respete las versiones fijadas en la carpeta.
+/// Ejecuta `linea` en el shell del usuario: en Linux, un login shell, para que
+/// cargue su PATH (mise, nvm, etc.) y respete las versiones fijadas en la
+/// carpeta; en Windows, `cmd.exe`.
 ///
 /// La entrada estándar queda abierta: así se le pueden mandar teclas al proceso
 /// (`r` para recargar Vite, por ejemplo) y los modos «watch» que terminan al
 /// recibir EOF (esbuild, por ejemplo) siguen vivos.
 pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Result<Ejecucion> {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-    let mut hijo = Command::new(shell)
-        .arg("-lc")
-        .arg(linea)
-        .current_dir(dir)
+    let mut hijo = plataforma::comando(dir, linea)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -118,10 +130,9 @@ pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Res
         .env("BROWSER", "none")
         .env("PYTHONUNBUFFERED", "1")
         .envs(entorno.iter().map(|(k, v)| (k, v)))
-        .process_group(0)
         .spawn()?;
-    let pgid = hijo.id() as i32;
-    // El shell todavía no se recogió con `wait`, así que su `/proc` existe.
+    let pgid = plataforma::agrupar(&mut hijo)?;
+    // El shell todavía no se recogió con `wait`, así que sigue existiendo.
     if let Some(grupo) = Grupo::de(pgid) {
         cambiar_activos(|activos| activos.push(grupo));
     }
@@ -133,17 +144,14 @@ pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Res
     ];
     thread::spawn(move || {
         let fin = match hijo.wait() {
-            Ok(estado) => estado
-                .code()
-                .map(Fin::Codigo)
-                .or(estado.signal().map(Fin::Senal))
-                .unwrap_or(Fin::Codigo(-1)),
+            Ok(estado) => plataforma::fin(estado),
             Err(_) => Fin::Codigo(-1),
         };
         // Esperar a los lectores para no perder las últimas líneas.
         for lector in lectores {
             let _ = lector.join();
         }
+        plataforma::soltar(pgid);
         cambiar_activos(|activos| activos.retain(|g| g.pgid != pgid));
         let _ = tx.unbounded_send(Evento::Termino(fin));
     });
@@ -183,29 +191,31 @@ fn leer(
     })
 }
 
-/// Detiene el grupo como lo haría Ctrl+C. Si sigue vivo, escala a SIGTERM y luego a SIGKILL.
+/// Detiene el grupo como lo haría Ctrl+C. Si sigue vivo, escala a SIGTERM
+/// (Ctrl+Break en Windows) y luego a SIGKILL (cerrar el job entero).
 pub fn detener(pgid: i32) {
-    senal(pgid, libc::SIGINT);
+    let avisado = plataforma::interrumpir(pgid);
     thread::spawn(move || {
-        if esperar(&[pgid], Duration::from_secs(8)) {
+        if avisado && esperar(&[pgid], Duration::from_secs(8)) {
             return;
         }
-        senal(pgid, libc::SIGTERM);
-        if !esperar(&[pgid], Duration::from_secs(3)) {
-            senal(pgid, libc::SIGKILL);
+        if plataforma::terminar(pgid) && esperar(&[pgid], Duration::from_secs(3)) {
+            return;
         }
+        plataforma::matar(pgid);
     });
 }
 
 /// Cierra un grupo que dejó una sesión anterior de Executor: SIGTERM, y SIGKILL
 /// si a los 3 s sigue vivo. Mientras tanto cuenta como activo, así también se
 /// cierra si Executor se cierra antes, y sigue anotado si vuelve a caerse.
+/// (En Windows no hay huérfanos: los jobs se cierran con Executor.)
 pub fn cerrar_huerfano(grupo: Grupo) {
     cambiar_activos(|activos| activos.push(grupo));
-    senal(grupo.pgid, libc::SIGTERM);
+    plataforma::terminar(grupo.pgid);
     thread::spawn(move || {
         if !esperar(&[grupo.pgid], Duration::from_secs(3)) {
-            senal(grupo.pgid, libc::SIGKILL);
+            plataforma::matar(grupo.pgid);
             esperar(&[grupo.pgid], Duration::from_secs(1));
         }
         cambiar_activos(|activos| activos.retain(|g| *g != grupo));
@@ -214,33 +224,34 @@ pub fn cerrar_huerfano(grupo: Grupo) {
 
 /// Para cerrar la app: detiene todos los grupos y espera como mucho `limite`.
 pub fn detener_todos(pgids: &[i32], limite: Duration) {
+    let mut avisados = Vec::with_capacity(pgids.len());
     for &pgid in pgids {
-        senal(pgid, libc::SIGINT);
+        if plataforma::interrumpir(pgid) {
+            avisados.push(pgid);
+        } else {
+            plataforma::matar(pgid);
+        }
     }
-    if !esperar(pgids, limite) {
-        for &pgid in pgids {
-            senal(pgid, libc::SIGKILL);
+    if !esperar(&avisados, limite) {
+        for &pgid in &avisados {
+            plataforma::matar(pgid);
         }
     }
 }
 
-fn senal(pgid: i32, senal: libc::c_int) {
-    // SAFETY: kill solo recibe enteros; un pid negativo apunta al grupo completo.
-    unsafe {
-        libc::kill(-pgid, senal);
-    }
-}
-
 fn vivo(pgid: i32) -> bool {
-    // SAFETY: la señal 0 solo comprueba si el grupo existe.
-    unsafe { libc::kill(-pgid, 0) == 0 }
+    plataforma::vivo(pgid)
 }
 
+/// Espera a que terminen los grupos, después de pedírselo.
 fn esperar(pgids: &[i32], limite: Duration) -> bool {
     let hasta = Instant::now() + limite;
     while Instant::now() < hasta {
         if !pgids.iter().any(|&p| vivo(p)) {
             return true;
+        }
+        for &p in pgids {
+            plataforma::rematar_si_solo_quedan_shells(p);
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -293,6 +304,11 @@ pub fn limpiar(entrada: &str) -> String {
 mod tests {
     use super::*;
 
+    /// La misma prueba escrita para el shell de cada sistema.
+    fn segun(unix: &'static str, windows: &'static str) -> &'static str {
+        if cfg!(windows) { windows } else { unix }
+    }
+
     #[test]
     fn limpia_colores_y_progreso() {
         assert_eq!(limpiar("\x1b[32m✓\x1b[0m listo\n"), "✓ listo");
@@ -308,7 +324,11 @@ mod tests {
     fn ejecuta_y_entrega_salida_y_codigo() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        let ej = iniciar(dir.path(), "echo hola; echo error >&2; exit 3", &[]).unwrap();
+        let linea = segun(
+            "echo hola; echo error >&2; exit 3",
+            "echo hola& echo error 1>&2& exit 3",
+        );
+        let ej = iniciar(dir.path(), linea, &[]).unwrap();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         let mut salidas: Vec<(String, bool)> = eventos
             .iter()
@@ -329,13 +349,17 @@ mod tests {
     fn manda_lineas_a_la_entrada() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        let ej = iniciar(dir.path(), "read x; echo \"recibido $x\"", &[]).unwrap();
+        let linea = segun(
+            "read x; echo \"recibido=$x\"",
+            "set /p recibido=& set recibido",
+        );
+        let ej = iniciar(dir.path(), linea, &[]).unwrap();
         assert!(ej.entrada.enviar_linea("hola"));
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(
             eventos
                 .iter()
-                .any(|e| matches!(e, Evento::Salida { texto, .. } if texto == "recibido hola"))
+                .any(|e| matches!(e, Evento::Salida { texto, .. } if texto == "recibido=hola"))
         );
     }
 
@@ -344,7 +368,8 @@ mod tests {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
         let entorno = [("SALUDO".to_string(), "hola mundo".to_string())];
-        let ej = iniciar(dir.path(), "echo \"$SALUDO\"", &entorno).unwrap();
+        let linea = segun("echo \"$SALUDO\"", "echo %SALUDO%");
+        let ej = iniciar(dir.path(), linea, &entorno).unwrap();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(
             eventos
@@ -353,11 +378,12 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn cierra_un_grupo_huerfano_aunque_ignore_ctrl_c() {
         use std::os::unix::process::CommandExt;
         // Como el shell de un proyecto: un hijo en segundo plano ignora SIGINT.
-        let mut hijo = Command::new("sh")
+        let mut hijo = std::process::Command::new("sh")
             .args(["-c", "trap '' INT; sleep 60 & wait"])
             .process_group(0)
             .spawn()
@@ -376,8 +402,9 @@ mod tests {
     fn detener_mata_al_grupo_entero() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        // Un hijo que ignora SIGINT: obliga a escalar la señal.
-        let ej = iniciar(dir.path(), "trap '' INT; sleep 60 & wait", &[]).unwrap();
+        // En Linux, un hijo que ignora SIGINT: obliga a escalar la señal.
+        let linea = segun("trap '' INT; sleep 60 & wait", "ping -n 60 127.0.0.1 >nul");
+        let ej = iniciar(dir.path(), linea, &[]).unwrap();
         thread::sleep(Duration::from_millis(300));
         let inicio = Instant::now();
         detener_todos(&[ej.pgid], Duration::from_millis(500));
@@ -386,5 +413,70 @@ mod tests {
         // Los nietos huérfanos los recoge systemd un instante después.
         assert!(esperar(&[ej.pgid], Duration::from_secs(1)));
         assert!(inicio.elapsed() < Duration::from_secs(5));
+    }
+
+    /// En Windows, Ctrl+C llega a la consola del comando, y el eco que le
+    /// llega a Executor no lo cierra (si lo cerrara, esta prueba no terminaría).
+    #[cfg(windows)]
+    #[test]
+    fn detener_manda_ctrl_c_y_executor_sigue_vivo() {
+        use futures::{StreamExt, executor::block_on};
+        let dir = tempfile::TempDir::new().unwrap();
+        let ej = iniciar(dir.path(), "ping -n 60 127.0.0.1", &[]).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        assert!(
+            windows::interrumpir(ej.pgid),
+            "se unió a la consola del comando"
+        );
+        assert!(esperar(&[ej.pgid], Duration::from_secs(5)));
+        let eventos: Vec<Evento> = block_on(ej.eventos.collect());
+        assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
+        assert!(windows::job(ej.pgid).is_none(), "el job se soltó");
+    }
+
+    /// Un `.cmd` que recibe Ctrl+C deja a cmd preguntando si termina el
+    /// trabajo por lotes; detener no debe quedarse esperando la respuesta.
+    #[cfg(windows)]
+    #[test]
+    fn detener_no_se_queda_en_la_pregunta_del_trabajo_por_lotes() {
+        use futures::{StreamExt, executor::block_on};
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("espera.cmd"),
+            "@ping -n 60 127.0.0.1 >nul\r\n",
+        )
+        .unwrap();
+        let ej = iniciar(dir.path(), "espera.cmd", &[]).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        let inicio = Instant::now();
+        detener(ej.pgid);
+        let eventos: Vec<Evento> = block_on(ej.eventos.collect());
+        assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
+        assert!(
+            inicio.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            inicio.elapsed()
+        );
+    }
+
+    /// Lo que el shell deja corriendo se cierra con su job.
+    #[cfg(windows)]
+    #[test]
+    fn al_terminar_el_shell_se_cierra_lo_que_lanzo() {
+        use futures::{StreamExt, executor::block_on};
+        let dir = tempfile::TempDir::new().unwrap();
+        let ej = iniciar(dir.path(), "start /b ping -n 60 127.0.0.1 >nul", &[]).unwrap();
+        let job = windows::job(ej.pgid).expect("el job está registrado");
+        let eventos: Vec<Evento> = block_on(ej.eventos.collect());
+        assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
+        // El último que lo suelta es esta prueba: al soltarlo, Windows cierra el ping.
+        assert!(job.contabilidad().unwrap().ActiveProcesses >= 1);
+        let pids = job.pids();
+        drop(job);
+        thread::sleep(Duration::from_millis(500));
+        assert!(
+            pids.iter()
+                .all(|&pid| crate::sistema::nombre_de_proceso(pid).is_none())
+        );
     }
 }

@@ -1,7 +1,8 @@
 //! El idioma de la interfaz: español o inglés.
 //!
 //! Al abrir, se toma el de la configuración y, si no hay, el del sistema
-//! (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES` y `LANG`, en ese orden). Se cambia desde
+//! (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES` y `LANG`, en ese orden; en Windows,
+//! si ninguna tiene valor, la configuración regional del usuario). Se cambia desde
 //! la paleta de comandos o desde el botón de la barra lateral.
 //!
 //! Los textos se escriben en los dos idiomas donde se usan: [`t`] para los fijos
@@ -85,7 +86,32 @@ macro_rules! tr {
 
 /// El idioma del sistema: español si la configuración regional lo es, inglés si no.
 pub fn del_sistema() -> Idioma {
-    desde_variables(|v| std::env::var(v).ok())
+    desde_variables(|v| {
+        std::env::var(v).ok().or_else(|| {
+            // Windows no suele tener estas variables: su lugar lo ocupa la
+            // configuración regional del usuario (`es-CO`), que vale como `LANG`.
+            (cfg!(windows) && v == "LANG")
+                .then(region_de_windows)
+                .flatten()
+        })
+    })
+}
+
+/// La configuración regional del usuario en Windows, como `es-CO` o `en-US`.
+#[cfg(windows)]
+fn region_de_windows() -> Option<String> {
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    // LOCALE_NAME_MAX_LENGTH
+    let mut bufer = [0u16; 85];
+    // SAFETY: el búfer tiene el largo que se le dice; devuelve cuántos escribió.
+    let largo = unsafe { GetUserDefaultLocaleName(bufer.as_mut_ptr(), bufer.len() as i32) };
+    // El largo incluye el cero final.
+    (largo > 1).then(|| String::from_utf16_lossy(&bufer[..largo as usize - 1]))
+}
+
+#[cfg(not(windows))]
+fn region_de_windows() -> Option<String> {
+    None
 }
 
 fn desde_variables(leer: impl Fn(&str) -> Option<String>) -> Idioma {
@@ -133,6 +159,9 @@ mod tests {
         assert_eq!(con(&[("LANG", "es_CO.UTF-8")]), Idioma::Espanol);
         assert_eq!(con(&[("LANG", "es_ES")]), Idioma::Espanol);
         assert_eq!(con(&[("LANG", "es")]), Idioma::Espanol);
+        // Como lo da Windows.
+        assert_eq!(con(&[("LANG", "es-CO")]), Idioma::Espanol);
+        assert_eq!(con(&[("LANG", "en-US")]), Idioma::Ingles);
     }
 
     #[test]

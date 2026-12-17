@@ -67,7 +67,27 @@ pub fn sombra_tarjeta() -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(10.), alfa(color::NEGRO, 0.35).into()).blur_radius(px(30.))]
 }
 
+/// Familia monoespaciada para el registro: Cascadia Mono (la de Windows
+/// Terminal) si está instalada, si no Consolas, que viene con Windows.
+#[cfg(windows)]
+pub fn fuente_monoespaciada() -> String {
+    let fuentes = std::env::var_os("WINDIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| r"C:\Windows".into())
+        .join("Fonts");
+    let locales = dirs::data_local_dir().map(|d| d.join(r"Microsoft\Windows\Fonts"));
+    let hay_cascadia = std::iter::once(fuentes)
+        .chain(locales)
+        .any(|d| d.join("CascadiaMono.ttf").exists());
+    if hay_cascadia {
+        "Cascadia Mono".into()
+    } else {
+        "Consolas".into()
+    }
+}
+
 /// Familia monoespaciada que el sistema usa por defecto (vía fontconfig).
+#[cfg(not(windows))]
 pub fn fuente_monoespaciada() -> String {
     std::process::Command::new("fc-match")
         .args(["-f", "%{family[0]}", "monospace"])

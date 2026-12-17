@@ -1,0 +1,3 @@
+// Recursos del ejecutable de Windows. GPUI toma el icono de la ventana del
+// recurso 1, y el Explorador lo muestra en el archivo y en el acceso directo.
+1 ICON "executor.ico"

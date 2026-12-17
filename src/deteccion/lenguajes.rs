@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path};
 
-use super::{Deteccion, archivos_con_extension, citar, nombre_de, subcarpetas};
+use super::{Deteccion, archivos_con_extension, citar, nombre_de, ruta_shell, subcarpetas};
 
 // ---------------------------------------------------------------- Rust, Go
 
@@ -83,7 +83,8 @@ pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
                 format!("{nombre} (watch)"),
                 format!(
                     "dotnet watch run --project {}",
-                    citar(&relativo.to_string_lossy())
+                    // dotnet entiende `/` también en Windows.
+                    citar(&relativo.to_string_lossy().replace('\\', "/"))
                 ),
             );
         }
@@ -92,10 +93,12 @@ pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
 
 pub(super) fn java(dir: &Path, d: &mut Deteccion) {
     if let Ok(pom) = fs::read_to_string(dir.join("pom.xml")) {
-        let mvn = if dir.join("mvnw").exists() {
-            "./mvnw"
+        // En Windows el envoltorio es `mvnw.cmd`; cmd lo encuentra como `.\mvnw`.
+        let envoltorio = if cfg!(windows) { "mvnw.cmd" } else { "mvnw" };
+        let mvn = if dir.join(envoltorio).exists() {
+            ruta_shell(&[".", "mvnw"])
         } else {
-            "mvn"
+            "mvn".into()
         };
         if pom.contains("spring-boot") {
             d.tecnologia("Spring Boot");
@@ -110,10 +113,15 @@ pub(super) fn java(dir: &Path, d: &mut Deteccion) {
         .iter()
         .find_map(|f| fs::read_to_string(dir.join(f)).ok());
     if let Some(gradle) = gradle {
-        let cmd = if dir.join("gradlew").exists() {
-            "./gradlew"
+        let envoltorio = if cfg!(windows) {
+            "gradlew.bat"
         } else {
-            "gradle"
+            "gradlew"
+        };
+        let cmd = if dir.join(envoltorio).exists() {
+            ruta_shell(&[".", "gradlew"])
+        } else {
+            "gradle".into()
         };
         if gradle.contains("org.springframework.boot") {
             d.tecnologia("Spring Boot");
@@ -145,6 +153,12 @@ pub(super) fn php(dir: &Path, d: &mut Deteccion) {
 pub(super) fn ruby(dir: &Path, d: &mut Deteccion) {
     if dir.join("bin/rails").is_file() {
         d.tecnologia("Rails");
+        if cfg!(windows) {
+            // Los binstubs son guiones de Ruby (y `bin/dev`, de sh): cmd no los
+            // ejecuta solos.
+            d.comando("rails server", r"ruby bin\rails server");
+            return;
+        }
         if dir.join("bin/dev").is_file() {
             d.comando("bin/dev", "bin/dev");
         }

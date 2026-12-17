@@ -4,9 +4,12 @@
 mod abrir;
 mod medidas;
 
-pub use abrir::{
-    abrir_carpeta, abrir_en_editor, abrir_terminal, en_terminal, resolver_ruta, ruta_con_linea,
-};
+/// Para instalar actualizaciones con pacman; en Windows se instalan sin terminal.
+#[cfg(unix)]
+pub use abrir::en_terminal;
+pub use abrir::{abrir_carpeta, abrir_en_editor, abrir_terminal, resolver_ruta, ruta_con_linea};
+#[cfg(windows)]
+pub use medidas::nombre_de_proceso;
 pub use medidas::{
     Dueno, Uso, cpu, dueno_puerto, grupo_e_inicio, medir_grupos, memoria_total, procesos_de_grupo,
     puerto_en_uso, terminar,

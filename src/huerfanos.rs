@@ -6,6 +6,9 @@
 //! `$XDG_RUNTIME_DIR/executor/`: así no toca los procesos de otra instancia que
 //! sigue abierta. Esa carpeta se vacía al cerrar la sesión o reiniciar, y el
 //! archivo guarda además el arranque del sistema, por si no hay `XDG_RUNTIME_DIR`.
+//!
+//! En Windows no se anota nada: cada comando corre en un job que Windows
+//! cierra, con todo lo que tenga dentro, en cuanto Executor termina.
 
 use std::{
     fs, io,
@@ -43,7 +46,7 @@ impl Grupo {
 
 fn carpeta() -> Option<PathBuf> {
     // Las pruebas lanzan procesos de verdad: que no se anoten en la carpeta real.
-    if cfg!(test) {
+    if cfg!(test) || cfg!(windows) {
         return None;
     }
     Some(
@@ -181,7 +184,7 @@ fn leer(texto: &str) -> Anotado {
     anotado
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::{
         os::unix::process::CommandExt,

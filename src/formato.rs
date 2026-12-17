@@ -9,18 +9,74 @@ use gpui::SharedString;
 
 use crate::{idioma::t, tr};
 
-/// `HH:MM:SS` en la hora local.
-pub fn hora_local(momento: SystemTime) -> String {
+/// Una fecha y hora local, ya separada en sus partes.
+struct Local {
+    anio: i32,
+    mes: u32,
+    dia: u32,
+    hora: u32,
+    minuto: u32,
+    segundo: u32,
+}
+
+/// `momento` en la zona horaria del sistema.
+#[cfg(unix)]
+fn local(momento: SystemTime) -> Option<Local> {
     let segundos = momento
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs()) as libc::time_t;
     // SAFETY: localtime_r escribe en `tm`, que vive en esta pila.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let ok = unsafe { !libc::localtime_r(&segundos, &mut tm).is_null() };
-    if !ok {
-        return "--:--:--".into();
+    if unsafe { libc::localtime_r(&segundos, &mut tm).is_null() } {
+        return None;
     }
-    format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+    Some(Local {
+        anio: tm.tm_year + 1900,
+        mes: (tm.tm_mon + 1) as u32,
+        dia: tm.tm_mday as u32,
+        hora: tm.tm_hour as u32,
+        minuto: tm.tm_min as u32,
+        segundo: tm.tm_sec as u32,
+    })
+}
+
+/// `momento` en la zona horaria del sistema.
+#[cfg(windows)]
+fn local(momento: SystemTime) -> Option<Local> {
+    use windows_sys::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    };
+    // FILETIME cuenta intervalos de 100 ns desde 1601.
+    const DE_1601_A_1970: u64 = 116_444_736_000_000_000;
+    let desde_1970 = momento.duration_since(UNIX_EPOCH).ok()?;
+    let intervalos = DE_1601_A_1970 + (desde_1970.as_nanos() / 100) as u64;
+    let archivo = FILETIME {
+        dwLowDateTime: intervalos as u32,
+        dwHighDateTime: (intervalos >> 32) as u32,
+    };
+    // SAFETY: las estructuras son de datos planos y viven en esta pila.
+    let (mut utc, mut local): (SYSTEMTIME, SYSTEMTIME) = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        FileTimeToSystemTime(&archivo, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+    };
+    ok.then(|| Local {
+        anio: i32::from(local.wYear),
+        mes: u32::from(local.wMonth),
+        dia: u32::from(local.wDay),
+        hora: u32::from(local.wHour),
+        minuto: u32::from(local.wMinute),
+        segundo: u32::from(local.wSecond),
+    })
+}
+
+/// `HH:MM:SS` en la hora local.
+pub fn hora_local(momento: SystemTime) -> String {
+    match local(momento) {
+        Some(l) => format!("{:02}:{:02}:{:02}", l.hora, l.minuto, l.segundo),
+        None => "--:--:--".into(),
+    }
 }
 
 /// La hora local de ahora, `HH:MM:SS`. Se calcula una vez por segundo y por
@@ -44,23 +100,16 @@ pub fn hora_actual() -> SharedString {
 
 /// `20261217-103015`, para nombres de archivo.
 pub fn marca_archivo(momento: SystemTime) -> String {
-    let segundos = momento
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs()) as libc::time_t;
-    // SAFETY: localtime_r escribe en `tm`, que vive en esta pila.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&segundos, &mut tm).is_null() } {
-        return segundos.to_string();
+    match local(momento) {
+        Some(l) => format!(
+            "{:04}{:02}{:02}-{:02}{:02}{:02}",
+            l.anio, l.mes, l.dia, l.hora, l.minuto, l.segundo
+        ),
+        None => momento
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+            .to_string(),
     }
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
 }
 
 /// `45s`, `3m 05s`, `2h 14m`, `3d 4h`.
@@ -106,7 +155,7 @@ pub fn sin_esquema(url: &str) -> &str {
 /// Ruta con `~` en lugar de la carpeta personal.
 pub fn ruta_corta(ruta: &Path) -> String {
     match dirs::home_dir().and_then(|casa| ruta.strip_prefix(casa).ok().map(Path::to_path_buf)) {
-        Some(resto) => format!("~/{}", resto.display()),
+        Some(resto) => format!("~{}{}", std::path::MAIN_SEPARATOR, resto.display()),
         None => ruta.display().to_string(),
     }
 }
@@ -138,5 +187,17 @@ mod tests {
         assert_eq!(hora_local(SystemTime::now()).len(), 8);
         assert_eq!(hora_actual().len(), 8);
         assert_eq!(marca_archivo(SystemTime::now()).len(), 15);
+    }
+
+    #[test]
+    fn la_hora_y_la_marca_coinciden() {
+        // Un momento fijo con minutos y segundos que no dependen de la zona horaria
+        // (las zonas se desplazan en múltiplos de 15 min).
+        let momento = UNIX_EPOCH + Duration::from_secs(1_780_999_200 + 7 * 60 + 9);
+        let hora = hora_local(momento);
+        let marca = marca_archivo(momento);
+        assert_eq!(&marca[9..], hora.replace(':', ""));
+        assert!(hora.ends_with(":09"), "{hora}");
+        assert!(marca.starts_with("2026"), "{marca}");
     }
 }

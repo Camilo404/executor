@@ -1,12 +1,10 @@
-//! Buscar versiones nuevas, descargarlas, instalarlas en una terminal y
-//! reiniciar Executor para usarlas.
+//! Buscar versiones nuevas, descargarlas, instalarlas (en una terminal con
+//! pacman en Linux; sola en Windows) y reiniciar Executor para usarlas.
 
 use std::{
-    fs,
-    os::unix::process::CommandExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use gpui::{Context, Task};
@@ -15,13 +13,14 @@ use super::{Panel, modelo::*};
 use crate::{
     actualizacion::{self, Release},
     idioma::t,
-    proceso, sistema, tr,
+    proceso, tr,
 };
 
 /// La primera búsqueda espera un poco, para no competir con el arranque.
 const PRIMERA_BUSQUEDA: Duration = Duration::from_secs(10);
 const ENTRE_BUSQUEDAS: Duration = Duration::from_secs(6 * 60 * 60);
 /// Cuánto se espera a que la terminal termine de instalar.
+#[cfg(unix)]
 const ESPERA_TERMINAL: Duration = Duration::from_secs(15 * 60);
 
 impl Panel {
@@ -165,7 +164,10 @@ impl Panel {
 
     /// Abre la terminal con `sudo pacman -U` y espera a que deje la marca de
     /// que instaló.
+    #[cfg(unix)]
     fn instalar(&mut self, paquete: PathBuf, cx: &mut Context<Self>) {
+        use crate::sistema;
+        use std::{fs, time::Instant};
         let Some(a) = &mut self.actualizacion else {
             return;
         };
@@ -193,6 +195,30 @@ impl Panel {
             };
             this.update(cx, |this, cx| this.fin_instalacion(instalada, cx))
                 .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Pone el `.exe` descargado en lugar del instalado. No hace falta
+    /// terminal ni permisos: está en la carpeta de programas del usuario.
+    #[cfg(windows)]
+    fn instalar(&mut self, paquete: PathBuf, cx: &mut Context<Self>) {
+        let Some(a) = &mut self.actualizacion else {
+            return;
+        };
+        a.estado = EstadoActualizacion::Instalando(paquete.clone());
+        self._actualizacion = Some(cx.spawn(async move |this, cx| {
+            let resultado = cx
+                .background_executor()
+                .spawn(async move {
+                    actualizacion::reemplazar_binario(&paquete, &actualizacion::ruta_instalada())
+                })
+                .await;
+            this.update(cx, |this, cx| match resultado {
+                Ok(()) => this.fin_instalacion(true, cx),
+                Err(e) => this.fallo_actualizacion(e, cx),
+            })
+            .ok();
         }));
         cx.notify();
     }
@@ -256,17 +282,26 @@ impl Panel {
         self.guardar();
         // Antes de abrir la nueva: que no encuentre los puertos ocupados.
         proceso::detener_al_salir();
-        let binario = if Path::new(actualizacion::RUTA_INSTALADA).exists() {
-            PathBuf::from(actualizacion::RUTA_INSTALADA)
+        let instalada = actualizacion::ruta_instalada();
+        let binario = if instalada.exists() {
+            instalada
         } else {
             std::env::current_exe().unwrap_or_default()
         };
-        let nueva = Command::new(&binario)
+        let mut nueva = Command::new(&binario);
+        nueva
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn();
+            .stderr(Stdio::null());
+        // Que no dependa de esta: ni su grupo de procesos ni su consola.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut nueva, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(
+            &mut nueva,
+            windows_sys::Win32::System::Threading::DETACHED_PROCESS,
+        );
+        let nueva = nueva.spawn();
         match nueva {
             Ok(_) => cx.quit(),
             Err(e) => self.avisar(

@@ -1,46 +1,161 @@
 //! Abrir la carpeta, una terminal o el editor, y entender rutas `archivo:línea:columna`.
 
 use std::{
-    env,
+    env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
 };
 
-/// Busca un ejecutable en el PATH.
+/// Busca un ejecutable en el PATH. En Windows, un nombre sin extensión se
+/// busca con las de `PATHEXT` (`code` → `code.cmd`), como hace cmd.
 pub fn en_path(nombre: &str) -> Option<PathBuf> {
-    if nombre.contains('/') {
-        let ruta = PathBuf::from(nombre);
-        return ruta.is_file().then_some(ruta);
+    if nombre.contains('/') || (cfg!(windows) && nombre.contains('\\')) {
+        return ejecutable(PathBuf::from(nombre));
     }
-    env::var_os("PATH").and_then(|path| {
-        env::split_paths(&path)
-            .map(|d| d.join(nombre))
-            .find(|r| r.is_file())
+    env::var_os("PATH")
+        .and_then(|path| env::split_paths(&path).find_map(|d| ejecutable(d.join(nombre))))
+}
+
+/// La ruta, si es un ejecutable; en Windows, también con las extensiones de `PATHEXT`.
+fn ejecutable(ruta: PathBuf) -> Option<PathBuf> {
+    // `symlink_metadata`: los alias de la Microsoft Store (`wt.exe`) son
+    // enlaces que no se pueden abrir, pero sí ejecutar.
+    let es_archivo = |r: &Path| fs::symlink_metadata(r).is_ok_and(|m| !m.is_dir());
+    if !cfg!(windows) {
+        return es_archivo(&ruta).then_some(ruta);
+    }
+    let extensiones = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let extensiones: Vec<&str> = extensiones.split(';').filter(|e| !e.is_empty()).collect();
+    // Con una extensión ejecutable ya puesta, vale tal cual. Sin ella no: junto
+    // a `code.cmd` suele haber un `code` que es un guion para WSL.
+    let tiene_extension = ruta.extension().is_some_and(|e| {
+        let e = format!(".{}", e.to_string_lossy());
+        extensiones.iter().any(|x| x.eq_ignore_ascii_case(&e))
+    });
+    if tiene_extension {
+        return es_archivo(&ruta).then_some(ruta);
+    }
+    extensiones.iter().find_map(|e| {
+        let mut con = ruta.clone().into_os_string();
+        con.push(e.to_ascii_lowercase());
+        let con = PathBuf::from(con);
+        es_archivo(&con).then_some(con)
     })
+}
+
+/// Nombre del programa sin carpeta ni extensión, en minúsculas: `/usr/bin/code`
+/// o `C:\…\code.cmd` dan `code`.
+fn nombre_programa(programa: &str) -> String {
+    Path::new(programa)
+        .file_stem()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// Si el programa lanzado es de consola y necesita una ventana propia (una
+/// terminal como PowerShell, o nvim) o no necesita ninguna (un programa
+/// gráfico, o un `.cmd` que abre uno, como `code.cmd`). Solo importa en
+/// Windows: ahí un programa de consola lanzado sin más abre una ventana negra,
+/// o comparte la de Executor si se abrió desde una terminal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Consola {
+    Propia,
+    Ninguna,
 }
 
 /// Lanza un programa sin esperar a que termine; un hilo recoge su salida para
 /// no dejar procesos zombis.
-fn lanzar(programa: &str, args: &[String], dir: &Path) -> Result<(), String> {
-    let mut hijo = Command::new(programa)
-        .args(args)
+fn lanzar(programa: &str, args: &[String], dir: &Path, consola: Consola) -> Result<(), String> {
+    let ruta = en_path(programa).unwrap_or_else(|| PathBuf::from(programa));
+    let mut comando = match consola {
+        #[cfg(windows)]
+        Consola::Propia => en_ventana_de_consola(&ruta, args, dir),
+        _ => {
+            let mut comando = Command::new(&ruta);
+            comando.args(args);
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(
+                &mut comando,
+                windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
+            );
+            comando
+        }
+    };
+    comando
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| {
-            crate::tr!(
-                "No se pudo abrir {programa}: {e}",
-                "Could not open {programa}: {e}"
-            )
-        })?;
+        .stderr(Stdio::null());
+    let mut hijo = comando.spawn().map_err(|e| {
+        crate::tr!(
+            "No se pudo abrir {programa}: {e}",
+            "Could not open {programa}: {e}"
+        )
+    })?;
     thread::spawn(move || hijo.wait());
     Ok(())
 }
 
-/// Terminal del usuario: `$TERMINAL`, `xdg-terminal-exec` o la primera conocida.
+/// `cmd /C start "" /D <carpeta> <programa> <args>`: `start` le da al
+/// programa una consola nueva con su ventana, con la entrada y la salida de
+/// esa consola. Lanzarlo directo no sirve: Executor no tiene consola que
+/// heredarle, y el programa quedaría sin entrada ni salida.
+#[cfg(windows)]
+fn en_ventana_de_consola(ruta: &Path, args: &[String], dir: &Path) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut linea = format!(
+        "start \"\" /D {} {}",
+        citar_cmd(&dir.to_string_lossy()),
+        citar_cmd(&ruta.to_string_lossy())
+    );
+    for arg in args {
+        linea.push(' ');
+        linea.push_str(&citar_cmd(arg));
+    }
+    let shell = env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
+    let mut comando = Command::new(shell);
+    comando
+        .args(["/D", "/S", "/C"])
+        .raw_arg(format!("\"{linea}\""))
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    comando
+}
+
+/// Un argumento para cmd: entre comillas si tiene espacios o signos que cmd
+/// interpretaría.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn citar_cmd(arg: &str) -> String {
+    if !arg.is_empty()
+        && !arg.contains([' ', '\t', '&', '|', '<', '>', '^', '(', ')', ',', ';', '='])
+    {
+        arg.to_string()
+    } else {
+        format!("\"{}\"", arg.replace('"', "\"\""))
+    }
+}
+
+/// Las terminales que se buscan, en orden, si no hay `$TERMINAL`.
+#[cfg(unix)]
+const TERMINALES: &[&str] = &[
+    "xdg-terminal-exec",
+    "ghostty",
+    "alacritty",
+    "kitty",
+    "foot",
+    "wezterm",
+    "gnome-terminal",
+    "konsole",
+    "xfce4-terminal",
+    "xterm",
+];
+
+/// En Windows: Windows Terminal, PowerShell 7, Windows PowerShell y, si no
+/// hay nada de eso, cmd, que siempre está.
+#[cfg(windows)]
+const TERMINALES: &[&str] = &["wt", "pwsh", "powershell", "cmd"];
+
+/// Terminal del usuario: `$TERMINAL` o la primera conocida.
 fn terminal() -> Option<Vec<String>> {
     if let Ok(t) = env::var("TERMINAL") {
         let partes: Vec<String> = t.split_whitespace().map(String::from).collect();
@@ -48,21 +163,10 @@ fn terminal() -> Option<Vec<String>> {
             return Some(partes);
         }
     }
-    [
-        "xdg-terminal-exec",
-        "ghostty",
-        "alacritty",
-        "kitty",
-        "foot",
-        "wezterm",
-        "gnome-terminal",
-        "konsole",
-        "xfce4-terminal",
-        "xterm",
-    ]
-    .iter()
-    .find(|t| en_path(t).is_some())
-    .map(|t| vec![t.to_string()])
+    TERMINALES
+        .iter()
+        .find(|t| en_path(t).is_some())
+        .map(|t| vec![t.to_string()])
 }
 
 pub fn abrir_terminal(dir: &Path) -> Result<(), String> {
@@ -70,7 +174,17 @@ pub fn abrir_terminal(dir: &Path) -> Result<(), String> {
         "No se encontró ninguna terminal",
         "No terminal found",
     ))?;
-    lanzar(&partes[0], &partes[1..], dir)
+    let mut args = partes[1..].to_vec();
+    let consola = match nombre_programa(&partes[0]).as_str() {
+        // Windows Terminal abre en la carpeta de su perfil si no se le dice otra.
+        "wt" => {
+            args.extend(["-d".into(), dir.to_string_lossy().into_owned()]);
+            Consola::Ninguna
+        }
+        "pwsh" | "powershell" | "cmd" => Consola::Propia,
+        _ => Consola::Ninguna,
+    };
+    lanzar(&partes[0], &args, dir, consola)
 }
 
 /// Ejecuta `programa args` dentro de una terminal nueva.
@@ -80,18 +194,34 @@ pub fn en_terminal(dir: &Path, comando: &[String]) -> Result<(), String> {
         "No terminal found",
     ))?;
     let mut args = partes[1..].to_vec();
-    // Casi todas aceptan `-e`; xdg-terminal-exec y ghostty también entienden el comando suelto.
-    match partes[0].rsplit('/').next() {
-        Some("xdg-terminal-exec") => {}
-        Some("gnome-terminal") => args.push("--".into()),
+    match nombre_programa(&partes[0]).as_str() {
+        // Entienden el comando suelto.
+        "xdg-terminal-exec" => {}
+        "wt" => args.extend(["-d".into(), dir.to_string_lossy().into_owned()]),
+        // En Windows, el programa de consola abre su propia ventana.
+        "pwsh" | "powershell" | "cmd" => {
+            return lanzar(&comando[0], &comando[1..], dir, Consola::Propia);
+        }
+        "gnome-terminal" => args.push("--".into()),
+        // Casi todas las demás aceptan `-e`.
         _ => args.push("-e".into()),
     }
     args.extend(comando.iter().cloned());
-    lanzar(&partes[0], &args, dir)
+    lanzar(&partes[0], &args, dir, Consola::Ninguna)
 }
 
 pub fn abrir_carpeta(dir: &Path) -> Result<(), String> {
-    lanzar("xdg-open", &[dir.to_string_lossy().into_owned()], dir)
+    let explorador = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    lanzar(
+        explorador,
+        &[dir.to_string_lossy().into_owned()],
+        dir,
+        Consola::Ninguna,
+    )
 }
 
 /// Editores gráficos conocidos y cómo pedirles una línea concreta.
@@ -140,7 +270,7 @@ fn editor() -> Option<(Vec<String>, Salto, bool)> {
 }
 
 fn salto_de(programa: &str) -> Salto {
-    let nombre = programa.rsplit('/').next().unwrap_or(programa);
+    let nombre = nombre_programa(programa);
     EDITORES
         .iter()
         .find(|(e, _)| *e == nombre)
@@ -177,7 +307,7 @@ pub fn abrir_en_editor(
         comando.extend(args);
         en_terminal(dir, &comando)
     } else {
-        lanzar(&partes[0], &args, dir)
+        lanzar(&partes[0], &args, dir, Consola::Ninguna)
     }
 }
 
@@ -204,6 +334,11 @@ pub fn ruta_con_linea(texto: &str) -> (&str, Option<u32>, Option<u32>) {
 /// Resuelve una ruta vista en el registro contra la carpeta del proyecto.
 pub fn resolver_ruta(dir: &Path, texto: &str) -> Option<PathBuf> {
     let texto = texto.trim_start_matches("file://");
+    // `file:///C:/…` en Windows: la barra antes de la unidad sobra.
+    let texto = match texto.strip_prefix('/') {
+        Some(resto) if cfg!(windows) && es_unidad(resto) => resto,
+        _ => texto,
+    };
     let ruta = if let Some(resto) = texto.strip_prefix("~/") {
         dirs::home_dir()?.join(resto)
     } else {
@@ -215,6 +350,12 @@ pub fn resolver_ruta(dir: &Path, texto: &str) -> Option<PathBuf> {
         }
     };
     ruta.exists().then_some(ruta)
+}
+
+/// ¿Empieza con una unidad de Windows (`C:\` o `C:/`)?
+fn es_unidad(texto: &str) -> bool {
+    let b = texto.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }
 
 #[cfg(test)]
@@ -239,6 +380,51 @@ mod tests {
         );
         assert_eq!(ruta_con_linea("src/main.rs"), ("src/main.rs", None, None));
         assert_eq!(ruta_con_linea("/a/b.ts:x"), ("/a/b.ts:x", None, None));
+        // Rutas de Windows: los `:` de la unidad no son línea ni columna.
+        assert_eq!(
+            ruta_con_linea(r"C:\proyecto\src\app.ts:12:5"),
+            (r"C:\proyecto\src\app.ts", Some(12), Some(5))
+        );
+        assert_eq!(
+            ruta_con_linea(r"C:\proyecto\app.ts:12"),
+            (r"C:\proyecto\app.ts", Some(12), None)
+        );
+        assert_eq!(
+            ruta_con_linea(r"C:\proyecto\app.ts"),
+            (r"C:\proyecto\app.ts", None, None)
+        );
+    }
+
+    #[test]
+    fn cita_para_cmd_solo_si_hace_falta() {
+        assert_eq!(citar_cmd("+12"), "+12");
+        assert_eq!(
+            citar_cmd(r"C:\Mis proyectos\app"),
+            r#""C:\Mis proyectos\app""#
+        );
+        assert_eq!(citar_cmd("a&b"), r#""a&b""#);
+        assert_eq!(citar_cmd(""), r#""""#);
+    }
+
+    #[test]
+    fn nombre_del_programa() {
+        assert_eq!(nombre_programa("/usr/bin/code"), "code");
+        assert_eq!(nombre_programa("zed"), "zed");
+        assert!(es_unidad("C:/x") && es_unidad(r"d:\x") && !es_unidad("/x") && !es_unidad("C:"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn en_windows_busca_con_las_extensiones_de_pathext() {
+        let cmd = en_path("cmd").expect("cmd está en el PATH");
+        assert!(cmd.to_string_lossy().to_lowercase().ends_with("cmd.exe"));
+        assert_eq!(nombre_programa(&cmd.to_string_lossy()), "cmd");
+        // Un archivo sin extensión no se puede ejecutar: no cuenta.
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("code"), "").unwrap();
+        fs::write(dir.path().join("code.cmd"), "").unwrap();
+        let ruta = dir.path().join("code");
+        assert_eq!(ejecutable(ruta.clone()), Some(dir.path().join("code.cmd")));
     }
 
     #[test]

@@ -368,10 +368,20 @@ fn es_ruta(p: &str) -> bool {
     if p.len() < 2 || !p.contains(['/', '\\']) || p.contains("://") {
         return false;
     }
-    let raiz = ["/", "./", "../", "~/"].iter().any(|r| p.starts_with(r));
+    // `C:\…` o `C:/…` en Windows: la unidad cuenta como raíz, y sus `:` no
+    // separan línea ni columna.
+    let unidad = {
+        let b = p.as_bytes();
+        b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
+    };
+    let sin_unidad = if unidad { &p[2..] } else { p };
+    let raiz = unidad
+        || ["/", "./", "../", "~/", ".\\", "..\\"]
+            .iter()
+            .any(|r| p.starts_with(r));
     let con_barra = p.contains('/') || p.contains('\\');
     // Nombre de archivo con extensión, con o sin `:línea:columna`.
-    let base = p.split(':').next().unwrap_or(p);
+    let base = sin_unidad.split(':').next().unwrap_or(sin_unidad);
     let archivo = base.rsplit(['/', '\\']).next().unwrap_or(base);
     let extension = archivo.rsplit_once('.').is_some_and(|(n, e)| {
         !n.is_empty()
@@ -483,6 +493,21 @@ mod tests {
         assert_eq!(
             clases("don't import 'useMemo' here"),
             vec![("'useMemo'", Clase::Cadena)]
+        );
+    }
+
+    #[test]
+    fn rutas_de_windows() {
+        assert_eq!(
+            clases(r"error TS2304 at C:\proyecto\src\app.ts:12:5"),
+            vec![
+                ("error", Clase::Error),
+                (r"C:\proyecto\src\app.ts:12:5", Clase::Ruta)
+            ]
+        );
+        assert_eq!(
+            clases(r"en .\src\main.rs"),
+            vec![(r".\src\main.rs", Clase::Ruta)]
         );
     }
 
