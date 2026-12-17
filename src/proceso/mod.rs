@@ -459,17 +459,21 @@ mod tests {
         );
     }
 
-    /// Lo que el shell deja corriendo se cierra con su job.
+    /// Al cerrarse el job, Windows cierra lo que tenía dentro: es lo que pasa
+    /// si Executor termina sin poder detener nada (se cuelga, lo matan).
     #[cfg(windows)]
     #[test]
-    fn al_terminar_el_shell_se_cierra_lo_que_lanzo() {
+    fn al_cerrarse_el_job_windows_cierra_lo_que_tenia() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        // Sin la salida ni la entrada del shell: si el ping las heredara, el
-        // comando no se daría por terminado hasta que el ping acabara.
-        let linea = "start /b ping -n 60 127.0.0.1 >nul 2>nul <nul";
-        let ej = iniciar(dir.path(), linea, &[]).unwrap();
+        let ej = iniciar(dir.path(), "ping -n 60 127.0.0.1", &[]).unwrap();
+        thread::sleep(Duration::from_millis(500));
         let job = windows::job(ej.pgid).expect("el job está registrado");
+        let pids = job.pids();
+        assert!(!pids.is_empty());
+        // Se sueltan las dos referencias al job, la de Executor y la de la prueba.
+        windows::soltar(ej.pgid);
+        drop(job);
         let inicio = Instant::now();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
@@ -478,11 +482,7 @@ mod tests {
             "{:?}",
             inicio.elapsed()
         );
-        // El último que lo suelta es esta prueba: al soltarlo, Windows cierra el ping.
-        assert!(job.contabilidad().unwrap().ActiveProcesses >= 1);
-        let pids = job.pids();
-        drop(job);
-        thread::sleep(Duration::from_millis(500));
+        thread::sleep(Duration::from_millis(300));
         assert!(
             pids.iter()
                 .all(|&pid| crate::sistema::nombre_de_proceso(pid).is_none())
