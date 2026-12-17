@@ -306,8 +306,7 @@ the file by hand while Executor is closed:
 
 ```
 bin/install            Builds the Arch package and installs it
-bin/release            Publishes a version: bumps it, tags it and pushes
-.github/workflows/     Builds the package and publishes the GitHub release
+.github/workflows/     On every push to main: builds the package and publishes a release
 pkgbuild/              PKGBUILD, launcher entry and icon
 src/
 ├── main.rs            Startup, window and cleanup on exit
@@ -370,16 +369,20 @@ GitHub's API answer (`tag_name`, `html_url`, `assets`):
 EXECUTOR_RELEASES=file:///tmp/release.json cargo run
 ```
 
-### Releasing a version
+### Releases
 
-```sh
-bin/release 0.2.0
-```
+Every push to `main` that changes code publishes a new version on its own: the
+[Release workflow](.github/workflows/release.yml) takes the last `v…` tag, adds
+one to the patch number (`0.2.3` → `0.2.4`), builds the Arch package in an Arch
+Linux container and publishes it, with its SHA-256, as a GitHub release.
+Installed copies of Executor pick it up on their next check.
 
-It bumps the version in `Cargo.toml`, runs the tests, commits, tags `v0.2.0` and
-pushes. The [Release workflow](.github/workflows/release.yml) then builds the
-Arch package in an Arch Linux container and publishes it, with its SHA-256, as a
-GitHub release. Installed copies of Executor pick it up on their next check.
+- Pushes that only touch Markdown, `assets/`, `LICENSE` or `.gitignore` don't
+  release anything, and neither does a commit with `[skip ci]` in its message.
+- For a bigger step (`0.3.0`, `1.0.0`), set that version in `Cargo.toml` and
+  push: it's used when it's higher than the next patch.
+- The version comes from the tags, not from `Cargo.toml`: `bin/install` builds
+  `0.2.3` on a tagged commit and `0.2.3.r2.gabc1234` two commits later.
 
 ## License
 

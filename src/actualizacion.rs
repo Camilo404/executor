@@ -17,8 +17,13 @@ use crate::idioma::t;
 
 /// El repositorio donde se publican las releases.
 pub const REPOSITORIO: &str = "Camilo404/executor";
-/// La versión de este binario.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// La versión de este binario. El paquete la toma de las etiquetas de git (las
+/// pone el workflow de releases) y la pasa en `EXECUTOR_VERSION`; sin ella,
+/// como en `cargo run`, vale la de `Cargo.toml`.
+pub const VERSION: &str = match option_env!("EXECUTOR_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 /// Dónde instala el binario el paquete.
 pub const RUTA_INSTALADA: &str = "/usr/bin/executor";
 
@@ -311,6 +316,9 @@ mod tests {
         assert!(!mas_nueva("0.1.0", "0.1.0"));
         assert!(!mas_nueva("0.1.0-beta", "0.1.0"));
         assert!(!mas_nueva("0.1.0", "0.2.0"));
+        // Un paquete compilado en local unos commits después de la 0.1.4.
+        assert!(mas_nueva("0.1.5", "0.1.4.r3.gabc1234"));
+        assert!(!mas_nueva("0.1.4", "0.1.4.r3.gabc1234"));
     }
 
     #[test]

@@ -1,8 +1,8 @@
 # Compila el árbol de trabajo de este repositorio. En local lo usa
 # `bin/install`, con el Rust del usuario (rustup), por eso `cargo` no figura
-# en makedepends; en GitHub lo usa el workflow de releases.
+# en makedepends; en GitHub, el workflow de releases.
 pkgname=executor
-pkgver=0.1.0.r10.g9c0491b
+pkgver=0.1.0.r11.g952d253
 pkgrel=1
 pkgdesc='Desktop launcher for development projects'
 arch=('x86_64' 'aarch64')
@@ -18,22 +18,30 @@ optdepends=('xdg-utils: open project folders and URLs'
 # no enlazan con Rust; el LTO de Rust ya viene del perfil release.
 options=('!lto' '!debug')
 
+# La versión sale de la última etiqueta `v…`, que pone el workflow de releases
+# con cada push a main. En la etiqueta va sola (`0.2.3`); unos commits después,
+# con cuántos y cuál (`0.2.3.r2.gabc1234`). Sin etiquetas, de Cargo.toml.
 pkgver() {
   cd "$startdir/.."
-  local version
-  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-  # En la etiqueta de una release la versión va sola; en otro commit lleva
-  # cuántos commits hay y cuál es, para saber qué se instaló.
-  if git describe --tags --exact-match --match "v$version" >/dev/null 2>&1; then
+  local etiqueta version despues
+  if etiqueta=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null); then
+    version=${etiqueta#v}
+    despues=$(git rev-list --count "$etiqueta..HEAD")
+  else
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+    despues=$(git rev-list --count HEAD)
+  fi
+  if [ "$despues" = 0 ]; then
     printf '%s' "$version"
   else
-    printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    printf '%s.r%s.g%s' "$version" "$despues" "$(git rev-parse --short HEAD)"
   fi
 }
 
 build() {
   cd "$startdir/.."
-  cargo build --release --locked
+  # La app compara esta versión con la de las releases para ofrecer actualizaciones.
+  EXECUTOR_VERSION="$pkgver" cargo build --release --locked
 }
 
 package() {
