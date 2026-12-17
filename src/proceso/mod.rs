@@ -465,10 +465,15 @@ mod tests {
     fn al_terminar_el_shell_se_cierra_lo_que_lanzo() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        let ej = iniciar(dir.path(), "start /b ping -n 60 127.0.0.1 >nul", &[]).unwrap();
+        // Sin la salida ni la entrada del shell: si el ping las heredara, el
+        // comando no se daría por terminado hasta que el ping acabara.
+        let linea = "start /b ping -n 60 127.0.0.1 >nul 2>nul <nul";
+        let ej = iniciar(dir.path(), linea, &[]).unwrap();
         let job = windows::job(ej.pgid).expect("el job está registrado");
+        let inicio = Instant::now();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
+        assert!(inicio.elapsed() < Duration::from_secs(10), "{:?}", inicio.elapsed());
         // El último que lo suelta es esta prueba: al soltarlo, Windows cierra el ping.
         assert!(job.contabilidad().unwrap().ActiveProcesses >= 1);
         let pids = job.pids();
