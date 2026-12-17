@@ -76,6 +76,8 @@ const FRASES: &[&str] = &[
     "press ctrl+c to stop",
     "press ctrl-c to stop",
     "metro waiting on",
+    // Tailwind y esbuild en modo «watch»: «Done in 120ms.»
+    "done in ",
 ];
 
 /// En qué punto de una compilación está el proceso, según una línea.
@@ -113,6 +115,7 @@ const COMPILADO: &[&str] = &[
     "webpack compiled",
     "finished `",
     "found 0 errors",
+    "done in ",
 ];
 
 /// Si la línea dice que empieza o termina una compilación. Los servidores
@@ -170,6 +173,7 @@ mod tests {
             "webpack compiled successfully in 812 ms",
             "Started DemoApplication in 3.456 seconds (process running for 3.9)",
             "[12:00:00 AM] Found 0 errors. Watching for file changes.",
+            "Done in 120ms.",
         ] {
             assert!(Senal::Auto.en_linea(linea).is_some(), "{linea}");
         }

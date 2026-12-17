@@ -187,7 +187,8 @@ impl Panel {
             // Al cerrar, el registro de lo que corrió en esta sesión queda en disco.
             cx.on_release(|this: &mut Self, _| {
                 for p in this.proyectos.iter().filter(|p| p.corrio_en_esta_sesion()) {
-                    let _ = crate::historial::guardar(&p.ruta, &p.para_historial());
+                    let _ =
+                        crate::historial::guardar(&p.ruta, p.clave.as_deref(), &p.para_historial());
                 }
             }),
             cx.observe_window_activation(window, |this, window, cx| {

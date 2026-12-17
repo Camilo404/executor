@@ -20,6 +20,7 @@ impl Panel {
         let rama = sistema::git::rama(&ruta);
         let mut p = Proyecto {
             id,
+            clave: guardado.clave,
             ruta,
             carpeta: carpeta.into(),
             alias: guardado.alias,
@@ -62,6 +63,79 @@ impl Panel {
         p.cargar_historial();
         self.proyectos.push(p);
         id
+    }
+
+    /// El primer comando de la carpeta de `id` que ninguna de sus entradas usa:
+    /// el que se ejecutaría a la vez.
+    pub(super) fn otro_comando(&self, id: usize) -> Option<(String, String)> {
+        let p = self.proyecto(id)?;
+        let usados: Vec<&str> = self
+            .proyectos
+            .iter()
+            .filter(|q| q.ruta == p.ruta)
+            .filter_map(|q| q.comando_activo())
+            .collect();
+        p.comandos()
+            .find(|(_, linea, _)| !usados.contains(linea))
+            .map(|(etiqueta, linea, _)| (etiqueta.to_string(), linea.to_string()))
+    }
+
+    /// Crea otra entrada de la misma carpeta con un comando que no corre
+    /// ninguna (vite y tailwind, api y worker…), justo debajo, y la ejecuta.
+    pub(super) fn ejecutar_otro_a_la_vez(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some((etiqueta, linea)) = self.otro_comando(id) else {
+            self.avisar(
+                t(
+                    "Todos los comandos de esta carpeta ya tienen su entrada",
+                    "Every command in this folder already has its entry",
+                ),
+                TipoAviso::Info,
+                cx,
+            );
+            return;
+        };
+        let Some(p) = self.proyecto(id) else {
+            return;
+        };
+        let ruta = p.ruta.clone();
+        // La clave distingue la entrada en grupos e historial: el nombre del
+        // comando, con un número si ya hay otra igual.
+        let claves: Vec<String> = self
+            .proyectos
+            .iter()
+            .filter(|q| q.ruta == ruta)
+            .filter_map(|q| q.clave.clone())
+            .collect();
+        let clave = (1..)
+            .map(|n| match n {
+                1 => etiqueta.clone(),
+                n => format!("{etiqueta}-{n}"),
+            })
+            .find(|c| !claves.contains(c))
+            .unwrap_or_default();
+        let guardado = ProyectoGuardado {
+            ruta: ruta.clone(),
+            clave: Some(clave),
+            comando: Some(linea),
+            alias: Some(format!("{} · {etiqueta}", p.carpeta)),
+            propios: p.propios.clone(),
+            entorno: p.entorno.clone(),
+            archivos_entorno: p.archivos_entorno.clone(),
+            ..Default::default()
+        };
+        let nuevo = self.crear_proyecto(guardado);
+        // Debajo de la última entrada de la misma carpeta.
+        if let Some(i) = self
+            .proyectos
+            .iter()
+            .rposition(|q| q.ruta == ruta && q.id != nuevo)
+            && let Some(p) = self.proyectos.pop()
+        {
+            self.proyectos.insert(i + 1, p);
+        }
+        self.seleccionar(nuevo, cx);
+        self.ejecutar(nuevo, cx);
+        self.guardar(cx);
     }
 
     pub(super) fn agregar_carpetas(&mut self, rutas: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -158,7 +232,7 @@ impl Panel {
             if let Some(pgid) = p.pgid {
                 proceso::detener(pgid);
             }
-            crate::historial::borrar(&p.ruta);
+            crate::historial::borrar(&p.ruta, p.clave.as_deref());
         }
         let posicion = self.proyectos.iter().position(|p| p.id == id);
         let nombre = self.proyecto(id).map(|p| p.nombre());

@@ -67,10 +67,15 @@ fn carpeta() -> Option<PathBuf> {
 
 /// Nombre del archivo de un proyecto: la carpeta (para reconocerlo) y un
 /// resumen de la ruta completa (para no confundir dos `web`).
-fn nombre_archivo(proyecto: &Path) -> String {
+fn nombre_archivo(proyecto: &Path, clave: Option<&str>) -> String {
     let hash = proyecto
         .to_string_lossy()
         .bytes()
+        .chain(
+            clave
+                .into_iter()
+                .flat_map(|c| std::iter::once(0).chain(c.bytes())),
+        )
         .fold(0xcbf2_9ce4_8422_2325_u64, |a, b| {
             (a ^ b as u64).wrapping_mul(0x0100_0000_01b3)
         });
@@ -132,14 +137,19 @@ fn interpretar(texto: &str) -> Option<Anterior> {
 
 /// Guarda el registro del proyecto (las últimas [`MAX_LINEAS`] líneas),
 /// escribiendo antes en un temporal para no dejar un archivo a medias.
-pub fn guardar(proyecto: &Path, anterior: &Anterior) -> io::Result<()> {
+pub fn guardar(proyecto: &Path, clave: Option<&str>, anterior: &Anterior) -> io::Result<()> {
     let dir = carpeta().ok_or_else(|| io::Error::other("sin carpeta de datos"))?;
-    guardar_en(&dir, proyecto, anterior)
+    guardar_en(&dir, proyecto, clave, anterior)
 }
 
-fn guardar_en(dir: &Path, proyecto: &Path, anterior: &Anterior) -> io::Result<()> {
+fn guardar_en(
+    dir: &Path,
+    proyecto: &Path,
+    clave: Option<&str>,
+    anterior: &Anterior,
+) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let destino = dir.join(nombre_archivo(proyecto));
+    let destino = dir.join(nombre_archivo(proyecto, clave));
     // Dos procesos que terminan a la vez no comparten el temporal.
     static CONTADOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -148,18 +158,18 @@ fn guardar_en(dir: &Path, proyecto: &Path, anterior: &Anterior) -> io::Result<()
     fs::rename(&temporal, destino)
 }
 
-pub fn leer(proyecto: &Path) -> Option<Anterior> {
-    leer_de(&carpeta()?, proyecto)
+pub fn leer(proyecto: &Path, clave: Option<&str>) -> Option<Anterior> {
+    leer_de(&carpeta()?, proyecto, clave)
 }
 
-fn leer_de(dir: &Path, proyecto: &Path) -> Option<Anterior> {
-    interpretar(&fs::read_to_string(dir.join(nombre_archivo(proyecto))).ok()?)
+fn leer_de(dir: &Path, proyecto: &Path, clave: Option<&str>) -> Option<Anterior> {
+    interpretar(&fs::read_to_string(dir.join(nombre_archivo(proyecto, clave))).ok()?)
 }
 
 /// Al quitar un proyecto de la lista, su registro guardado sobra.
-pub fn borrar(proyecto: &Path) {
+pub fn borrar(proyecto: &Path, clave: Option<&str>) {
     if let Some(dir) = carpeta() {
-        let _ = fs::remove_file(dir.join(nombre_archivo(proyecto)));
+        let _ = fs::remove_file(dir.join(nombre_archivo(proyecto, clave)));
     }
 }
 
@@ -188,16 +198,21 @@ mod tests {
                 linea(Tipo::Error, "Error: boom"),
             ],
         };
-        guardar_en(dir.path(), proyecto, &anterior).unwrap();
-        let leido = leer_de(dir.path(), proyecto).unwrap();
+        guardar_en(dir.path(), proyecto, None, &anterior).unwrap();
+        let leido = leer_de(dir.path(), proyecto, None).unwrap();
         assert_eq!(leido, anterior);
-        assert!(nombre_archivo(proyecto).starts_with("mi_web-"));
-        // Otra carpeta con el mismo nombre no lo pisa.
+        assert!(nombre_archivo(proyecto, None).starts_with("mi_web-"));
+        // Otra carpeta con el mismo nombre, u otra entrada de la misma, no lo pisan.
         assert_ne!(
-            nombre_archivo(proyecto),
-            nombre_archivo(Path::new("/y/mi web"))
+            nombre_archivo(proyecto, None),
+            nombre_archivo(Path::new("/y/mi web"), None)
         );
-        assert_eq!(leer_de(dir.path(), Path::new("/otra")), None);
+        assert_ne!(
+            nombre_archivo(proyecto, None),
+            nombre_archivo(proyecto, Some("tailwind"))
+        );
+        assert_eq!(leer_de(dir.path(), Path::new("/otra"), None), None);
+        assert_eq!(leer_de(dir.path(), proyecto, Some("tailwind")), None);
     }
 
     #[test]

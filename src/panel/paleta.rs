@@ -42,6 +42,18 @@ impl Panel {
         self.entradas_grupos(&mut v);
         if let Some(p) = self.actual() {
             entradas_del_actual(p, &mut v);
+            if let Some((etiqueta, linea)) = self.otro_comando(p.id) {
+                v.push(entrada(
+                    tr!(
+                        "Ejecutar también «{etiqueta}» a la vez",
+                        "Also run “{etiqueta}” alongside"
+                    ),
+                    &linea,
+                    None,
+                    "⧉",
+                    AccionPaleta::OtroALaVez(p.id),
+                ));
+            }
         }
         self.entradas_generales(&mut v);
         for p in self
@@ -439,6 +451,7 @@ impl Panel {
                 cx.notify();
             }
             AccionPaleta::NuevoGrupo => self.nuevo_grupo(window, cx),
+            AccionPaleta::OtroALaVez(id) => self.ejecutar_otro_a_la_vez(id, cx),
             AccionPaleta::ArrancarGrupo(g) => self.arrancar_grupo(g, cx),
             AccionPaleta::DetenerGrupo(g) => self.detener_grupo(g, cx),
             AccionPaleta::EditarGrupo(g) => self.editar_grupo(g, window, cx),

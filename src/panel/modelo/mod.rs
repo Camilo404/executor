@@ -14,7 +14,7 @@ use std::{
 use gpui::{SharedString, Task};
 
 use crate::{
-    config::{ComandoPropio, GrupoGuardado, ProyectoGuardado},
+    config::{ComandoPropio, GrupoGuardado, MiembroGuardado, ProyectoGuardado},
     deteccion::Deteccion,
     historial,
     idioma::t,
@@ -144,6 +144,9 @@ impl Medidas {
 pub(super) struct Proyecto {
     pub(super) id: usize,
     pub(super) ruta: PathBuf,
+    /// En las entradas que corren otro comando de la misma carpeta, lo que las
+    /// distingue (en grupos e historial). La primera de cada carpeta no tiene.
+    pub(super) clave: Option<String>,
     pub(super) carpeta: SharedString,
     pub(super) alias: Option<String>,
     pub(super) deteccion: Deteccion,
@@ -348,7 +351,9 @@ impl Proyecto {
     /// Pone al principio del registro lo que quedó de la sesión anterior, con
     /// una línea que marca dónde acaba.
     pub(super) fn cargar_historial(&mut self) {
-        let Some(anterior) = historial::leer(&self.ruta).filter(|a| !a.lineas.is_empty()) else {
+        let Some(anterior) =
+            historial::leer(&self.ruta, self.clave.as_deref()).filter(|a| !a.lineas.is_empty())
+        else {
             return;
         };
         for l in anterior.lineas {
@@ -379,6 +384,7 @@ impl Proyecto {
     pub(super) fn guardado(&self) -> ProyectoGuardado {
         ProyectoGuardado {
             ruta: self.ruta.clone(),
+            clave: self.clave.clone(),
             comando: self.comando.clone(),
             alias: self.alias.clone().filter(|a| !a.trim().is_empty()),
             propios: self.propios.clone(),
@@ -424,7 +430,13 @@ impl Grupo {
                 .miembros
                 .iter()
                 .filter_map(|id| proyectos.iter().find(|p| p.id == *id))
-                .map(|p| p.ruta.clone())
+                .map(|p| match &p.clave {
+                    Some(clave) => MiembroGuardado::Entrada {
+                        ruta: p.ruta.clone(),
+                        clave: clave.clone(),
+                    },
+                    None => MiembroGuardado::Ruta(p.ruta.clone()),
+                })
                 .collect(),
         }
     }
@@ -497,6 +509,8 @@ pub(super) enum AccionPaleta {
     SiguienteError,
     Atajos,
     NuevoGrupo,
+    /// Otra entrada de la misma carpeta, con otro comando, a la vez.
+    OtroALaVez(usize),
     ArrancarGrupo(usize),
     DetenerGrupo(usize),
     EditarGrupo(usize),

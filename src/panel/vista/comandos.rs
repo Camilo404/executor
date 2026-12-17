@@ -63,6 +63,23 @@ impl Panel {
                         this.abrir_formulario(id, None, window, cx)
                     })),
             )
+            .when_some(self.otro_comando(id), |d, (etiqueta, _)| {
+                d.child(
+                    div()
+                        .id(("otro-a-la-vez", id))
+                        .text_xs()
+                        .text_color(rgb(color::TENUE))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(rgb(color::ACENTO)))
+                        .child(tr!(
+                            "⧉ también «{etiqueta}» a la vez",
+                            "⧉ also “{etiqueta}” alongside"
+                        ))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.ejecutar_otro_a_la_vez(id, cx)),
+                        ),
+                )
+            })
             .child(
                 div()
                     .id(("detectar", id))

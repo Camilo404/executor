@@ -31,14 +31,26 @@ pub struct Config {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GrupoGuardado {
     pub nombre: String,
-    /// Las carpetas de sus proyectos, en el orden de arranque.
+    /// Sus proyectos, en el orden de arranque.
     #[serde(default)]
-    pub proyectos: Vec<PathBuf>,
+    pub proyectos: Vec<MiembroGuardado>,
+}
+
+/// Un proyecto de un grupo: su carpeta o, si hay varias entradas de la misma
+/// carpeta (cada una con su comando), la carpeta y la clave de la entrada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum MiembroGuardado {
+    Ruta(PathBuf),
+    Entrada { ruta: PathBuf, clave: String },
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProyectoGuardado {
     pub ruta: PathBuf,
+    /// Distingue las entradas de una misma carpeta que corren otro comando a la vez.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clave: Option<String>,
     /// Comando elegido a mano. Si no hay, se usa el recomendado por la detección.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comando: Option<String>,
@@ -222,6 +234,24 @@ mod tests {
         assert!(c.proyectos[0].archivos_entorno.is_empty());
         assert!(c.proyectos[0].listo.is_empty());
         assert!(c.grupos.is_empty());
+    }
+
+    #[test]
+    fn grupos_con_rutas_sueltas_o_entradas() {
+        let c: Config = serde_json::from_str(
+            r#"{"grupos":[{"nombre":"x","proyectos":["/a",{"ruta":"/a","clave":"tw"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            c.grupos[0].proyectos,
+            [
+                MiembroGuardado::Ruta("/a".into()),
+                MiembroGuardado::Entrada {
+                    ruta: "/a".into(),
+                    clave: "tw".into()
+                }
+            ]
+        );
     }
 
     #[test]

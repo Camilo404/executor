@@ -664,10 +664,10 @@ impl Panel {
         };
         p.registro.agregar(mensaje, TipoLinea::Sistema);
         // Guardado en disco, para verlo la próxima vez que se abra Executor.
-        let (ruta, historial) = (p.ruta.clone(), p.para_historial());
+        let (ruta, clave, historial) = (p.ruta.clone(), p.clave.clone(), p.para_historial());
         cx.background_executor()
             .spawn(async move {
-                let _ = crate::historial::guardar(&ruta, &historial);
+                let _ = crate::historial::guardar(&ruta, clave.as_deref(), &historial);
             })
             .detach();
         let fallo = !pedido && fin != Fin::Codigo(0);

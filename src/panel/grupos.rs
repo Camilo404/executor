@@ -7,7 +7,7 @@ use gpui::{Context, Entity, Window};
 
 use super::{Panel, modelo::*};
 use crate::{
-    config::GrupoGuardado,
+    config::{GrupoGuardado, MiembroGuardado},
     formato,
     proceso::Fin,
     tr,
@@ -46,7 +46,15 @@ impl Panel {
             let miembros = g
                 .proyectos
                 .iter()
-                .filter_map(|ruta| self.proyectos.iter().find(|p| &p.ruta == ruta))
+                .filter_map(|m| {
+                    let (ruta, clave) = match m {
+                        MiembroGuardado::Ruta(ruta) => (ruta, None),
+                        MiembroGuardado::Entrada { ruta, clave } => (ruta, Some(clave)),
+                    };
+                    self.proyectos
+                        .iter()
+                        .find(|p| &p.ruta == ruta && p.clave.as_ref() == clave)
+                })
                 .map(|p| p.id)
                 .collect();
             self.crear_grupo(g.nombre, miembros);
