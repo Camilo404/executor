@@ -640,6 +640,25 @@ fn indice_en(layout: &TextLayout, posicion: Point<Pixels>, largo: usize) -> usiz
 }
 
 fn estilo_clase(clase: Clase) -> HighlightStyle {
+    if let Clase::Ansi(e) = clase {
+        // Atenuado sin color propio: el tono tenue del registro.
+        let color = match (e.color, e.tenue) {
+            (Some(hex), tenue) => Some(alfa(hex, if tenue { 0.6 } else { 1. })),
+            (None, true) => Some(rgb(color::LOG_TENUE)),
+            (None, false) => None,
+        };
+        return HighlightStyle {
+            color: color.map(Into::into),
+            font_weight: e.negrita.then_some(FontWeight::BOLD),
+            font_style: e.cursiva.then_some(gpui::FontStyle::Italic),
+            underline: e.subrayado.then_some(UnderlineStyle {
+                thickness: px(1.),
+                color: None,
+                wavy: false,
+            }),
+            ..Default::default()
+        };
+    }
     let (hex, negrita) = match clase {
         Clase::Tenue => (color::LOG_TENUE, false),
         Clase::Etiqueta => (color::LOG_ETIQUETA, false),
@@ -652,6 +671,7 @@ fn estilo_clase(clase: Clase) -> HighlightStyle {
         Clase::Exito => (color::LOG_EXITO, true),
         Clase::Aviso => (color::LOG_AVISO, true),
         Clase::Error => (color::LOG_ERROR, true),
+        Clase::Ansi(_) => unreachable!("se trata arriba"),
     };
     HighlightStyle {
         color: Some(rgb(hex).into()),

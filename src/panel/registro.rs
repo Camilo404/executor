@@ -152,6 +152,25 @@ impl Panel {
         self.guardar(cx);
     }
 
+    /// Usa los colores de cada programa o solo el resaltado de Executor. Vale
+    /// desde la próxima vez que se ejecute cada proyecto.
+    pub(super) fn alternar_colores(&mut self, cx: &mut Context<Self>) {
+        self.preferencias.colores = !self.preferencias.colores;
+        let texto = if self.preferencias.colores {
+            t(
+                "Cada programa usará sus colores desde que lo reinicies",
+                "Each program will use its own colors once you restart it",
+            )
+        } else {
+            t(
+                "Solo el resaltado de Executor desde que reinicies cada proyecto",
+                "Only Executor's highlighting once you restart each project",
+            )
+        };
+        self.avisar(texto, TipoAviso::Info, cx);
+        self.guardar(cx);
+    }
+
     /// Guarda el registro en un archivo que elige la persona.
     pub(super) fn exportar(&mut self, cx: &mut Context<Self>) {
         let Some(p) = self.actual() else {

@@ -2,6 +2,7 @@
 //! (`abrir`) y medir cuánta CPU y memoria usa un grupo de procesos (`medidas`).
 
 mod abrir;
+pub mod git;
 mod medidas;
 
 /// Para instalar actualizaciones con pacman; en Windows se instalan sin terminal.

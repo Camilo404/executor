@@ -924,9 +924,11 @@ fn subtitulo_proyecto(p: &Proyecto) -> Div {
             .text_color(rgb(color::AMARILLO))
             .child(p.estado.texto())
     } else {
-        div()
-            .text_color(rgb(color::TENUE))
-            .child(p.deteccion.resumen())
+        let resumen = match &p.rama {
+            Some(rama) => format!("{rama} · {}", p.deteccion.resumen()),
+            None => p.deteccion.resumen(),
+        };
+        div().text_color(rgb(color::TENUE)).child(resumen)
     }
 }
 

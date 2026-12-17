@@ -108,6 +108,69 @@ impl Panel {
         })
     }
 
+    /// Cada 3 s: la rama de git de cada proyecto y, cada 6 s, cuántos cambios
+    /// sin confirmar tiene el que está a la vista.
+    pub(super) fn vigilar_git(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut vuelta: u64 = 0;
+            loop {
+                let Ok((rutas, actual)) = this.update(cx, |this, _| {
+                    let rutas: Vec<_> = this
+                        .proyectos
+                        .iter()
+                        .map(|p| (p.id, p.ruta.clone()))
+                        .collect();
+                    let actual = this.actual().map(|p| (p.id, p.ruta.clone()));
+                    (rutas, actual)
+                }) else {
+                    break;
+                };
+                let con_cambios = vuelta.is_multiple_of(2);
+                let (ramas, cambios) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let ramas: Vec<_> = rutas
+                            .into_iter()
+                            .map(|(id, ruta)| (id, sistema::git::rama(&ruta)))
+                            .collect();
+                        let cambios = actual
+                            .filter(|(id, _)| {
+                                con_cambios && ramas.iter().any(|(i, r)| i == id && r.is_some())
+                            })
+                            .map(|(id, ruta)| (id, sistema::git::cambios(&ruta)));
+                        (ramas, cambios)
+                    })
+                    .await;
+                let seguir = this.update(cx, |this, cx| {
+                    let mut cambio = false;
+                    for (id, rama) in ramas {
+                        if let Some(p) = this.proyecto_mut(id)
+                            && p.rama != rama
+                        {
+                            p.rama = rama;
+                            cambio = true;
+                        }
+                    }
+                    if let Some((id, cambios)) = cambios
+                        && let Some(p) = this.proyecto_mut(id)
+                        && p.cambios != cambios
+                    {
+                        p.cambios = cambios;
+                        cambio = true;
+                    }
+                    if cambio {
+                        cx.notify();
+                    }
+                });
+                if seguir.is_err() {
+                    break;
+                }
+                vuelta += 1;
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+            }
+        })
+    }
+
     fn actualizar_medidas(
         &mut self,
         medidas: Vec<(usize, Option<Uso>, Option<Vec<u16>>)>,
@@ -177,6 +240,7 @@ impl Panel {
     }
 
     pub(super) fn ejecutar(&mut self, id: usize, cx: &mut Context<Self>) {
+        let colores = self.preferencias.colores;
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
@@ -234,7 +298,7 @@ impl Panel {
                 TipoLinea::Sistema,
             );
         }
-        match proceso::iniciar(&p.ruta, &linea, &entorno) {
+        match proceso::iniciar(&p.ruta, &linea, &entorno, colores) {
             Ok(ejecucion) => {
                 p.pgid = Some(ejecucion.pgid);
                 p.entrada = Some(ejecucion.entrada);

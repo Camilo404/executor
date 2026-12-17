@@ -102,6 +102,7 @@ pub struct Panel {
     _buscar_actualizaciones: Task<()>,
     _guardar: Option<Task<()>>,
     _pulso: Task<()>,
+    _git: Task<()>,
     _suscripciones: Vec<Subscription>,
 }
 
@@ -267,6 +268,7 @@ impl Panel {
             _buscar_actualizaciones: Self::buscar_actualizaciones_de_vez_en_cuando(cx),
             _guardar: None,
             _pulso: Self::pulso(cx),
+            _git: Self::vigilar_git(cx),
             _suscripciones: suscripciones,
         };
         let mut al_abrir = Vec::new();

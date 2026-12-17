@@ -165,6 +165,28 @@ impl Panel {
                 AccionPaleta::Notificaciones,
             ),
             entrada(
+                if self.preferencias.colores {
+                    t(
+                        "Solo el resaltado de Executor",
+                        "Only Executor's highlighting",
+                    )
+                    .into()
+                } else {
+                    t(
+                        "Usar los colores de cada programa",
+                        "Use each program's colors",
+                    )
+                    .into()
+                },
+                t(
+                    "Colores de la salida; se aplica al reiniciar el proceso",
+                    "Output colors; applies when the process restarts",
+                ),
+                None,
+                "◐",
+                AccionPaleta::Colores,
+            ),
+            entrada(
                 t("Atajos de teclado", "Keyboard shortcuts").into(),
                 t("Todos los atajos", "All the shortcuts"),
                 Some("Ctrl /"),
@@ -403,6 +425,7 @@ impl Panel {
             AccionPaleta::Exportar => self.exportar(cx),
             AccionPaleta::Horas => self.alternar_horas(cx),
             AccionPaleta::Notificaciones => self.alternar_notificaciones(cx),
+            AccionPaleta::Colores => self.alternar_colores(cx),
             AccionPaleta::SiguienteError => self.saltar_error(1, cx),
             AccionPaleta::Idioma(elegido) => self.elegir_idioma(elegido, cx),
             AccionPaleta::BuscarActualizaciones => self.buscar_actualizaciones(cx),

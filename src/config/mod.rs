@@ -85,6 +85,9 @@ pub struct Preferencias {
     /// Idioma elegido a mano. Si no hay, se usa el del sistema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idioma: Option<Idioma>,
+    /// Pide a los programas sus propios colores (si no, se resalta a mano).
+    #[serde(default = "si")]
+    pub colores: bool,
     /// Ancho y alto de la ventana la última vez.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ventana: Option<(f32, f32)>,
@@ -96,6 +99,7 @@ impl Default for Preferencias {
             tamano_letra: tamano_por_defecto(),
             horas: false,
             notificaciones: true,
+            colores: true,
             idioma: None,
             ventana: None,
         }

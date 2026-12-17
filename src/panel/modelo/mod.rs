@@ -179,6 +179,10 @@ pub(super) struct Proyecto {
     /// Cuándo llegó la última línea de salida.
     pub(super) ultima_salida: Option<Instant>,
     pub(super) ultima: Option<Ultima>,
+    /// Rama de git de la carpeta, si está en un repositorio.
+    pub(super) rama: Option<String>,
+    /// Archivos con cambios sin confirmar (solo se mira en el proyecto a la vista).
+    pub(super) cambios: Option<usize>,
     pub(super) reintentos: u32,
     pub(super) medidas: Medidas,
     pub(super) _reintento: Option<Task<()>>,
@@ -382,6 +386,7 @@ pub(super) enum AccionPaleta {
     Exportar,
     Horas,
     Notificaciones,
+    Colores,
     SiguienteError,
     Atajos,
     NuevoGrupo,

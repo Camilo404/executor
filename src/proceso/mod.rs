@@ -32,7 +32,10 @@ use gpui::SharedString;
 use crate::{
     formato,
     huerfanos::{self, Grupo},
-    salida::resaltado::{self, Resaltado},
+    salida::{
+        ansi,
+        resaltado::{self, Resaltado},
+    },
 };
 
 /// Grupos de procesos en marcha, para poder detenerlos todos al salir. Se
@@ -122,13 +125,32 @@ impl Entrada {
 /// La entrada estándar queda abierta: así se le pueden mandar teclas al proceso
 /// (`r` para recargar Vite, por ejemplo) y los modos «watch» que terminan al
 /// recibir EOF (esbuild, por ejemplo) siguen vivos.
-pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Result<Ejecucion> {
-    let mut hijo = plataforma::comando(dir, linea)
+///
+/// Con `colores`, se les pide a los programas que pinten su salida aunque no
+/// escriban en una terminal (`FORCE_COLOR`, `CLICOLOR_FORCE`…); sin ellos, que no
+/// la pinten (`NO_COLOR`).
+pub fn iniciar(
+    dir: &Path,
+    linea: &str,
+    entorno: &[(String, String)],
+    colores: bool,
+) -> io::Result<Ejecucion> {
+    let mut comando = plataforma::comando(dir, linea);
+    comando
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("NO_COLOR", "1")
-        .env("FORCE_COLOR", "0")
+        .stderr(Stdio::piped());
+    if colores {
+        comando
+            .env_remove("NO_COLOR")
+            .env("FORCE_COLOR", "1")
+            .env("CLICOLOR_FORCE", "1")
+            .env("CARGO_TERM_COLOR", "always")
+            .env("PY_COLORS", "1");
+    } else {
+        comando.env("NO_COLOR", "1").env("FORCE_COLOR", "0");
+    }
+    let mut hijo = comando
         .env("BROWSER", "none")
         .env("PYTHONUNBUFFERED", "1")
         .envs(entorno.iter().map(|(k, v)| (k, v)))
@@ -177,9 +199,9 @@ fn leer(
             match lector.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    let texto = limpiar(&String::from_utf8_lossy(&buf));
+                    let (texto, estilos) = ansi::limpiar(&String::from_utf8_lossy(&buf));
                     let evento = Evento::Salida {
-                        resaltado: resaltado::analizar(&texto),
+                        resaltado: resaltado::con_colores(resaltado::analizar(&texto), estilos),
                         hora: formato::hora_actual(),
                         texto,
                         error,
@@ -260,48 +282,6 @@ fn esperar(pgids: &[i32], limite: Duration) -> bool {
     !pgids.iter().any(|&p| vivo(p))
 }
 
-/// Quita colores ANSI y caracteres de control; de una línea reescrita con `\r`
-/// (barras de progreso) se queda con lo último que se mostró.
-pub fn limpiar(entrada: &str) -> String {
-    let mut texto = String::with_capacity(entrada.len());
-    let mut chars = entrada.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\x1b' => match chars.next() {
-                Some('[') => {
-                    for c in chars.by_ref() {
-                        if ('\x40'..='\x7e').contains(&c) {
-                            break;
-                        }
-                    }
-                }
-                Some(']') => {
-                    while let Some(c) = chars.next() {
-                        if c == '\x07' {
-                            break;
-                        }
-                        if c == '\x1b' {
-                            chars.next();
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            },
-            '\t' => texto.push_str("    "),
-            '\r' => texto.push('\r'),
-            c if c.is_control() => {}
-            c => texto.push(c),
-        }
-    }
-    texto
-        .rsplit('\r')
-        .find(|s| !s.trim().is_empty())
-        .unwrap_or("")
-        .trim_end()
-        .to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,17 +292,6 @@ mod tests {
     }
 
     #[test]
-    fn limpia_colores_y_progreso() {
-        assert_eq!(limpiar("\x1b[32m✓\x1b[0m listo\n"), "✓ listo");
-        assert_eq!(limpiar("10%\r50%\r100%\n"), "100%");
-        assert_eq!(
-            limpiar("\x1b]8;;http://x\x07enlace\x1b]8;;\x07\n"),
-            "enlace"
-        );
-        assert_eq!(limpiar("a\tb\r\n"), "a    b");
-    }
-
-    #[test]
     fn ejecuta_y_entrega_salida_y_codigo() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
@@ -330,7 +299,7 @@ mod tests {
             "echo hola; echo error >&2; exit 3",
             "echo hola& echo error 1>&2& exit 3",
         );
-        let ej = iniciar(dir.path(), linea, &[]).unwrap();
+        let ej = iniciar(dir.path(), linea, &[], false).unwrap();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         let mut salidas: Vec<(String, bool)> = eventos
             .iter()
@@ -355,7 +324,7 @@ mod tests {
             "read x; echo \"recibido=$x\"",
             "set /p recibido=& set recibido",
         );
-        let ej = iniciar(dir.path(), linea, &[]).unwrap();
+        let ej = iniciar(dir.path(), linea, &[], false).unwrap();
         assert!(ej.entrada.enviar_linea("hola"));
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(
@@ -371,7 +340,7 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let entorno = [("SALUDO".to_string(), "hola mundo".to_string())];
         let linea = segun("echo \"$SALUDO\"", "echo %SALUDO%");
-        let ej = iniciar(dir.path(), linea, &entorno).unwrap();
+        let ej = iniciar(dir.path(), linea, &entorno, false).unwrap();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(
             eventos
@@ -406,7 +375,7 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         // En Linux, un hijo que ignora SIGINT: obliga a escalar la señal.
         let linea = segun("trap '' INT; sleep 60 & wait", "ping -n 60 127.0.0.1 >nul");
-        let ej = iniciar(dir.path(), linea, &[]).unwrap();
+        let ej = iniciar(dir.path(), linea, &[], false).unwrap();
         thread::sleep(Duration::from_millis(300));
         let inicio = Instant::now();
         detener_todos(&[ej.pgid], Duration::from_millis(500));
@@ -424,7 +393,7 @@ mod tests {
     fn detener_manda_ctrl_c_y_executor_sigue_vivo() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        let ej = iniciar(dir.path(), "ping -n 60 127.0.0.1", &[]).unwrap();
+        let ej = iniciar(dir.path(), "ping -n 60 127.0.0.1", &[], false).unwrap();
         thread::sleep(Duration::from_millis(500));
         assert!(
             windows::interrumpir(ej.pgid),
@@ -448,7 +417,7 @@ mod tests {
             "@ping -n 60 127.0.0.1 >nul\r\n",
         )
         .unwrap();
-        let ej = iniciar(dir.path(), "espera.cmd", &[]).unwrap();
+        let ej = iniciar(dir.path(), "espera.cmd", &[], false).unwrap();
         thread::sleep(Duration::from_millis(500));
         let inicio = Instant::now();
         detener(ej.pgid);
@@ -468,7 +437,7 @@ mod tests {
     fn al_cerrarse_el_job_windows_cierra_lo_que_tenia() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        let ej = iniciar(dir.path(), "ping -n 60 127.0.0.1", &[]).unwrap();
+        let ej = iniciar(dir.path(), "ping -n 60 127.0.0.1", &[], false).unwrap();
         thread::sleep(Duration::from_millis(500));
         let job = windows::job(ej.pgid).expect("el job está registrado");
         let pids = job.pids();

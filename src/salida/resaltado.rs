@@ -1,8 +1,11 @@
-//! Resalta la salida de los procesos. Los procesos se lanzan sin colores
-//! (`NO_COLOR`), así que aquí se reconocen a mano las piezas típicas de un log:
-//! niveles, horas, etiquetas, URLs, rutas, cadenas, números y peticiones HTTP.
+//! Resalta la salida de los procesos. Se reconocen a mano las piezas típicas
+//! de un log: niveles, horas, etiquetas, URLs, rutas, cadenas, números y
+//! peticiones HTTP. Si el programa trae sus propios colores (ver
+//! [`con_colores`]), mandan los suyos y esto queda para lo que dejó sin pintar.
 
 use std::ops::Range;
+
+use super::ansi::Estilo;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clase {
@@ -19,6 +22,8 @@ pub enum Clase {
     Aviso,
     Info,
     Exito,
+    /// El color que puso el propio programa.
+    Ansi(Estilo),
 }
 
 /// Tono de la línea entera, según lo que diga.
@@ -108,6 +113,43 @@ pub fn analizar(texto: &str) -> Resaltado {
         Nivel::Normal
     };
     Resaltado { nivel, tramos }
+}
+
+/// Junta el realce con los colores del programa (`estilos`, ordenados y sin
+/// solaparse). Mandan los del programa; las URLs y las rutas se quedan como
+/// están, para poder abrirlas con Ctrl clic; lo demás del realce solo pinta
+/// donde el programa no pintó. El nivel de la línea no cambia.
+pub fn con_colores(r: Resaltado, estilos: Vec<(Range<usize>, Estilo)>) -> Resaltado {
+    if estilos.is_empty() {
+        return r;
+    }
+    let solapa = |a: &Range<usize>, b: &Range<usize>| a.start < b.end && b.start < a.end;
+    let (enlaces, otros): (Vec<_>, Vec<_>) = r
+        .tramos
+        .into_iter()
+        .partition(|(_, c)| matches!(c, Clase::Url | Clase::Ruta));
+    let mut tramos = enlaces.clone();
+    for (rango, estilo) in &estilos {
+        // Lo que queda del tramo de color fuera de los enlaces.
+        let mut desde = rango.start;
+        for (enlace, _) in enlaces.iter().filter(|(e, _)| solapa(e, rango)) {
+            if enlace.start > desde {
+                tramos.push((desde..enlace.start, Clase::Ansi(*estilo)));
+            }
+            desde = desde.max(enlace.end);
+        }
+        if desde < rango.end {
+            tramos.push((desde..rango.end, Clase::Ansi(*estilo)));
+        }
+    }
+    tramos.extend(otros.into_iter().filter(|(t, _)| {
+        !estilos.iter().any(|(e, _)| solapa(e, t)) && !enlaces.iter().any(|(e, _)| solapa(e, t))
+    }));
+    tramos.sort_by_key(|(r, _)| r.start);
+    Resaltado {
+        nivel: r.nivel,
+        tramos,
+    }
 }
 
 fn urls(m: &mut Marcas) {
@@ -416,6 +458,34 @@ fn es_numero(p: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn los_colores_del_programa_mandan_salvo_en_los_enlaces() {
+        let texto = "GET /x 200 en http://localhost:3000";
+        let r = analizar(texto);
+        assert!(r.tramos.iter().any(|(_, c)| *c == Clase::Metodo));
+        let verde = Estilo {
+            color: Some(0x4ade80),
+            ..Default::default()
+        };
+        // El programa pinta de verde desde «200» hasta el final.
+        let r = con_colores(r, vec![(7..texto.len(), verde)]);
+        let clases: Vec<_> = r
+            .tramos
+            .iter()
+            .map(|(rango, c)| (rango.clone(), *c))
+            .collect();
+        assert_eq!(
+            clases,
+            [
+                (0..3, Clase::Metodo),
+                (7..14, Clase::Ansi(verde)),
+                (14..35, Clase::Url),
+            ]
+        );
+        assert_eq!(r.nivel, Nivel::Normal);
+    }
+
     use super::*;
 
     fn clases(texto: &str) -> Vec<(&str, Clase)> {

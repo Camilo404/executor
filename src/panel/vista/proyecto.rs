@@ -161,6 +161,7 @@ impl Panel {
                     .min_w_0()
                     .child(pastilla_estado(&p.estado, ("punto-encabezado", id)))
                     .children(p.deteccion.tecnologias.iter().map(|t| chip(t.clone())))
+                    .children(p.rama.as_ref().map(|rama| self.chip_rama(rama, p.cambios)))
                     .child(
                         div()
                             .id(("ruta", id))
@@ -175,6 +176,32 @@ impl Panel {
                             .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Carpeta, cx))),
                     ),
             )
+    }
+
+    /// La rama de git y, si hay, cuántos archivos tienen cambios sin confirmar.
+    fn chip_rama(&self, rama: &str, cambios: Option<usize>) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_2()
+            .py_0p5()
+            .rounded_md()
+            .bg(alfa(color::ACENTO_2, 0.10))
+            .border_1()
+            .border_color(alfa(color::ACENTO_2, 0.22))
+            .font_family(self.fuente_mono.clone())
+            .text_size(px(10.5))
+            .text_color(rgb(color::ACENTO_2))
+            .child(recortar(rama, 28))
+            .when_some(cambios.filter(|&n| n > 0), |d, n| {
+                d.child(
+                    div()
+                        .text_color(rgb(color::AMARILLO))
+                        .child(format!("±{n}")),
+                )
+            })
     }
 
     /// Editor, terminal, ajustes y quitar (con confirmación).

@@ -17,6 +17,7 @@ impl Panel {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| ruta.display().to_string());
         let deteccion = deteccion::detectar(&ruta);
+        let rama = sistema::git::rama(&ruta);
         let mut p = Proyecto {
             id,
             ruta,
@@ -45,6 +46,8 @@ impl Panel {
             listo_en: None,
             ultima_salida: None,
             ultima: None,
+            rama,
+            cambios: None,
             reintentos: 0,
             medidas: Medidas::default(),
             _reintento: None,
