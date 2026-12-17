@@ -24,6 +24,7 @@ Executor doesn't leave stray processes behind.
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
 - [Development](#development)
+- [License](#license)
 
 ## Features
 
@@ -313,3 +314,7 @@ configuration file:
 ```sh
 EXECUTOR_CONFIG=/tmp/executor-test.json cargo run
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Camilo404
