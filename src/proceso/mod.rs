@@ -473,7 +473,11 @@ mod tests {
         let inicio = Instant::now();
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
-        assert!(inicio.elapsed() < Duration::from_secs(10), "{:?}", inicio.elapsed());
+        assert!(
+            inicio.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            inicio.elapsed()
+        );
         // El último que lo suelta es esta prueba: al soltarlo, Windows cierra el ping.
         assert!(job.contabilidad().unwrap().ActiveProcesses >= 1);
         let pids = job.pids();
