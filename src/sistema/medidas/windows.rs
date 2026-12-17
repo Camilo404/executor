@@ -285,7 +285,7 @@ mod tests {
     fn mide_el_job_de_un_comando() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        let ej = proceso::iniciar(dir.path(), "ping -n 3 127.0.0.1 >nul", &[]).unwrap();
+        let ej = proceso::iniciar(dir.path(), "ping -n 3 127.0.0.1 >nul", &[], false).unwrap();
         let uso = medir(ej.pgid).expect("el job tiene procesos");
         assert!(uso.procesos >= 1 && uso.memoria > 0);
         assert!(!procesos_de_grupo(ej.pgid).is_empty());
