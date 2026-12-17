@@ -9,9 +9,11 @@ use gpui::{Context, SystemNotification, SystemNotificationAction, Task, Window};
 use super::{Panel, modelo::*};
 use crate::{
     config, formato,
+    idioma::t,
     proceso::{self, Evento, Fin},
     salida::{diagnostico, resaltado::Nivel},
     sistema::{self, Uso},
+    tr,
 };
 
 /// Si un proceso aguantó esto en marcha, el siguiente fallo no cuenta como seguido.
@@ -112,7 +114,7 @@ impl Panel {
         }
         p._reintento = None;
         let Some(comando) = p.comando_activo().map(str::to_string) else {
-            p.estado = Estado::Error("No hay comando".into());
+            p.estado = Estado::Error(t("No hay comando", "No command").into());
             cx.notify();
             return;
         };
@@ -129,12 +131,16 @@ impl Panel {
         let mut cabecera = format!("$ {linea}");
         if !entorno.is_empty() {
             let claves: Vec<&str> = entorno.iter().map(|(k, _)| k.as_str()).collect();
-            cabecera.push_str(&format!("   [entorno: {}]", claves.join(", ")));
+            cabecera.push_str(&tr!("   [entorno: {}]", "   [env: {}]", claves.join(", ")));
         }
         p.registro.agregar(cabecera, TipoLinea::Sistema);
         if !invalidas.is_empty() {
             p.registro.agregar(
-                format!("Se ignoran variables mal escritas: {}", invalidas.join(" ")),
+                tr!(
+                    "Se ignoran variables mal escritas: {}",
+                    "Ignoring malformed variables: {}",
+                    invalidas.join(" ")
+                ),
                 TipoLinea::Sistema,
             );
         }
@@ -162,8 +168,10 @@ impl Panel {
                 }));
             }
             Err(e) => {
-                p.registro
-                    .agregar(format!("No se pudo iniciar: {e}"), TipoLinea::Error);
+                p.registro.agregar(
+                    tr!("No se pudo iniciar: {e}", "Could not start: {e}"),
+                    TipoLinea::Error,
+                );
                 p.estado = Estado::Error(e.to_string());
             }
         }
@@ -264,12 +272,26 @@ impl Panel {
             estado: p.estado.clone(),
         });
         let mensaje = match (pedido, fin) {
-            (true, _) => format!("Proceso detenido · duró {}", formato::duracion(duro)),
+            (true, _) => tr!(
+                "Proceso detenido · duró {}",
+                "Process stopped · ran for {}",
+                formato::duracion(duro)
+            ),
             (false, Fin::Codigo(0)) => {
-                format!("El proceso terminó · duró {}", formato::duracion(duro))
+                tr!(
+                    "El proceso terminó · duró {}",
+                    "The process finished · ran for {}",
+                    formato::duracion(duro)
+                )
             }
-            (false, Fin::Codigo(c)) => format!("El proceso terminó con código {c}"),
-            (false, Fin::Senal(s)) => format!("El proceso terminó por la señal {s}"),
+            (false, Fin::Codigo(c)) => tr!(
+                "El proceso terminó con código {c}",
+                "The process exited with code {c}"
+            ),
+            (false, Fin::Senal(s)) => tr!(
+                "El proceso terminó por la señal {s}",
+                "The process was ended by signal {s}"
+            ),
         };
         p.registro.agregar(mensaje, TipoLinea::Sistema);
         let fallo = !pedido && fin != Fin::Codigo(0);
@@ -287,8 +309,9 @@ impl Panel {
                 espera = Some(Duration::from_secs(segundos));
             } else {
                 p.registro.agregar(
-                    format!(
-                        "Se cayó {MAX_REINTENTOS} veces seguidas: el reinicio automático se detiene"
+                    tr!(
+                        "Se cayó {MAX_REINTENTOS} veces seguidas: el reinicio automático se detiene",
+                        "It crashed {MAX_REINTENTOS} times in a row: automatic restart stops"
                     ),
                     TipoLinea::Sistema,
                 );
@@ -301,8 +324,9 @@ impl Panel {
         if let Some(espera) = espera {
             p.estado = Estado::Reintentando(Instant::now() + espera);
             p.registro.agregar(
-                format!(
+                tr!(
                     "Reinicio automático en {} (intento {})",
+                    "Automatic restart in {} (attempt {})",
                     formato::duracion(espera),
                     p.reintentos
                 ),
@@ -327,9 +351,15 @@ impl Panel {
                 .map(|l| recortar(&l.texto, 140))
                 .unwrap_or_else(|| p.estado.texto());
             let titulo = if espera.is_some() {
-                format!("{nombre} se cayó y se reinicia")
+                tr!(
+                    "{nombre} se cayó y se reinicia",
+                    "{nombre} crashed and is restarting"
+                )
             } else {
-                format!("{nombre} se detuvo con error")
+                tr!(
+                    "{nombre} se detuvo con error",
+                    "{nombre} stopped with an error"
+                )
             };
             cx.show_system_notification(SystemNotification {
                 tag: format!("{PREFIJO_NOTIFICACION}{id}").into(),
@@ -340,7 +370,7 @@ impl Panel {
                 } else {
                     vec![SystemNotificationAction {
                         id: "reiniciar".into(),
-                        label: "Reiniciar".into(),
+                        label: t("Reiniciar", "Restart").into(),
                     }]
                 },
             });
@@ -363,8 +393,14 @@ impl Panel {
             p._reintento = None;
             p.reintentos = 0;
             p.estado = Estado::Detenido;
-            p.registro
-                .agregar("Reinicio automático cancelado".into(), TipoLinea::Sistema);
+            p.registro.agregar(
+                t(
+                    "Reinicio automático cancelado",
+                    "Automatic restart cancelled",
+                )
+                .into(),
+                TipoLinea::Sistema,
+            );
         } else if let Some(pgid) = p.pgid {
             proceso::detener(pgid);
             p.estado = Estado::Deteniendo;
@@ -398,7 +434,11 @@ impl Panel {
             self.ejecutar(*id, cx);
         }
         if ids.is_empty() {
-            self.avisar("No hay nada más que ejecutar", TipoAviso::Info, cx);
+            self.avisar(
+                t("No hay nada más que ejecutar", "Nothing else to run"),
+                TipoAviso::Info,
+                cx,
+            );
         }
     }
 
@@ -427,7 +467,10 @@ impl Panel {
         let Some(dueno) = sistema::dueno_puerto(puerto).filter(|d| d.pid == visto.pid) else {
             if sistema::puerto_en_uso(puerto) {
                 self.avisar(
-                    format!("Ahora otro proceso tiene el puerto {puerto}"),
+                    tr!(
+                        "Ahora otro proceso tiene el puerto {puerto}",
+                        "Another process now has port {puerto}"
+                    ),
                     TipoAviso::Alerta,
                     cx,
                 );
@@ -444,7 +487,7 @@ impl Panel {
         let quien = match &otro {
             Some((otro, nombre)) => {
                 self.detener(*otro, cx);
-                format!("«{nombre}»")
+                tr!("«{nombre}»", "“{nombre}”")
             }
             None => {
                 if let Err(e) = sistema::terminar(dueno.pid) {
@@ -457,7 +500,10 @@ impl Panel {
         if let Some(p) = self.proyecto_mut(id) {
             p.dueno_puerto = None;
             p.registro.agregar(
-                format!("Se cerró {quien} para liberar el puerto {puerto}"),
+                tr!(
+                    "Se cerró {quien} para liberar el puerto {puerto}",
+                    "Closed {quien} to free port {puerto}"
+                ),
                 TipoLinea::Sistema,
             );
         }
@@ -478,7 +524,10 @@ impl Panel {
                     this.reiniciar(id, cx);
                 } else {
                     this.avisar(
-                        format!("El puerto {puerto} sigue ocupado"),
+                        tr!(
+                            "El puerto {puerto} sigue ocupado",
+                            "Port {puerto} is still in use"
+                        ),
                         TipoAviso::Alerta,
                         cx,
                     );
@@ -499,7 +548,11 @@ impl Panel {
             return;
         };
         let Some(entrada) = &p.entrada else {
-            self.avisar("El proceso no está en marcha", TipoAviso::Info, cx);
+            self.avisar(
+                t("El proceso no está en marcha", "The process isn't running"),
+                TipoAviso::Info,
+                cx,
+            );
             return;
         };
         if entrada.enviar_linea(&texto) {
@@ -513,7 +566,14 @@ impl Panel {
             }
         } else {
             p.entrada = None;
-            self.avisar("El proceso ya no acepta entrada", TipoAviso::Info, cx);
+            self.avisar(
+                t(
+                    "El proceso ya no acepta entrada",
+                    "The process no longer accepts input",
+                ),
+                TipoAviso::Info,
+                cx,
+            );
         }
         self.posicion_historial = None;
         self.campo_entrada.update(cx, |c, cx| c.poner_texto("", cx));

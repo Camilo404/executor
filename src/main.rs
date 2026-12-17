@@ -2,6 +2,7 @@ mod config;
 mod deteccion;
 mod difuso;
 mod formato;
+mod idioma;
 mod panel;
 mod proceso;
 mod salida;
@@ -20,6 +21,12 @@ fn main() {
         ui::campo::registrar_atajos(cx);
         panel::registrar_atajos(cx);
         let config = config::cargar();
+        idioma::poner(
+            config
+                .preferencias
+                .idioma
+                .unwrap_or_else(idioma::del_sistema),
+        );
         let (ancho, alto) = config
             .preferencias
             .ventana

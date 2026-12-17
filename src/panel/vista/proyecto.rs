@@ -9,7 +9,9 @@ use super::indicador_estado;
 use crate::panel::{Panel, modelo::*};
 use crate::{
     formato::{self, ruta_corta, sin_esquema},
+    idioma::t,
     proceso::Fin,
+    tr,
     ui::{
         Tono, alfa, avatar, boton, boton_si, chip, color, minigrafica, sombra_tarjeta,
         tarjeta_metrica, tecla,
@@ -150,9 +152,9 @@ impl Panel {
                         boton(
                             "ajustes",
                             if self.ajustes {
-                                "Ajustes ▴"
+                                t("Ajustes ▴", "Settings ▴")
                             } else {
-                                "Ajustes ▾"
+                                t("Ajustes ▾", "Settings ▾")
                             },
                             if self.ajustes {
                                 Tono::Neutro
@@ -168,9 +170,9 @@ impl Panel {
                         boton(
                             ("quitar", id),
                             if confirmar {
-                                "¿Quitar? Clic otra vez"
+                                t("¿Quitar? Clic otra vez", "Remove? Click again")
                             } else {
-                                "Quitar"
+                                t("Quitar", "Remove")
                             },
                             if confirmar {
                                 Tono::Peligro
@@ -189,8 +191,9 @@ impl Panel {
         let falta = p.falta_programa.as_ref().map(|programa| {
             banda(
                 color::AMARILLO,
-                format!(
-                    "No se encontró «{programa}». ¿Está instalado y en el PATH de tu shell de inicio de sesión?"
+                tr!(
+                    "No se encontró «{programa}». ¿Está instalado y en el PATH de tu shell de inicio de sesión?",
+                    "“{programa}” was not found. Is it installed and in your login shell's PATH?"
                 ),
             )
             .into_any_element()
@@ -204,21 +207,38 @@ impl Panel {
                     .map(|q| q.nombre())
             });
             let quien = match (&p.dueno_puerto, &otro) {
-                (_, Some(nombre)) => format!("lo tiene «{nombre}», en Executor"),
-                (Some(d), None) => format!("lo tiene {} (pid {})", d.nombre, d.pid),
-                (None, None) => "otro proceso lo tiene abierto".to_string(),
+                (_, Some(nombre)) => tr!(
+                    "lo tiene «{nombre}», en Executor",
+                    "“{nombre}” has it, in Executor"
+                ),
+                (Some(d), None) => tr!(
+                    "lo tiene {} (pid {})",
+                    "{} has it (pid {})",
+                    d.nombre,
+                    d.pid
+                ),
+                (None, None) => {
+                    t("otro proceso lo tiene abierto", "another process has it open").to_string()
+                }
             };
             let texto = match puerto {
-                Some(n) => format!(
+                Some(n) => tr!(
                     "El puerto {n} ya está en uso: {quien}. Ciérralo o usa otro puerto (p. ej. PORT={} en Ajustes).",
+                    "Port {n} is already in use: {quien}. Close it or use another port (e.g. PORT={} in Settings).",
                     n.saturating_add(1)
                 ),
-                None => "Un puerto que necesita el proceso ya está en uso.".to_string(),
+                None => t(
+                    "Un puerto que necesita el proceso ya está en uso.",
+                    "A port the process needs is already in use.",
+                )
+                .to_string(),
             };
             let boton_liberar = p.dueno_puerto.as_ref().map(|d| {
                 let etiqueta = match &otro {
-                    Some(nombre) => format!("Detener «{nombre}» y reintentar"),
-                    None => format!("Cerrar {} y reintentar", d.nombre),
+                    Some(nombre) => {
+                        tr!("Detener «{nombre}» y reintentar", "Stop “{nombre}” and retry")
+                    }
+                    None => tr!("Cerrar {} y reintentar", "Close {} and retry", d.nombre),
                 };
                 boton(("liberar", id), etiqueta, Tono::Peligro)
                     .h(px(24.))
@@ -304,7 +324,7 @@ impl Panel {
                 .items_center()
                 .gap_2()
                 .child(tarjeta_metrica(
-                    "EN MARCHA",
+                    t("EN MARCHA", "UPTIME"),
                     p.inicio
                         .map_or("—".into(), |i| formato::duracion(i.elapsed())),
                     color::TEXTO,
@@ -321,7 +341,7 @@ impl Panel {
                     )),
                 ))
                 .child(tarjeta_metrica(
-                    "MEMORIA",
+                    t("MEMORIA", "MEMORY"),
                     memoria.map_or("—".into(), formato::bytes),
                     memoria_color,
                     Some(minigrafica(
@@ -332,7 +352,7 @@ impl Panel {
                 ))
                 .when_some(m.uso.filter(|u| u.procesos > 1), |d, u| {
                     d.child(tarjeta_metrica(
-                        "PROCESOS",
+                        t("PROCESOS", "PROCESSES"),
                         u.procesos.to_string(),
                         color::TEXTO,
                         None,
@@ -340,7 +360,7 @@ impl Panel {
                 })
                 .when(!m.puertos.is_empty(), |d| {
                     d.child(
-                        tarjeta_metrica("PUERTOS", "", color::TEXTO, None)
+                        tarjeta_metrica(t("PUERTOS", "PORTS"), "", color::TEXTO, None)
                             .gap_1p5()
                             .children(m.puertos.iter().map(|&puerto| {
                                 let url = format!("http://localhost:{puerto}");
@@ -367,14 +387,17 @@ impl Panel {
         match &p.ultima {
             Some(u) => {
                 let como = match &u.estado {
-                    Estado::Detenido => "se detuvo".to_string(),
-                    Estado::Termino(Fin::Codigo(0)) => "terminó bien".to_string(),
+                    Estado::Detenido => t("se detuvo", "stopped").to_string(),
+                    Estado::Termino(Fin::Codigo(0)) => {
+                        t("terminó bien", "finished fine").to_string()
+                    }
                     otro => otro.texto().to_lowercase(),
                 };
                 fila.child(metrica(
-                    "ÚLTIMA VEZ",
-                    format!(
+                    t("ÚLTIMA VEZ", "LAST RUN"),
+                    tr!(
                         "{} · {} · duró {}",
+                        "{} · {} · took {}",
                         formato::hace(u.cuando.elapsed()),
                         como,
                         formato::duracion(u.duro)
@@ -390,12 +413,10 @@ impl Panel {
                 .into_any_element()
             }
             None => fila
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(color::TENUE))
-                        .child("Todavía no se ha ejecutado en esta sesión."),
-                )
+                .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
+                    "Todavía no se ha ejecutado en esta sesión.",
+                    "Not run yet in this session.",
+                )))
                 .into_any_element(),
         }
     }
@@ -439,7 +460,7 @@ impl Panel {
                         .flex_none()
                         .text_size(px(10.))
                         .text_color(rgb(color::TENUE))
-                        .child("+ entorno"),
+                        .child(t("+ entorno", "+ env")),
                 )
             })
             .when(p.reinicio_automatico, |d| {
@@ -480,7 +501,7 @@ impl Panel {
                 boton_si(
                     tiene_comando,
                     ("reiniciar", id),
-                    "↻  Reiniciar",
+                    t("↻  Reiniciar", "↻  Restart"),
                     Tono::Neutro,
                 )
                 .when(tiene_comando, |b| {
@@ -491,9 +512,9 @@ impl Panel {
                 boton(
                     ("detener", id),
                     if esperando {
-                        "■  Cancelar"
+                        t("■  Cancelar", "■  Cancel")
                     } else {
-                        "■  Detener"
+                        t("■  Detener", "■  Stop")
                     },
                     Tono::Peligro,
                 )
@@ -503,7 +524,7 @@ impl Panel {
                 boton_si(
                     tiene_comando,
                     ("ejecutar", id),
-                    "▶  Ejecutar",
+                    t("▶  Ejecutar", "▶  Run"),
                     Tono::Primario,
                 )
                 .child(tecla("F5"))

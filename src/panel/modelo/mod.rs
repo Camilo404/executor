@@ -16,8 +16,10 @@ use gpui::{SharedString, Task};
 use crate::{
     config::{ComandoPropio, ProyectoGuardado},
     deteccion::Deteccion,
+    idioma::t,
     proceso::{Entrada, Fin},
     sistema::{Dueno, Uso},
+    tr,
     ui::color,
 };
 
@@ -53,16 +55,18 @@ impl Estado {
 
     pub(super) fn texto(&self) -> String {
         match self {
-            Estado::Detenido => "Detenido".into(),
-            Estado::Ejecutando => "Ejecutando".into(),
-            Estado::Deteniendo => "Deteniendo…".into(),
-            Estado::Termino(Fin::Codigo(0)) => "Terminó".into(),
-            Estado::Termino(Fin::Codigo(c)) => format!("Falló (código {c})"),
-            Estado::Termino(Fin::Senal(s)) => format!("Terminó por señal {s}"),
-            Estado::Error(_) => "No se pudo iniciar".into(),
+            Estado::Detenido => t("Detenido", "Stopped").into(),
+            Estado::Ejecutando => t("Ejecutando", "Running").into(),
+            Estado::Deteniendo => t("Deteniendo…", "Stopping…").into(),
+            Estado::Termino(Fin::Codigo(0)) => t("Terminó", "Finished").into(),
+            Estado::Termino(Fin::Codigo(c)) => tr!("Falló (código {c})", "Failed (code {c})"),
+            Estado::Termino(Fin::Senal(s)) => {
+                tr!("Terminó por señal {s}", "Ended by signal {s}")
+            }
+            Estado::Error(_) => t("No se pudo iniciar", "Could not start").into(),
             Estado::Reintentando(cuando) => {
                 let faltan = cuando.saturating_duration_since(Instant::now()).as_secs() + 1;
-                format!("Reinicia en {faltan}s")
+                tr!("Reinicia en {faltan}s", "Restarting in {faltan}s")
             }
         }
     }
@@ -262,6 +266,8 @@ pub(super) enum AccionPaleta {
     Notificaciones,
     SiguienteError,
     Atajos,
+    /// Cambia el idioma; `None` vuelve al del sistema.
+    Idioma(Option<crate::idioma::Idioma>),
 }
 
 /// Una fila de la paleta.

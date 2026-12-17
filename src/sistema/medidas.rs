@@ -203,8 +203,9 @@ pub fn terminar(pid: i32) -> Result<(), String> {
     if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
         Ok(())
     } else {
-        Err(format!(
+        Err(crate::tr!(
             "No se pudo cerrar el proceso {pid}: {}",
+            "Could not close process {pid}: {}",
             std::io::Error::last_os_error()
         ))
     }

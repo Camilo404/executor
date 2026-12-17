@@ -7,6 +7,7 @@ use gpui::{
 use crate::panel::{Panel, modelo::*};
 use crate::{
     config,
+    idioma::t,
     ui::{alfa, chip_de, color, etiqueta_seccion, opcion},
 };
 
@@ -40,7 +41,7 @@ impl Panel {
                             .flex()
                             .flex_col()
                             .gap_1p5()
-                            .child(etiqueta_seccion("NOMBRE"))
+                            .child(etiqueta_seccion(t("NOMBRE", "NAME")))
                             .child(self.caja(&self.campo_alias, window, cx)),
                     )
                     .child(
@@ -50,7 +51,10 @@ impl Panel {
                             .flex()
                             .flex_col()
                             .gap_1p5()
-                            .child(etiqueta_seccion("VARIABLES DE ENTORNO"))
+                            .child(etiqueta_seccion(t(
+                                "VARIABLES DE ENTORNO",
+                                "ENVIRONMENT VARIABLES",
+                            )))
                             .child(
                                 self.caja(&self.campo_entorno, window, cx)
                                     .font_family(self.fuente_mono.clone()),
@@ -77,7 +81,7 @@ impl Panel {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(rgb(color::TENUE))
-                                    .child("Se aplican al reiniciar."),
+                                    .child(t("Se aplican al reiniciar.", "They apply on restart.")),
                             )
                         }),
                 )
@@ -91,8 +95,11 @@ impl Panel {
                         opcion(
                             ("op-reinicio", id),
                             p.reinicio_automatico,
-                            "Reiniciar si se cae",
-                            "Vuelve a arrancarlo si termina con error",
+                            t("Reiniciar si se cae", "Restart if it crashes"),
+                            t(
+                                "Vuelve a arrancarlo si termina con error",
+                                "Starts it again if it exits with an error",
+                            ),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.alternar_opcion(id, OpcionProyecto::Reinicio, cx)
@@ -102,8 +109,11 @@ impl Panel {
                         opcion(
                             ("op-al-abrir", id),
                             p.al_abrir,
-                            "Ejecutar al abrir Executor",
-                            "Arranca solo cuando abres la app",
+                            t("Ejecutar al abrir Executor", "Run when Executor opens"),
+                            t(
+                                "Arranca solo cuando abres la app",
+                                "Starts on its own when you open the app",
+                            ),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.alternar_opcion(id, OpcionProyecto::AlAbrir, cx)

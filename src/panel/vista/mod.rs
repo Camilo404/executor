@@ -23,6 +23,7 @@ use gpui::{
 };
 
 use super::{Panel, acciones::CONTEXTO, modelo::*};
+use crate::idioma::t;
 use crate::ui::{
     Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, indicador, logo, sombra_tarjeta,
     tecla,
@@ -154,31 +155,32 @@ impl Panel {
                             .items_center()
                             .gap_2()
                             .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Agrega tu primer proyecto"),
+                                div().text_xl().font_weight(FontWeight::SEMIBOLD).child(t(
+                                    "Agrega tu primer proyecto",
+                                    "Add your first project",
+                                )),
                             )
-                            .child(
-                                div()
-                                    .text_color(rgb(color::SECUNDARIO))
-                                    .child("Detectamos cómo ejecutarlo y lo arrancas con un clic."),
-                            ),
+                            .child(div().text_color(rgb(color::SECUNDARIO)).child(t(
+                                "Detectamos cómo ejecutarlo y lo arrancas con un clic.",
+                                "We detect how to run it, and you start it with one click.",
+                            ))),
                     )
                     .child(
-                        boton("agregar-bienvenida", "+  Agregar carpeta", Tono::Primario)
-                            .h(px(32.))
-                            .px_5()
-                            .text_xs()
-                            .child(tecla("Ctrl O"))
-                            .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
+                        boton(
+                            "agregar-bienvenida",
+                            t("+  Agregar carpeta", "+  Add folder"),
+                            Tono::Primario,
+                        )
+                        .h(px(32.))
+                        .px_5()
+                        .text_xs()
+                        .child(tecla("Ctrl O"))
+                        .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(color::TENUE))
-                            .child("o arrástrala a esta ventana"),
-                    )
+                    .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
+                        "o arrástrala a esta ventana",
+                        "or drag it onto this window",
+                    )))
                     .child(
                         div()
                             .mt_4()

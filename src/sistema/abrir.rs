@@ -30,7 +30,12 @@ fn lanzar(programa: &str, args: &[String], dir: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("No se pudo abrir {programa}: {e}"))?;
+        .map_err(|e| {
+            crate::tr!(
+                "No se pudo abrir {programa}: {e}",
+                "Could not open {programa}: {e}"
+            )
+        })?;
     thread::spawn(move || hijo.wait());
     Ok(())
 }
@@ -61,13 +66,19 @@ fn terminal() -> Option<Vec<String>> {
 }
 
 pub fn abrir_terminal(dir: &Path) -> Result<(), String> {
-    let partes = terminal().ok_or("No se encontró ninguna terminal")?;
+    let partes = terminal().ok_or(crate::idioma::t(
+        "No se encontró ninguna terminal",
+        "No terminal found",
+    ))?;
     lanzar(&partes[0], &partes[1..], dir)
 }
 
 /// Ejecuta `programa args` dentro de una terminal nueva.
 fn en_terminal(dir: &Path, comando: &[String]) -> Result<(), String> {
-    let partes = terminal().ok_or("No se encontró ninguna terminal")?;
+    let partes = terminal().ok_or(crate::idioma::t(
+        "No se encontró ninguna terminal",
+        "No terminal found",
+    ))?;
     let mut args = partes[1..].to_vec();
     // Casi todas aceptan `-e`; xdg-terminal-exec y ghostty también entienden el comando suelto.
     match partes[0].rsplit('/').next() {
@@ -143,7 +154,10 @@ pub fn abrir_en_editor(
     linea: Option<u32>,
     columna: Option<u32>,
 ) -> Result<(), String> {
-    let (partes, salto, terminal) = editor().ok_or("No se encontró ningún editor")?;
+    let (partes, salto, terminal) = editor().ok_or(crate::idioma::t(
+        "No se encontró ningún editor",
+        "No editor found",
+    ))?;
     let ruta = ruta.to_string_lossy().into_owned();
     let mut args = partes[1..].to_vec();
     match (salto, linea) {

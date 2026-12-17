@@ -147,6 +147,12 @@ impl Campo {
         &self.texto
     }
 
+    /// Cambia el texto de ejemplo que se ve con el campo vacío.
+    pub fn poner_marcador(&mut self, marcador: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.marcador = marcador.into();
+        cx.notify();
+    }
+
     /// Reemplaza todo el texto y deja el cursor al final. No emite `Cambio`.
     pub fn poner_texto(&mut self, texto: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.texto = texto.into();

@@ -29,11 +29,15 @@ Executor doesn't leave stray processes behind.
 ## Features
 
 ### Command palette
-- Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>Ctrl</kbd> <kbd>P</kbd>, or click **Buscar o ejecutar…** in the sidebar) to jump to a project or run any action by typing a few letters: `ejap` finds *Ejecutar api-pagos*.
+- Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>Ctrl</kbd> <kbd>P</kbd>, or click **Search or run…** in the sidebar) to jump to a project or run any action by typing a few letters: `rap` finds *Run api-payments*.
 - Matching ignores case and accents, and prefers letters that start words. Matched letters are highlighted.
-- Besides projects, it lists run, stop and restart for every project, open in the browser, editor, terminal or folder, settings, clear or save the log, jump to the next error, run or stop all, and toggle timestamps and notifications.
+- Besides projects, it lists run, stop and restart for every project, open in the browser, editor, terminal or folder, settings, clear or save the log, jump to the next error, run or stop all, toggle timestamps and notifications, and switch the language.
 
 ![The command palette, listing the projects with their state and the actions for the one in view](assets/palette.png)
+
+### Language
+- The interface is in English and Spanish. On first launch Executor follows the system locale (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, then `LANG`): Spanish for any `es_*` locale, English otherwise.
+- Switch it with the **EN**/**ES** button at the bottom of the sidebar, or from the command palette (*Switch to Spanish · Cambiar a español*). The change applies at once and is saved; the palette also offers going back to the system language.
 
 ### Projects
 - Add folders with the folder picker (<kbd>Ctrl</kbd> <kbd>O</kbd>) or by dragging them onto the window. You can add several at once.
@@ -240,7 +244,8 @@ the file by hand while Executor is closed:
   "preferencias": {
     "tamano_letra": 12.0,
     "horas": false,
-    "notificaciones": true
+    "notificaciones": true,
+    "idioma": "en"
   }
 }
 ```
@@ -260,6 +265,7 @@ the file by hand while Executor is closed:
 | `tamano_letra` | Log font size, 9–20 px (default 12) |
 | `horas` | Show arrival timestamps |
 | `notificaciones` | Desktop notification when a process fails out of sight |
+| `idioma` | Interface language, `"en"` or `"es"`. Without it, the system locale decides |
 | `ventana` | Window size from the last session |
 
 ## How it works
@@ -312,6 +318,7 @@ src/
 ├── sistema/           Open folder, terminal and editor (`abrir`); CPU, memory, ports and who holds them (`medidas`)
 ├── config/            Configuration file and environment variables (`entorno`)
 ├── formato.rs         Times, durations, sizes, paths and plurals
+├── idioma.rs          Interface language: system detection and the Spanish/English texts
 └── ui/                Theme, components, and a single-line text field with IME support
 ```
 

@@ -34,7 +34,7 @@ pub struct Deteccion {
 impl Deteccion {
     pub fn resumen(&self) -> String {
         if self.tecnologias.is_empty() {
-            "Sin detectar".into()
+            crate::idioma::t("Sin detectar", "Not detected").into()
         } else {
             self.tecnologias.join(" · ")
         }
@@ -94,8 +94,11 @@ pub fn detectar(dir: &Path) -> Deteccion {
         detector(dir, &mut d);
     }
     if d.comandos.is_empty() && dir.join("index.html").is_file() {
-        d.tecnologia("HTML estático");
-        d.comando("servidor", "python3 -m http.server 8000");
+        d.tecnologia(crate::idioma::t("HTML estático", "Static HTML"));
+        d.comando(
+            crate::idioma::t("servidor", "server"),
+            "python3 -m http.server 8000",
+        );
     }
     d
 }

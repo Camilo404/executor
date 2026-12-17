@@ -5,6 +5,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use crate::{idioma::t, tr};
+
 /// `HH:MM:SS` en la hora local.
 pub fn hora_local(momento: SystemTime) -> String {
     let segundos = momento
@@ -55,11 +57,11 @@ pub fn duracion(d: Duration) -> String {
 pub fn hace(d: Duration) -> String {
     let s = d.as_secs();
     match s {
-        0..5 => "ahora".into(),
-        5..60 => format!("hace {s}s"),
-        60..3600 => format!("hace {} min", s / 60),
-        3600..86400 => format!("hace {} h", s / 3600),
-        _ => format!("hace {} d", s / 86400),
+        0..5 => t("ahora", "just now").into(),
+        5..60 => tr!("hace {s}s", "{s}s ago"),
+        60..3600 => tr!("hace {} min", "{} min ago", s / 60),
+        3600..86400 => tr!("hace {} h", "{} h ago", s / 3600),
+        _ => tr!("hace {} d", "{} d ago", s / 86400),
     }
 }
 

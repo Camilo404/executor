@@ -9,6 +9,8 @@ use super::{Panel, modelo::*};
 use crate::{
     difuso,
     formato::{ruta_corta, sin_esquema},
+    idioma::{self, t},
+    tr,
     ui::campo::{Campo, EventoCampo},
 };
 
@@ -66,15 +68,18 @@ impl Panel {
             let teclas = |t| actual.then_some(t);
             if p.corriendo() || p.esperando() {
                 v.push(entrada(
-                    format!("Detener {nombre}"),
-                    "Ctrl C al proceso; si no sale, se fuerza",
+                    tr!("Detener {nombre}", "Stop {nombre}"),
+                    t(
+                        "Ctrl C al proceso; si no sale, se fuerza",
+                        "Ctrl C to the process; forced if it doesn't exit",
+                    ),
                     teclas("⇧ F5"),
                     "■",
                     AccionPaleta::Detener(p.id),
                 ));
             } else if let Some(comando) = p.comando_activo() {
                 v.push(entrada(
-                    format!("Ejecutar {nombre}"),
+                    tr!("Ejecutar {nombre}", "Run {nombre}"),
                     comando,
                     teclas("F5"),
                     "▶",
@@ -83,7 +88,7 @@ impl Panel {
             }
             if p.corriendo() {
                 v.push(entrada(
-                    format!("Reiniciar {nombre}"),
+                    tr!("Reiniciar {nombre}", "Restart {nombre}"),
                     p.comando_activo().unwrap_or(""),
                     teclas("Ctrl R"),
                     "↻",
@@ -91,7 +96,10 @@ impl Panel {
                 ));
                 if let Some(url) = p.direccion() {
                     v.push(entrada(
-                        format!("Abrir {nombre} en el navegador"),
+                        tr!(
+                            "Abrir {nombre} en el navegador",
+                            "Open {nombre} in the browser"
+                        ),
                         sin_esquema(&url),
                         None,
                         "↗",
@@ -104,8 +112,13 @@ impl Panel {
         if let Some(p) = self.actual() {
             if let (Some(Some(puerto)), Some(d)) = (p.puerto_ocupado, &p.dueno_puerto) {
                 v.push(entrada(
-                    format!("Liberar el puerto {puerto}"),
-                    &format!("Cierra {} (pid {}) y vuelve a ejecutar", d.nombre, d.pid),
+                    tr!("Liberar el puerto {puerto}", "Free port {puerto}"),
+                    &tr!(
+                        "Cierra {} (pid {}) y vuelve a ejecutar",
+                        "Closes {} (pid {}) and runs again",
+                        d.nombre,
+                        d.pid
+                    ),
                     None,
                     "⚡",
                     AccionPaleta::LiberarPuerto(p.id),
@@ -115,50 +128,57 @@ impl Panel {
             let ruta = ruta_corta(&p.ruta);
             v.extend([
                 entrada(
-                    "Abrir en el editor".into(),
+                    t("Abrir en el editor", "Open in the editor").into(),
                     &ruta,
                     Some("Ctrl E"),
                     "✎",
                     AccionPaleta::Abrir(Abrir::Editor),
                 ),
                 entrada(
-                    "Abrir una terminal".into(),
+                    t("Abrir una terminal", "Open a terminal").into(),
                     &ruta,
                     Some("Ctrl T"),
                     ">_",
                     AccionPaleta::Abrir(Abrir::Terminal),
                 ),
                 entrada(
-                    "Abrir la carpeta".into(),
+                    t("Abrir la carpeta", "Open the folder").into(),
                     &ruta,
                     None,
                     "▤",
                     AccionPaleta::Abrir(Abrir::Carpeta),
                 ),
                 entrada(
-                    "Ajustes del proyecto".into(),
-                    "Nombre, variables de entorno, reinicio automático",
+                    t("Ajustes del proyecto", "Project settings").into(),
+                    t(
+                        "Nombre, variables de entorno, reinicio automático",
+                        "Name, environment variables, automatic restart",
+                    ),
                     Some("Ctrl ,"),
                     "⚙",
                     AccionPaleta::Ajustes,
                 ),
                 entrada(
-                    "Ir al siguiente error".into(),
-                    "En la salida del proyecto",
+                    t("Ir al siguiente error", "Go to the next error").into(),
+                    t("En la salida del proyecto", "In the project output"),
                     Some("F8"),
                     "⚠",
                     AccionPaleta::SiguienteError,
                 ),
                 entrada(
-                    "Limpiar la salida".into(),
-                    "Vacía el registro del proyecto",
+                    t("Limpiar la salida", "Clear the output").into(),
+                    t("Vacía el registro del proyecto", "Empties the project log"),
                     Some("Ctrl L"),
                     "⌫",
                     AccionPaleta::Limpiar,
                 ),
                 entrada(
-                    "Guardar la salida en un archivo".into(),
-                    "Como texto, en un .log",
+                    t(
+                        "Guardar la salida en un archivo",
+                        "Save the output to a file",
+                    )
+                    .into(),
+                    t("Como texto, en un .log", "As text, in a .log"),
                     Some("Ctrl S"),
                     "⤓",
                     AccionPaleta::Exportar,
@@ -168,56 +188,96 @@ impl Panel {
 
         v.extend([
             entrada(
-                "Agregar carpeta".into(),
-                "Detecta cómo ejecutarla",
+                t("Agregar carpeta", "Add folder").into(),
+                t("Detecta cómo ejecutarla", "Detects how to run it"),
                 Some("Ctrl O"),
                 "+",
                 AccionPaleta::Agregar,
             ),
             entrada(
-                "Ejecutar todos".into(),
-                "Los que tienen comando y están detenidos",
+                t("Ejecutar todos", "Run all").into(),
+                t(
+                    "Los que tienen comando y están detenidos",
+                    "Those with a command that are stopped",
+                ),
                 Some("Ctrl F5"),
                 "▶",
                 AccionPaleta::EjecutarTodos,
             ),
             entrada(
-                "Detener todos".into(),
-                "Todo lo que está en marcha",
+                t("Detener todos", "Stop all").into(),
+                t("Todo lo que está en marcha", "Everything that is running"),
                 Some("Ctrl Alt F5"),
                 "■",
                 AccionPaleta::DetenerTodos,
             ),
             entrada(
                 if self.preferencias.horas {
-                    "Ocultar las horas".into()
+                    t("Ocultar las horas", "Hide times").into()
                 } else {
-                    "Mostrar las horas".into()
+                    t("Mostrar las horas", "Show times").into()
                 },
-                "Hora de llegada de cada línea",
+                t("Hora de llegada de cada línea", "Arrival time of each line"),
                 Some("Ctrl H"),
                 "◷",
                 AccionPaleta::Horas,
             ),
             entrada(
                 if self.preferencias.notificaciones {
-                    "Desactivar las notificaciones".into()
+                    t("Desactivar las notificaciones", "Turn off notifications").into()
                 } else {
-                    "Activar las notificaciones".into()
+                    t("Activar las notificaciones", "Turn on notifications").into()
                 },
-                "Aviso del escritorio cuando algo falla sin que lo veas",
+                t(
+                    "Aviso del escritorio cuando algo falla sin que lo veas",
+                    "Desktop alert when something fails while you're not looking",
+                ),
                 None,
                 "◉",
                 AccionPaleta::Notificaciones,
             ),
             entrada(
-                "Atajos de teclado".into(),
-                "Todos los atajos",
+                t("Atajos de teclado", "Keyboard shortcuts").into(),
+                t("Todos los atajos", "All the shortcuts"),
                 Some("Ctrl /"),
                 "?",
                 AccionPaleta::Atajos,
             ),
         ]);
+
+        // Los dos idiomas en el título, para encontrarlo aunque no se entienda el actual.
+        let otro = idioma::actual().otro();
+        v.push(entrada(
+            t(
+                "Cambiar a inglés · Switch to English",
+                "Switch to Spanish · Cambiar a español",
+            )
+            .into(),
+            t(
+                "Idioma de la interfaz · language",
+                "Interface language · idioma",
+            ),
+            None,
+            "Aa",
+            AccionPaleta::Idioma(Some(otro)),
+        ));
+        if self.preferencias.idioma.is_some() {
+            let sistema = idioma::del_sistema();
+            v.push(entrada(
+                tr!(
+                    "Usar el idioma del sistema ({})",
+                    "Use the system language ({})",
+                    sistema.nombre()
+                ),
+                t(
+                    "Ahora está elegido a mano · language",
+                    "Currently chosen by hand · idioma",
+                ),
+                None,
+                "Aa",
+                AccionPaleta::Idioma(None),
+            ));
+        }
 
         for p in self
             .proyectos
@@ -368,6 +428,7 @@ impl Panel {
             AccionPaleta::Horas => self.alternar_horas(cx),
             AccionPaleta::Notificaciones => self.alternar_notificaciones(cx),
             AccionPaleta::SiguienteError => self.saltar_error(1, cx),
+            AccionPaleta::Idioma(elegido) => self.elegir_idioma(elegido, cx),
             AccionPaleta::Atajos => {
                 self.atajos = true;
                 cx.notify();

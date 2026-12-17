@@ -6,6 +6,7 @@ use super::{
     Panel,
     modelo::{Abrir, Filtro},
 };
+use crate::idioma::t;
 
 actions!(
     panel,
@@ -56,58 +57,78 @@ actions!(
     ]
 );
 
-/// Atajos que se muestran en la ayuda: (teclas, qué hacen).
-pub(super) const ATAJOS: &[(&str, &[(&str, &str)])] = &[
-    (
-        "Procesos",
-        &[
-            ("F5", "Ejecutar el proyecto"),
-            ("⇧ F5", "Detener"),
-            ("Ctrl R", "Reiniciar"),
-            ("Ctrl F5", "Ejecutar todos"),
-            ("Ctrl Alt F5", "Detener todos"),
-            ("Ctrl I", "Escribirle al proceso"),
-        ],
-    ),
-    (
-        "Proyectos",
-        &[
-            ("↑ ↓", "Moverse por la lista"),
-            ("Ctrl 1…9", "Ir al proyecto n"),
-            ("Alt ↑ ↓", "Cambiar el orden"),
-            ("Ctrl O", "Agregar carpeta"),
-            ("Ctrl ,", "Ajustes del proyecto"),
-            ("Ctrl E", "Abrir en el editor"),
-            ("Ctrl T", "Abrir una terminal"),
-        ],
-    ),
-    (
-        "Registro",
-        &[
-            ("Ctrl F", "Buscar"),
-            ("Enter · F3", "Coincidencia anterior"),
-            ("⇧ Enter · ⇧ F3", "Coincidencia siguiente"),
-            ("Alt 1 · 2 · 3", "Ver todo · avisos · errores"),
-            ("F8 · ⇧ F8", "Error siguiente · anterior"),
-            ("Ctrl C", "Copiar la selección"),
-            ("Ctrl A", "Seleccionar todo"),
-            ("Ctrl S", "Guardar el registro"),
-            ("Ctrl L", "Limpiar"),
-            ("Ctrl H", "Mostrar horas"),
-            ("Ctrl + · − · 0", "Tamaño de letra"),
-            ("Ctrl End", "Ir al final y seguir"),
-            ("Ctrl clic", "Abrir enlace o archivo"),
-        ],
-    ),
-    (
-        "General",
-        &[
-            ("Ctrl K · Ctrl P", "Paleta de comandos"),
-            ("Ctrl / · F1", "Esta ayuda"),
-            ("Esc", "Cerrar"),
-        ],
-    ),
-];
+/// Atajos que se muestran en la ayuda, por grupo: (título, [(teclas, qué hacen)]).
+pub(super) fn atajos() -> [(&'static str, Vec<(&'static str, &'static str)>); 4] {
+    [
+        (
+            t("PROCESOS", "PROCESSES"),
+            vec![
+                ("F5", t("Ejecutar el proyecto", "Run the project")),
+                ("⇧ F5", t("Detener", "Stop")),
+                ("Ctrl R", t("Reiniciar", "Restart")),
+                ("Ctrl F5", t("Ejecutar todos", "Run all")),
+                ("Ctrl Alt F5", t("Detener todos", "Stop all")),
+                ("Ctrl I", t("Escribirle al proceso", "Type to the process")),
+            ],
+        ),
+        (
+            t("PROYECTOS", "PROJECTS"),
+            vec![
+                ("↑ ↓", t("Moverse por la lista", "Move through the list")),
+                ("Ctrl 1…9", t("Ir al proyecto n", "Go to project n")),
+                ("Alt ↑ ↓", t("Cambiar el orden", "Reorder")),
+                ("Ctrl O", t("Agregar carpeta", "Add folder")),
+                ("Ctrl ,", t("Ajustes del proyecto", "Project settings")),
+                ("Ctrl E", t("Abrir en el editor", "Open in the editor")),
+                ("Ctrl T", t("Abrir una terminal", "Open a terminal")),
+            ],
+        ),
+        (
+            t("REGISTRO", "OUTPUT"),
+            vec![
+                ("Ctrl F", t("Buscar", "Search")),
+                ("Enter · F3", t("Coincidencia anterior", "Previous match")),
+                ("⇧ Enter · ⇧ F3", t("Coincidencia siguiente", "Next match")),
+                (
+                    "Alt 1 · 2 · 3",
+                    t(
+                        "Ver todo · avisos · errores",
+                        "Show all · warnings · errors",
+                    ),
+                ),
+                (
+                    "F8 · ⇧ F8",
+                    t("Error siguiente · anterior", "Next · previous error"),
+                ),
+                ("Ctrl C", t("Copiar la selección", "Copy the selection")),
+                ("Ctrl A", t("Seleccionar todo", "Select all")),
+                ("Ctrl S", t("Guardar el registro", "Save the output")),
+                ("Ctrl L", t("Limpiar", "Clear")),
+                ("Ctrl H", t("Mostrar horas", "Show times")),
+                ("Ctrl + · − · 0", t("Tamaño de letra", "Font size")),
+                (
+                    "Ctrl End",
+                    t("Ir al final y seguir", "Jump to end and follow"),
+                ),
+                (
+                    t("Ctrl clic", "Ctrl click"),
+                    t("Abrir enlace o archivo", "Open link or file"),
+                ),
+            ],
+        ),
+        (
+            "GENERAL",
+            vec![
+                (
+                    "Ctrl K · Ctrl P",
+                    t("Paleta de comandos", "Command palette"),
+                ),
+                ("Ctrl / · F1", t("Esta ayuda", "This help")),
+                ("Esc", t("Cerrar", "Close")),
+            ],
+        ),
+    ]
+}
 
 pub(super) const CONTEXTO: &str = "Panel";
 

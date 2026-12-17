@@ -4,7 +4,8 @@ use gpui::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb,
 };
 
-use crate::panel::{Panel, acciones::ATAJOS};
+use crate::idioma::t;
+use crate::panel::{Panel, acciones::atajos};
 use crate::ui::{alfa, color, etiqueta_seccion, sombra_tarjeta, tecla};
 
 impl Panel {
@@ -48,32 +49,27 @@ impl Panel {
                                 div()
                                     .text_lg()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Atajos de teclado"),
+                                    .child(t("Atajos de teclado", "Keyboard shortcuts")),
                             )
                             .child(tecla("Esc")),
                     )
                     .child(div().flex().flex_wrap().gap_x_8().gap_y_4().children(
-                        ATAJOS.iter().map(|(grupo, atajos)| {
+                        atajos().into_iter().map(|(grupo, atajos)| {
                             div()
                                 .w(px(280.))
                                 .flex()
                                 .flex_col()
                                 .gap_1p5()
-                                .child(etiqueta_seccion(match *grupo {
-                                    "Procesos" => "PROCESOS",
-                                    "Proyectos" => "PROYECTOS",
-                                    "Registro" => "REGISTRO",
-                                    _ => "GENERAL",
-                                }))
-                                .children(atajos.iter().map(|(teclas, que)| {
+                                .child(etiqueta_seccion(grupo))
+                                .children(atajos.into_iter().map(|(teclas, que)| {
                                     div()
                                         .flex()
                                         .items_center()
                                         .justify_between()
                                         .gap_3()
                                         .text_xs()
-                                        .child(div().text_color(rgb(color::SECUNDARIO)).child(*que))
-                                        .child(tecla(*teclas))
+                                        .child(div().text_color(rgb(color::SECUNDARIO)).child(que))
+                                        .child(tecla(teclas))
                                 }))
                         }),
                     )),

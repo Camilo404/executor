@@ -9,12 +9,13 @@ use super::{Panel, modelo::*};
 use crate::{
     config::{self, Preferencias},
     formato,
+    idioma::t,
     salida::{
         busqueda::Busqueda,
         resaltado::Clase,
         seleccion::{self, Punto, Seleccion},
     },
-    sistema,
+    sistema, tr,
     ui::campo::{Campo, EventoCampo},
 };
 
@@ -92,7 +93,11 @@ impl Panel {
                 }
             });
         let Some(indice) = r.salto_error(desde, paso) else {
-            self.avisar("No hay errores en la salida", TipoAviso::Info, cx);
+            self.avisar(
+                t("No hay errores en la salida", "No errors in the output"),
+                TipoAviso::Info,
+                cx,
+            );
             return;
         };
         let linea = base + indice;
@@ -133,9 +138,15 @@ impl Panel {
     pub(super) fn alternar_notificaciones(&mut self, cx: &mut Context<Self>) {
         self.preferencias.notificaciones = !self.preferencias.notificaciones;
         let texto = if self.preferencias.notificaciones {
-            "Avisaremos en el escritorio cuando un proceso falle"
+            t(
+                "Avisaremos en el escritorio cuando un proceso falle",
+                "We'll alert you on the desktop when a process fails",
+            )
         } else {
-            "Notificaciones del escritorio desactivadas"
+            t(
+                "Notificaciones del escritorio desactivadas",
+                "Desktop notifications turned off",
+            )
         };
         self.avisar(texto, TipoAviso::Info, cx);
         self.guardar();
@@ -147,7 +158,11 @@ impl Panel {
             return;
         };
         if p.registro.is_empty() {
-            self.avisar("El registro está vacío", TipoAviso::Info, cx);
+            self.avisar(
+                t("El registro está vacío", "The output is empty"),
+                TipoAviso::Info,
+                cx,
+            );
             return;
         }
         let horas = self.preferencias.horas;
@@ -184,12 +199,19 @@ impl Panel {
             let resultado = std::fs::write(&ruta, texto);
             this.update(cx, |this, cx| match resultado {
                 Ok(()) => this.avisar(
-                    format!("Registro guardado en {}", crate::formato::ruta_corta(&ruta)),
+                    tr!(
+                        "Registro guardado en {}",
+                        "Output saved to {}",
+                        crate::formato::ruta_corta(&ruta)
+                    ),
                     TipoAviso::Exito,
                     cx,
                 ),
                 Err(e) => this.avisar(
-                    format!("No se pudo guardar el registro: {e}"),
+                    tr!(
+                        "No se pudo guardar el registro: {e}",
+                        "Could not save the output: {e}"
+                    ),
                     TipoAviso::Alerta,
                     cx,
                 ),
@@ -357,7 +379,10 @@ impl Panel {
                 }
             }
             None => self.avisar(
-                format!("No se encontró «{ruta}» en la carpeta del proyecto"),
+                tr!(
+                    "No se encontró «{ruta}» en la carpeta del proyecto",
+                    "“{ruta}” was not found in the project folder"
+                ),
                 TipoAviso::Info,
                 cx,
             ),

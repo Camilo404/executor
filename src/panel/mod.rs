@@ -32,6 +32,7 @@ use modelo::{Aviso, Filtro, Formulario, Paleta, Proyecto, TipoAviso};
 
 use crate::{
     config::{self, Config, Preferencias},
+    idioma::{self, Idioma, t},
     salida::{busqueda::Busqueda, seleccion::Seleccion},
     sistema,
     ui::{alfa, campo::Campo, color},
@@ -83,6 +84,40 @@ pub struct Panel {
     _suscripciones: Vec<Subscription>,
 }
 
+/// Textos de ejemplo de los campos, en el idioma actual.
+struct Marcadores {
+    busqueda: &'static str,
+    etiqueta: &'static str,
+    linea: &'static str,
+    alias: &'static str,
+    entorno: &'static str,
+    paleta: &'static str,
+    entrada: &'static str,
+}
+
+impl Marcadores {
+    fn actuales() -> Self {
+        Self {
+            busqueda: t("Buscar en la salida…", "Search the output…"),
+            etiqueta: t("Nombre (opcional)", "Name (optional)"),
+            linea: t(
+                "Comando, p. ej. npm run dev -- --port 4000",
+                "Command, e.g. npm run dev -- --port 4000",
+            ),
+            alias: t("Nombre de la carpeta", "Folder name"),
+            entorno: "PORT=4000 DEBUG=1",
+            paleta: t(
+                "Busca un proyecto o una acción…",
+                "Search for a project or an action…",
+            ),
+            entrada: t(
+                "Escribe para el proceso y pulsa Enter",
+                "Type to the process and press Enter",
+            ),
+        }
+    }
+}
+
 /// Colores del campo de texto: cursor, selección y texto de ejemplo.
 fn colores_campo() -> (Hsla, Hsla, Hsla) {
     (
@@ -96,16 +131,17 @@ impl Panel {
     pub fn new(config: Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let foco = cx.focus_handle();
         window.focus(&foco, cx);
+        let m = Marcadores::actuales();
         let campo = |marcador: &'static str, cx: &mut Context<Self>| {
             cx.new(|cx| Campo::new(marcador, colores_campo(), cx))
         };
-        let campo_busqueda = campo("Buscar en la salida…", cx);
-        let campo_etiqueta = campo("Nombre (opcional)", cx);
-        let campo_linea = campo("Comando, p. ej. npm run dev -- --port 4000", cx);
-        let campo_alias = campo("Nombre de la carpeta", cx);
-        let campo_entorno = campo("PORT=4000 DEBUG=1", cx);
-        let campo_paleta = campo("Busca un proyecto o una acción…", cx);
-        let campo_entrada = campo("Escribe para el proceso y pulsa Enter", cx);
+        let campo_busqueda = campo(m.busqueda, cx);
+        let campo_etiqueta = campo(m.etiqueta, cx);
+        let campo_linea = campo(m.linea, cx);
+        let campo_alias = campo(m.alias, cx);
+        let campo_entorno = campo(m.entorno, cx);
+        let campo_paleta = campo(m.paleta, cx);
+        let campo_entrada = campo(m.entrada, cx);
 
         let suscripciones = vec![
             cx.subscribe_in(&campo_busqueda, window, Self::evento_busqueda),
@@ -235,10 +271,40 @@ impl Panel {
         };
         if let Err(e) = config::guardar(&config) {
             self.aviso = Some(Aviso {
-                texto: format!("No se pudo guardar la configuración: {e}").into(),
+                texto: crate::tr!(
+                    "No se pudo guardar la configuración: {e}",
+                    "Could not save the settings: {e}"
+                )
+                .into(),
                 tipo: TipoAviso::Alerta,
             });
         }
+    }
+
+    /// Cambia el idioma de la interfaz. `None` vuelve al del sistema.
+    pub(super) fn elegir_idioma(&mut self, elegido: Option<Idioma>, cx: &mut Context<Self>) {
+        self.preferencias.idioma = elegido;
+        idioma::poner(elegido.unwrap_or_else(idioma::del_sistema));
+        let m = Marcadores::actuales();
+        for (campo, marcador) in [
+            (&self.campo_busqueda, m.busqueda),
+            (&self.campo_etiqueta, m.etiqueta),
+            (&self.campo_linea, m.linea),
+            (&self.campo_alias, m.alias),
+            (&self.campo_entorno, m.entorno),
+            (&self.campo_paleta, m.paleta),
+            (&self.campo_entrada, m.entrada),
+        ] {
+            campo.update(cx, |c, cx| c.poner_marcador(marcador, cx));
+        }
+        let texto = match (elegido, idioma::actual()) {
+            (None, Idioma::Espanol) => "Idioma del sistema: español",
+            (None, Idioma::Ingles) => "System language: English",
+            (Some(_), Idioma::Espanol) => "La interfaz ahora está en español",
+            (Some(_), Idioma::Ingles) => "The interface is now in English",
+        };
+        self.avisar(texto, TipoAviso::Exito, cx);
+        self.guardar();
     }
 
     /// Guarda dentro de un momento, para no escribir a cada tecla.

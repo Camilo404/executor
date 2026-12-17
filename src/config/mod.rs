@@ -10,6 +10,8 @@ use std::{fs, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::idioma::Idioma;
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -58,6 +60,9 @@ pub struct Preferencias {
     /// Avisa con una notificación del escritorio cuando un proceso falla.
     #[serde(default = "si")]
     pub notificaciones: bool,
+    /// Idioma elegido a mano. Si no hay, se usa el del sistema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idioma: Option<Idioma>,
     /// Ancho y alto de la ventana la última vez.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ventana: Option<(f32, f32)>,
@@ -69,6 +74,7 @@ impl Default for Preferencias {
             tamano_letra: tamano_por_defecto(),
             horas: false,
             notificaciones: true,
+            idioma: None,
             ventana: None,
         }
     }
@@ -118,7 +124,12 @@ pub fn cargar() -> Config {
 }
 
 pub fn guardar(config: &Config) -> io::Result<()> {
-    let ruta = ruta().ok_or_else(|| io::Error::other("no hay carpeta de configuración"))?;
+    let ruta = ruta().ok_or_else(|| {
+        io::Error::other(crate::idioma::t(
+            "no hay carpeta de configuración",
+            "no configuration folder",
+        ))
+    })?;
     if let Some(carpeta) = ruta.parent() {
         fs::create_dir_all(carpeta)?;
     }

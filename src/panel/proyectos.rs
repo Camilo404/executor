@@ -5,7 +5,7 @@ use std::{path::PathBuf, time::Duration};
 use gpui::{Context, PathPromptOptions};
 
 use super::{Panel, modelo::*};
-use crate::{config::ProyectoGuardado, deteccion, proceso, sistema};
+use crate::{config::ProyectoGuardado, deteccion, idioma::t, proceso, sistema, tr};
 
 impl Panel {
     pub(super) fn crear_proyecto(&mut self, guardado: ProyectoGuardado) -> usize {
@@ -74,13 +74,17 @@ impl Panel {
         }
         if !repetidas.is_empty() {
             self.avisar(
-                format!("Ya estaba en la lista: {}", repetidas.join(", ")),
+                tr!(
+                    "Ya estaba en la lista: {}",
+                    "Already in the list: {}",
+                    repetidas.join(", ")
+                ),
                 TipoAviso::Info,
                 cx,
             );
         } else if nuevas > 1 {
             self.avisar(
-                format!("Se agregaron {nuevas} proyectos"),
+                tr!("Se agregaron {nuevas} proyectos", "Added {nuevas} projects"),
                 TipoAviso::Exito,
                 cx,
             );
@@ -97,15 +101,16 @@ impl Panel {
             files: false,
             directories: true,
             multiple: true,
-            prompt: Some("Agregar".into()),
+            prompt: Some(t("Agregar", "Add").into()),
         });
         cx.spawn(async move |this, cx| {
             let resultado = respuesta.await;
             this.update(cx, |this, cx| match resultado {
                 Ok(Ok(Some(rutas))) => this.agregar_carpetas(rutas, cx),
                 Ok(Err(e)) => this.avisar(
-                    format!(
-                        "No se pudo abrir el selector de carpetas: {e}. Arrastra la carpeta a la ventana."
+                    tr!(
+                        "No se pudo abrir el selector de carpetas: {e}. Arrastra la carpeta a la ventana.",
+                        "Could not open the folder picker: {e}. Drag the folder onto the window."
                     ),
                     TipoAviso::Alerta,
                     cx,
@@ -155,7 +160,10 @@ impl Panel {
         self.guardar();
         if let Some(nombre) = nombre {
             self.avisar(
-                format!("Se quitó «{nombre}» de la lista"),
+                tr!(
+                    "Se quitó «{nombre}» de la lista",
+                    "Removed “{nombre}” from the list"
+                ),
                 TipoAviso::Info,
                 cx,
             );
@@ -215,8 +223,16 @@ impl Panel {
             }
             let total = p.deteccion.comandos.len();
             let texto = match total {
-                0 => "No se encontró cómo ejecutarlo".to_string(),
-                n => crate::formato::plural(n, "comando detectado", "comandos detectados"),
+                0 => t(
+                    "No se encontró cómo ejecutarlo",
+                    "Couldn't find how to run it",
+                )
+                .to_string(),
+                n => crate::formato::plural(
+                    n,
+                    t("comando detectado", "command detected"),
+                    t("comandos detectados", "commands detected"),
+                ),
             };
             self.avisar(texto, TipoAviso::Info, cx);
         }

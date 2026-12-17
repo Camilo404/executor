@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::panel::{Panel, modelo::*};
 use crate::ui::{Tono, alfa, boton, color, etiqueta_seccion, tecla};
+use crate::{idioma::t, tr};
 
 impl Panel {
     pub(super) fn comandos(
@@ -43,16 +44,27 @@ impl Panel {
                                 .flex_1()
                                 .text_xs()
                                 .text_color(rgb(color::AMARILLO))
-                                .child("No se reconoció cómo ejecutar esta carpeta. Escribe el comando a mano."),
+                                .child(t(
+                                    "No se reconoció cómo ejecutar esta carpeta. Escribe el comando a mano.",
+                                    "Couldn't tell how to run this folder. Type the command yourself.",
+                                )),
                         )
                         .child(
-                            boton(("detectar", id), "↻  Volver a detectar", Tono::Fantasma)
+                            boton(
+                                ("detectar", id),
+                                t("↻  Volver a detectar", "↻  Detect again"),
+                                Tono::Fantasma,
+                            )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.volver_a_detectar(id, cx)
                                 })),
                         )
                         .child(
-                            boton(("nuevo-comando", id), "+  Escribir comando", Tono::Neutro)
+                            boton(
+                                ("nuevo-comando", id),
+                                t("+  Escribir comando", "+  Write a command"),
+                                Tono::Neutro,
+                            )
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.abrir_formulario(id, None, window, cx)
                                 })),
@@ -65,7 +77,7 @@ impl Panel {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(etiqueta_seccion("COMANDO"))
+            .child(etiqueta_seccion(t("COMANDO", "COMMAND")))
             .child(
                 div()
                     .flex()
@@ -162,7 +174,7 @@ impl Panel {
                     .text_color(rgb(color::TENUE))
                     .cursor_pointer()
                     .hover(|s| s.text_color(rgb(color::ACENTO)))
-                    .child("+ comando")
+                    .child(t("+ comando", "+ command"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.abrir_formulario(id, None, window, cx)
                     })),
@@ -174,7 +186,7 @@ impl Panel {
                     .text_color(rgb(color::TENUE))
                     .cursor_pointer()
                     .hover(|s| s.text_color(rgb(color::ACENTO)))
-                    .child("↻ volver a detectar")
+                    .child(t("↻ volver a detectar", "↻ detect again"))
                     .on_click(cx.listener(move |this, _, _, cx| this.volver_a_detectar(id, cx))),
             );
         let instalar = p.deteccion.necesita_instalar(&p.ruta).map(str::to_string);
@@ -187,18 +199,16 @@ impl Panel {
                 .gap_y_1()
                 .text_xs()
                 .when_some(instalar, |d, instalar| {
-                    d.child(
-                        div()
-                            .text_color(rgb(color::AMARILLO))
-                            .child(format!("Falta node_modules: antes se ejecuta «{instalar}»")),
-                    )
+                    d.child(div().text_color(rgb(color::AMARILLO)).child(tr!(
+                        "Falta node_modules: antes se ejecuta «{instalar}»",
+                        "node_modules is missing: “{instalar}” runs first"
+                    )))
                 })
                 .when(aviso_reinicio, |d| {
-                    d.child(
-                        div()
-                            .text_color(rgb(color::TENUE))
-                            .child("Un cambio de comando se aplica al reiniciar."),
-                    )
+                    d.child(div().text_color(rgb(color::TENUE)).child(t(
+                        "Un cambio de comando se aplica al reiniciar.",
+                        "A command change applies on restart.",
+                    )))
                 })
         });
         fila.when(hay_comandos, |d| d.child(selector))
@@ -224,9 +234,9 @@ impl Panel {
             .border_1()
             .border_color(alfa(color::ACENTO, 0.25))
             .child(etiqueta_seccion(if editando {
-                "EDITAR COMANDO"
+                t("EDITAR COMANDO", "EDIT COMMAND")
             } else {
-                "NUEVO COMANDO"
+                t("NUEVO COMANDO", "NEW COMMAND")
             }))
             .child(
                 div()
@@ -242,23 +252,25 @@ impl Panel {
                     )
                     .child(self.caja(&self.campo_etiqueta, window, cx).w(px(180.)))
                     .child(
-                        boton("guardar-comando", "Guardar", Tono::Primario)
+                        boton("guardar-comando", t("Guardar", "Save"), Tono::Primario)
                             .child(tecla("Enter"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.guardar_formulario(window, cx)
                             })),
                     )
                     .child(
-                        boton("cancelar-comando", "Cancelar", Tono::Fantasma).on_click(
-                            cx.listener(|this, _, window, cx| this.cerrar_formulario(window, cx)),
-                        ),
+                        boton("cancelar-comando", t("Cancelar", "Cancel"), Tono::Fantasma)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cerrar_formulario(window, cx)
+                            })),
                     ),
             )
             .child(match error {
                 Some(e) => div().text_xs().text_color(rgb(color::ROJO)).child(e),
-                None => div().text_xs().text_color(rgb(color::TENUE)).child(
+                None => div().text_xs().text_color(rgb(color::TENUE)).child(t(
                     "Se ejecuta en la carpeta del proyecto con tu shell, como en una terminal.",
-                ),
+                    "Runs in the project folder with your shell, just like in a terminal.",
+                )),
             })
             .into_any_element()
     }

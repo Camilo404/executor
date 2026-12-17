@@ -10,6 +10,7 @@ use gpui::{
 use super::indicador_estado;
 use crate::panel::{Panel, paleta::Resultado};
 use crate::ui::{alfa, avatar, color, sombra_tarjeta, tecla};
+use crate::{idioma::t, tr};
 
 /// Alto de cada fila y cuántas se ven sin desplazar.
 const ALTO_FILA: f32 = 40.;
@@ -34,7 +35,10 @@ impl Panel {
                 .text_xs()
                 .text_color(rgb(color::TENUE))
                 .child(div().text_lg().text_color(rgb(color::BORDE)).child("∅"))
-                .child(format!("Nada coincide con «{consulta}»"))
+                .child(tr!(
+                    "Nada coincide con «{consulta}»",
+                    "Nothing matches “{consulta}”"
+                ))
                 .into_any_element()
         } else {
             uniform_list(
@@ -108,11 +112,15 @@ impl Panel {
                                 .bg(alfa(color::NEGRO, 0.18))
                                 .text_size(px(10.5))
                                 .text_color(rgb(color::TENUE))
-                                .child(pista("↑ ↓", "moverse"))
-                                .child(pista("Enter", "elegir"))
-                                .child(pista("Esc", "cerrar"))
+                                .child(pista("↑ ↓", t("moverse", "move")))
+                                .child(pista("Enter", t("elegir", "choose")))
+                                .child(pista("Esc", t("cerrar", "close")))
                                 .child(div().flex_1())
-                                .child(crate::formato::plural(total, "resultado", "resultados")),
+                                .child(crate::formato::plural(
+                                    total,
+                                    t("resultado", "result"),
+                                    t("resultados", "results"),
+                                )),
                         ),
                 )
                 .into_any_element(),

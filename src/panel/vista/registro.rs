@@ -11,10 +11,12 @@ use gpui::{
 use crate::panel::{Panel, modelo::*};
 use crate::{
     formato::plural,
+    idioma::t,
     salida::{
         resaltado::{Clase, Nivel},
         seleccion,
     },
+    tr,
     ui::{alfa, boton_barra, boton_barra_de, caja_campo, color, interruptor},
 };
 
@@ -69,10 +71,22 @@ impl Panel {
             let (icono, texto) = match (vacio_del_todo, self.filtro) {
                 (true, _) => (
                     ">_",
-                    "Sin salida todavía. Pulsa Ejecutar o F5 para iniciar.",
+                    t(
+                        "Sin salida todavía. Pulsa Ejecutar o F5 para iniciar.",
+                        "No output yet. Press Run or F5 to start.",
+                    ),
                 ),
-                (false, Filtro::Errores) => ("✓", "No hay errores en la salida."),
-                (false, _) => ("✓", "No hay avisos ni errores en la salida."),
+                (false, Filtro::Errores) => (
+                    "✓",
+                    t("No hay errores en la salida.", "No errors in the output."),
+                ),
+                (false, _) => (
+                    "✓",
+                    t(
+                        "No hay avisos ni errores en la salida.",
+                        "No warnings or errors in the output.",
+                    ),
+                ),
             };
             cuerpo
                 .flex()
@@ -133,7 +147,7 @@ impl Panel {
                                 .text_color(rgb(color::ACENTO_SUAVE))
                                 .cursor_pointer()
                                 .hover(|s| s.bg(rgb(color::HOVER)))
-                                .child("↓  Ir al final")
+                                .child(t("↓  Ir al final", "↓  Jump to end"))
                                 .child(crate::ui::tecla("Ctrl End"))
                                 .on_click(cx.listener(|this, _, _, cx| this.ir_al_final(cx))),
                         ),
@@ -169,7 +183,10 @@ impl Panel {
                 .flex_none()
                 .text_size(px(10.5))
                 .text_color(rgb(color::TENUE))
-                .child("Enter envía · ↑ ↓ historial · Esc sale")
+                .child(t(
+                    "Enter envía · ↑ ↓ historial · Esc sale",
+                    "Enter sends · ↑ ↓ history · Esc leaves",
+                ))
         } else {
             div()
                 .flex_none()
@@ -178,7 +195,7 @@ impl Panel {
                 .gap_1p5()
                 .text_size(px(10.5))
                 .text_color(rgb(color::TENUE))
-                .child("entrada del proceso")
+                .child(t("entrada del proceso", "process input"))
                 .child(crate::ui::tecla("Ctrl I"))
         };
         div()
@@ -266,19 +283,19 @@ impl Panel {
             .border_color(rgb(color::BORDE_SUAVE))
             .child(segmento(
                 "filtro-todo",
-                plural(lineas, "línea", "líneas"),
+                plural(lineas, t("línea", "line"), t("líneas", "lines")),
                 Filtro::Todo,
                 None,
             ))
             .child(segmento(
                 "filtro-avisos",
-                plural(avisos, "aviso", "avisos"),
+                plural(avisos, t("aviso", "warning"), t("avisos", "warnings")),
                 Filtro::Avisos,
                 Some(color::AMARILLO),
             ))
             .child(segmento(
                 "filtro-errores",
-                plural(errores, "error", "errores"),
+                plural(errores, "error", t("errores", "errors")),
                 Filtro::Errores,
                 Some(color::ROJO),
             ));
@@ -316,7 +333,7 @@ impl Panel {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(crate::ui::etiqueta_seccion("SALIDA"))
+                    .child(crate::ui::etiqueta_seccion(t("SALIDA", "OUTPUT")))
                     .child(filtros),
             )
             .child(
@@ -327,24 +344,28 @@ impl Panel {
                     .gap_0p5()
                     .when(errores > 0, |d| {
                         d.child(
-                            boton_barra_de("ir-error", "⚠ Ir al error", color::ROJO)
-                                .child(crate::ui::tecla("F8"))
-                                .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
+                            boton_barra_de(
+                                "ir-error",
+                                t("⚠ Ir al error", "⚠ Go to error"),
+                                color::ROJO,
+                            )
+                            .child(crate::ui::tecla("F8"))
+                            .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
                         )
                     })
                     .child(
-                        boton_barra("buscar", "⌕ Buscar", self.buscando).on_click(cx.listener(
-                            |this, _, window, cx| {
+                        boton_barra("buscar", t("⌕ Buscar", "⌕ Search"), self.buscando).on_click(
+                            cx.listener(|this, _, window, cx| {
                                 if this.buscando {
                                     this.cerrar_busqueda(window, cx)
                                 } else {
                                     this.abrir_busqueda(window, cx)
                                 }
-                            },
-                        )),
+                            }),
+                        ),
                     )
                     .child(
-                        boton_barra("horas", "◷ Horas", self.preferencias.horas)
+                        boton_barra("horas", t("◷ Horas", "◷ Times"), self.preferencias.horas)
                             .on_click(cx.listener(|this, _, _, cx| this.alternar_horas(cx))),
                     )
                     .child(letra)
@@ -362,7 +383,7 @@ impl Panel {
                             .cursor_pointer()
                             .hover(|s| s.bg(rgb(color::ELEVADO)))
                             .child(interruptor(self.seguir))
-                            .child("Seguir")
+                            .child(t("Seguir", "Follow"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.seguir = !this.seguir;
                                 this.bajar_al_final();
@@ -373,11 +394,11 @@ impl Panel {
                         boton_barra(
                             ("copiar", id),
                             if self.copiado {
-                                "✓ Copiado"
+                                t("✓ Copiado", "✓ Copied")
                             } else if self.seleccion_visible().is_some() {
-                                "Copiar selección"
+                                t("Copiar selección", "Copy selection")
                             } else {
-                                "Copiar"
+                                t("Copiar", "Copy")
                             },
                             false,
                         )
@@ -385,11 +406,11 @@ impl Panel {
                         .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
                     )
                     .child(
-                        boton_barra(("guardar", id), "Guardar", false)
+                        boton_barra(("guardar", id), t("Guardar", "Save"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.exportar(cx))),
                     )
                     .child(
-                        boton_barra(("limpiar", id), "Limpiar", false)
+                        boton_barra(("limpiar", id), t("Limpiar", "Clear"), false)
                             .on_click(cx.listener(|this, _, _, cx| this.limpiar(cx))),
                     ),
             )
@@ -404,9 +425,12 @@ impl Panel {
         let total = b.resultados.len();
         let (estado, hex) = match (b.consulta.is_empty(), total, b.actual) {
             (true, _, _) => (String::new(), color::TENUE),
-            (false, 0, _) => ("Sin resultados".into(), color::ROJO),
-            (false, n, Some(i)) => (format!("{} de {n}", i + 1), color::SECUNDARIO),
-            (false, n, None) => (plural(n, "resultado", "resultados"), color::SECUNDARIO),
+            (false, 0, _) => (t("Sin resultados", "No results").into(), color::ROJO),
+            (false, n, Some(i)) => (tr!("{} de {n}", "{} of {n}", i + 1), color::SECUNDARIO),
+            (false, n, None) => (
+                plural(n, t("resultado", "result"), t("resultados", "results")),
+                color::SECUNDARIO,
+            ),
         };
         let enfocado = self.campo_busqueda.read(cx).enfocado(window);
         div()
@@ -444,7 +468,10 @@ impl Panel {
                 div()
                     .text_size(px(10.5))
                     .text_color(rgb(color::TENUE))
-                    .child("Enter sube · ⇧Enter baja · mayúsculas = exacta"),
+                    .child(t(
+                        "Enter sube · ⇧Enter baja · mayúsculas = exacta",
+                        "Enter up · ⇧Enter down · uppercase = case-sensitive",
+                    )),
             )
             .child(div().flex_1())
             .child(

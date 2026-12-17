@@ -5,6 +5,7 @@ use gpui::{Context, Entity, Window};
 use super::{Panel, modelo::*};
 use crate::{
     config::ComandoPropio,
+    idioma::t,
     ui::campo::{Campo, EventoCampo},
 };
 
@@ -48,11 +49,17 @@ impl Panel {
         let linea = self.campo_linea.read(cx).texto().trim().to_string();
         let etiqueta = self.campo_etiqueta.read(cx).texto().trim().to_string();
         let error = if linea.is_empty() {
-            Some("Escribe el comando que hay que ejecutar")
+            Some(t(
+                "Escribe el comando que hay que ejecutar",
+                "Type the command to run",
+            ))
         } else if self.proyecto(id).is_some_and(|p| {
             original.as_deref() != Some(linea.as_str()) && p.existe_comando(&linea)
         }) {
-            Some("Ese comando ya está en la lista")
+            Some(t(
+                "Ese comando ya está en la lista",
+                "That command is already in the list",
+            ))
         } else {
             None
         };

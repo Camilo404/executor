@@ -9,6 +9,8 @@ use super::{ANCHO_LATERAL, indicador_estado};
 use crate::panel::{Panel, modelo::*};
 use crate::{
     formato::{self, sin_esquema},
+    idioma::{self, t},
+    tr,
     ui::{Tono, alfa, avatar, boton_icono, color, insignia, logo, sombra_tarjeta, tecla},
 };
 
@@ -50,12 +52,12 @@ impl Panel {
         let resumen = match activos {
             0 => div()
                 .text_color(rgb(color::TENUE))
-                .child("Nada en ejecución"),
+                .child(t("Nada en ejecución", "Nothing running")),
             n => div()
                 .flex()
                 .gap_1()
                 .text_color(rgb(color::VERDE))
-                .child(crate::formato::plural(n, "en ejecución", "en ejecución"))
+                .child(tr!("{n} en ejecución", "{n} running"))
                 .when(memoria > 0, |d| {
                     d.child(
                         div()
@@ -141,7 +143,11 @@ impl Panel {
                                 .text_color(rgb(color::SECUNDARIO))
                         })
                         .child("⌕")
-                        .child(div().flex_1().child("Buscar o ejecutar…"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(t("Buscar o ejecutar…", "Search or run…")),
+                        )
                         .child(tecla("Ctrl K"))
                         .on_click(cx.listener(|this, _, window, cx| this.abrir_paleta(window, cx))),
                 ),
@@ -160,7 +166,7 @@ impl Panel {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(color::TENUE))
-                            .child("PROYECTOS"),
+                            .child(t("PROYECTOS", "PROJECTS")),
                     )
                     .child(
                         div()
@@ -174,13 +180,13 @@ impl Panel {
                     .child(div().flex_1())
                     .when(hay_ejecutables && self.proyectos.len() > 1, |d| {
                         d.child(
-                            accion_lateral("ejecutar-todos", "▶ todos", color::VERDE)
+                            accion_lateral("ejecutar-todos", t("▶ todos", "▶ all"), color::VERDE)
                                 .on_click(cx.listener(|this, _, _, cx| this.ejecutar_todos(cx))),
                         )
                     })
                     .when(hay_activos, |d| {
                         d.child(
-                            accion_lateral("detener-todos", "■ todos", color::ROJO)
+                            accion_lateral("detener-todos", t("■ todos", "■ all"), color::ROJO)
                                 .on_click(cx.listener(|this, _, _, cx| this.detener_todos(cx))),
                         )
                     }),
@@ -208,7 +214,7 @@ impl Panel {
                                 .py_3()
                                 .text_xs()
                                 .text_color(rgb(color::TENUE))
-                                .child("Todavía no hay proyectos."),
+                                .child(t("Todavía no hay proyectos.", "No projects yet.")),
                         )
                     }),
             )
@@ -242,26 +248,35 @@ impl Panel {
                                     .bg(alfa(color::ACENTO, 0.08))
                                     .text_color(rgb(color::TEXTO))
                             })
-                            .child("+  Agregar carpeta")
+                            .child(t("+  Agregar carpeta", "+  Add folder"))
                             .child(tecla("Ctrl O"))
                             .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
                     )
                     .child(
                         div()
-                            .id("notificaciones")
                             .flex()
                             .items_center()
                             .gap_2()
-                            .px_1()
-                            .text_size(px(11.))
-                            .text_color(rgb(color::TENUE))
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(rgb(color::SECUNDARIO)))
-                            .child(crate::ui::interruptor(self.preferencias.notificaciones))
-                            .child("Notificar si algo falla")
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.alternar_notificaciones(cx)),
-                            ),
+                            .child(
+                                div()
+                                    .id("notificaciones")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_1()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(color::TENUE))
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(rgb(color::SECUNDARIO)))
+                                    .child(crate::ui::interruptor(self.preferencias.notificaciones))
+                                    .child(t("Notificar si algo falla", "Notify on failure"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.alternar_notificaciones(cx)
+                                    })),
+                            )
+                            .child(self.boton_idioma(cx)),
                     )
                     .child(
                         div()
@@ -272,11 +287,36 @@ impl Panel {
                             .text_size(px(10.))
                             .text_color(rgb(color::TENUE))
                             .child(tecla("F5"))
-                            .child("ejecutar")
+                            .child(t("ejecutar", "run"))
                             .child(div().w_2())
                             .child(tecla("F1"))
-                            .child("atajos"),
+                            .child(t("atajos", "shortcuts")),
                     ),
+            )
+    }
+
+    /// Botón con el código del idioma actual; un clic cambia al otro.
+    fn boton_idioma(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let actual = idioma::actual();
+        div()
+            .id("idioma")
+            .flex_none()
+            .px_1p5()
+            .py_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(color::BORDE))
+            .text_size(px(10.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(color::TENUE))
+            .cursor_pointer()
+            .hover(|s| {
+                s.text_color(rgb(color::TEXTO))
+                    .border_color(rgb(color::BORDE_FUERTE))
+            })
+            .child(actual.codigo())
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.elegir_idioma(Some(actual.otro()), cx)),
             )
     }
 
@@ -291,9 +331,13 @@ impl Panel {
             let texto = match (p.direccion(), p.inicio) {
                 (Some(url), _) => sin_esquema(&url).trim_end_matches('/').to_string(),
                 (None, Some(inicio)) => {
-                    format!("En ejecución · {}", formato::duracion(inicio.elapsed()))
+                    tr!(
+                        "En ejecución · {}",
+                        "Running · {}",
+                        formato::duracion(inicio.elapsed())
+                    )
                 }
-                (None, None) => "En ejecución".to_string(),
+                (None, None) => t("En ejecución", "Running").to_string(),
             };
             div().text_color(rgb(color::VERDE)).child(texto)
         } else if p.esperando() {
