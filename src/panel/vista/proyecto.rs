@@ -134,8 +134,8 @@ impl Panel {
             .children(repo_roto)
             .when(self.ajustes, |d| d.child(self.panel_ajustes(p, window, cx)))
             .child(div().h(px(1.)).bg(rgb(color::BORDE_SUAVE)))
-            .child(self.comandos(p, window, cx))
             .child(self.herramientas(p, cx))
+            .children(self.comandos(p, window, cx))
             .into_any_element()
     }
 
@@ -462,6 +462,49 @@ impl Panel {
             .into_any_element()
     }
 
+    /// El comando elegido como un botón (`start:dev ▾`) al principio de la
+    /// línea: abre la lista para elegir otro, agregar o editar (Ctrl M).
+    fn selector_comando(&self, p: &Proyecto, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let activo = p.comando_activo()?;
+        let (etiqueta, _, propio) = p.comandos().find(|(_, l, _)| *l == activo)?;
+        // Con un solo comando no hay entre qué elegir, pero la lista sigue
+        // sirviendo para agregar otro: se abre igual, sin la flecha.
+        let cuantos = p.comandos().count();
+        let id = p.id;
+        Some(
+            div()
+                .id(("selector-comando", id))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .h(px(20.))
+                .px_2()
+                .ml(px(-6.))
+                .rounded_md()
+                .bg(rgb(color::ELEVADO))
+                .border_1()
+                .border_color(rgb(color::BORDE))
+                .text_color(rgb(color::TEXTO))
+                .cursor_pointer()
+                .hover(|s| {
+                    s.bg(rgb(color::HOVER))
+                        .border_color(alfa(color::ACENTO, 0.5))
+                })
+                .when(propio, |d| {
+                    d.child(div().text_color(rgb(color::ACENTO_2)).child("✦"))
+                })
+                .child(recortar(etiqueta, 22))
+                .when(cuantos > 1, |d| {
+                    d.child(div().text_color(rgb(color::TENUE)).child("▾"))
+                })
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.abrir_comandos(id, window, cx)),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn herramientas(
         &self,
         p: &Proyecto,
@@ -486,6 +529,9 @@ impl Panel {
             .border_color(rgb(color::BORDE_SUAVE))
             .font_family(self.fuente_mono.clone())
             .text_xs()
+            .when_some(self.selector_comando(p, cx), |d, selector| {
+                d.child(selector)
+            })
             .child(div().text_color(rgb(color::ACENTO)).child("$"))
             .child(
                 div()

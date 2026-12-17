@@ -27,6 +27,13 @@ impl Panel {
         {
             return entradas_ramas(*proyecto, ramas);
         }
+        if let Some(Paleta {
+            modo: ModoPaleta::Comandos { proyecto },
+            ..
+        }) = &self.paleta
+        {
+            return self.entradas_comandos(*proyecto);
+        }
         let mut v = Vec::new();
         for (i, p) in self.proyectos.iter().enumerate() {
             let detalle = if p.corriendo() {
@@ -356,6 +363,114 @@ impl Panel {
         resultados
     }
 
+    /// Los comandos del proyecto `id` (el elegido, marcado) y, después, lo que
+    /// se puede hacer con ellos.
+    fn entradas_comandos(&self, id: usize) -> Vec<EntradaPaleta> {
+        let Some(p) = self.proyecto(id) else {
+            return Vec::new();
+        };
+        let activo = p.comando_activo();
+        let mut v: Vec<EntradaPaleta> = p
+            .comandos()
+            .map(|(etiqueta, linea, propio)| {
+                entrada(
+                    etiqueta.to_string(),
+                    linea,
+                    (activo == Some(linea)).then_some("✓"),
+                    if propio { "✦" } else { "$" },
+                    AccionPaleta::ElegirComando {
+                        proyecto: id,
+                        linea: linea.to_string(),
+                    },
+                )
+            })
+            .collect();
+        v.push(entrada(
+            t("Nuevo comando", "New command").into(),
+            t(
+                "Escribe uno propio, p. ej. npm run dev -- --port 4000",
+                "Write your own, e.g. npm run dev -- --port 4000",
+            ),
+            None,
+            "+",
+            AccionPaleta::NuevoComando(id),
+        ));
+        if let Some((etiqueta, linea)) = self.otro_comando(id) {
+            v.push(entrada(
+                tr!(
+                    "Ejecutar también «{etiqueta}» a la vez",
+                    "Also run “{etiqueta}” alongside"
+                ),
+                &linea,
+                None,
+                "⧉",
+                AccionPaleta::OtroALaVez(id),
+            ));
+        }
+        for c in &p.propios {
+            v.push(entrada(
+                tr!("Editar «{}»", "Edit “{}”", c.etiqueta),
+                &c.linea,
+                None,
+                "✎",
+                AccionPaleta::EditarComando {
+                    proyecto: id,
+                    linea: c.linea.clone(),
+                },
+            ));
+            v.push(entrada(
+                tr!("Borrar «{}»", "Delete “{}”", c.etiqueta),
+                &c.linea,
+                None,
+                "×",
+                AccionPaleta::BorrarComando {
+                    proyecto: id,
+                    linea: c.linea.clone(),
+                },
+            ));
+        }
+        v.push(entrada(
+            t("Volver a detectar", "Detect again").into(),
+            t(
+                "Lee otra vez package.json, Cargo.toml, executor.toml…",
+                "Reads package.json, Cargo.toml, executor.toml… again",
+            ),
+            None,
+            "↻",
+            AccionPaleta::Detectar(id),
+        ));
+        v
+    }
+
+    /// Abre la paleta con los comandos del proyecto `id`.
+    pub(super) fn abrir_comandos(
+        &mut self,
+        id: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.atajos = false;
+        self.paleta = Some(Paleta {
+            elegido: 0,
+            scroll: UniformListScrollHandle::new(),
+            resultados: Default::default(),
+            modo: ModoPaleta::Comandos { proyecto: id },
+        });
+        self.campo_paleta.update(cx, |c, cx| {
+            c.poner_texto("", cx);
+            c.poner_marcador(
+                t(
+                    "Busca un comando o una acción…",
+                    "Find a command or an action…",
+                ),
+                cx,
+            );
+            c.enfocar(window, cx);
+        });
+        self.refrescar_paleta(cx);
+        cx.notify();
+    }
+
     /// Abre la paleta con las ramas del proyecto `id` (las lee en segundo plano).
     pub(super) fn abrir_ramas(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ruta) = self
@@ -618,6 +733,22 @@ impl Panel {
                 cx.notify();
             }
             AccionPaleta::NuevoGrupo => self.nuevo_grupo(window, cx),
+            AccionPaleta::Comandos => {
+                if let Some(id) = self.seleccionado {
+                    self.abrir_comandos(id, window, cx);
+                }
+            }
+            AccionPaleta::ElegirComando { proyecto, linea } => {
+                self.elegir_comando(proyecto, linea, cx)
+            }
+            AccionPaleta::NuevoComando(id) => self.abrir_formulario(id, None, window, cx),
+            AccionPaleta::EditarComando { proyecto, linea } => {
+                self.abrir_formulario(proyecto, Some(linea), window, cx)
+            }
+            AccionPaleta::BorrarComando { proyecto, linea } => {
+                self.borrar_propio(proyecto, &linea, cx)
+            }
+            AccionPaleta::Detectar(id) => self.volver_a_detectar(id, cx),
             AccionPaleta::Ramas => {
                 if let Some(id) = self.seleccionado {
                     self.abrir_ramas(id, window, cx);
@@ -752,6 +883,15 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         ));
     }
     acciones_de(p, true, v);
+    if let Some(comando) = p.comando_activo() {
+        v.push(entrada(
+            t("Elegir comando", "Choose command").into(),
+            comando,
+            Some("Ctrl M"),
+            "$",
+            AccionPaleta::Comandos,
+        ));
+    }
     if let Some(rama) = &p.rama {
         v.push(entrada(
             t("Cambiar de rama", "Switch branch").into(),

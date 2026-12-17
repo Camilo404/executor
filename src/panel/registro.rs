@@ -21,7 +21,7 @@ use crate::{
 
 /// Alto de una línea del registro para un tamaño de letra.
 pub(super) fn alto_linea(tamano: f32) -> f32 {
-    (tamano * 1.42).round()
+    (tamano * 1.65).round()
 }
 
 impl Panel {

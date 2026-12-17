@@ -46,6 +46,7 @@ actions!(
         ErrorAnterior,
         EnfocarEntrada,
         CambiarRama,
+        ElegirComando,
     ]
 );
 
@@ -81,6 +82,7 @@ pub(super) fn atajos() -> [(&'static str, Vec<(&'static str, &'static str)>); 4]
                 ("Alt ↑ ↓", t("Cambiar el orden", "Reorder")),
                 ("Ctrl O", t("Agregar carpeta", "Add folder")),
                 ("Ctrl ,", t("Ajustes del proyecto", "Project settings")),
+                ("Ctrl M", t("Elegir comando", "Choose command")),
                 ("Ctrl B", t("Cambiar de rama", "Switch branch")),
                 ("Ctrl E", t("Abrir en el editor", "Open in the editor")),
                 ("Ctrl T", t("Abrir una terminal", "Open a terminal")),
@@ -179,6 +181,7 @@ pub fn registrar_atajos(cx: &mut App) {
         KeyBinding::new("shift-f8", ErrorAnterior, c),
         KeyBinding::new("ctrl-i", EnfocarEntrada, c),
         KeyBinding::new("ctrl-b", CambiarRama, c),
+        KeyBinding::new("ctrl-m", ElegirComando, c),
     ]);
     cx.bind_keys(
         [
@@ -266,6 +269,11 @@ impl Panel {
             cx.listener(|this, _: &EnfocarEntrada, window, cx| this.enfocar_entrada(window, cx)),
         )
         .on_action(cx.listener(|this, IrA(posicion): &IrA, _, cx| this.ir_a(*posicion, cx)))
+        .on_action(cx.listener(|this, _: &ElegirComando, window, cx| {
+            if let Some(id) = this.seleccionado {
+                this.abrir_comandos(id, window, cx);
+            }
+        }))
         .on_action(cx.listener(|this, _: &CambiarRama, window, cx| {
             if let Some(id) = this.seleccionado {
                 this.abrir_ramas(id, window, cx);

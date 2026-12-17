@@ -488,6 +488,9 @@ pub(super) enum ModoPaleta {
     /// Proyectos y acciones.
     #[default]
     General,
+    /// Los comandos de un proyecto, para elegir cuál se ejecuta, y lo que se
+    /// hace con ellos (agregar, editar, borrar, otro a la vez, volver a detectar).
+    Comandos { proyecto: usize },
     /// Las ramas de git de un proyecto, para cambiar a una.
     Ramas {
         proyecto: usize,
@@ -525,6 +528,22 @@ pub(super) enum AccionPaleta {
     NuevoGrupo,
     /// Abre la lista de ramas del proyecto a la vista.
     Ramas,
+    /// Abre la lista de comandos del proyecto a la vista.
+    Comandos,
+    ElegirComando {
+        proyecto: usize,
+        linea: String,
+    },
+    NuevoComando(usize),
+    EditarComando {
+        proyecto: usize,
+        linea: String,
+    },
+    BorrarComando {
+        proyecto: usize,
+        linea: String,
+    },
+    Detectar(usize),
     /// Cambia (o, con `crear`, crea y cambia) a la rama `nombre`.
     CambiarRama {
         proyecto: usize,

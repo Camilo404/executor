@@ -296,8 +296,20 @@ impl Panel {
     }
 
     pub(super) fn elegir_comando(&mut self, id: usize, linea: String, cx: &mut Context<Self>) {
+        let mut corriendo = false;
         if let Some(p) = self.proyecto_mut(id) {
+            corriendo = p.corriendo() && p.comando_activo() != Some(linea.as_str());
             p.comando = Some(linea);
+        }
+        if corriendo {
+            self.avisar(
+                t(
+                    "El comando nuevo se usa al reiniciar (Ctrl R)",
+                    "The new command is used on restart (Ctrl R)",
+                ),
+                TipoAviso::Info,
+                cx,
+            );
         }
         self.guardar(cx);
         cx.notify();

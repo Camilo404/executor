@@ -51,8 +51,8 @@ impl Panel {
         let ancho_caracter = tamano * 0.62;
         let medida = Medida {
             alto: crate::panel::registro::alto_linea(tamano),
-            ancho_numero: ultimo_numero.to_string().len().max(3) as f32 * ancho_caracter + 14.,
-            ancho_hora: self.preferencias.horas.then_some(8. * ancho_caracter + 14.),
+            ancho_numero: ultimo_numero.to_string().len().max(3) as f32 * ancho_caracter + 28.,
+            ancho_hora: self.preferencias.horas.then_some(8. * ancho_caracter + 22.),
         };
 
         let cabecera = self.cabecera_registro(id, lineas, errores, avisos, cx);
@@ -63,7 +63,7 @@ impl Panel {
             .relative()
             .flex_1()
             .min_h_0()
-            .py_1p5()
+            .py_2p5()
             .text_size(px(tamano))
             .line_height(px(medida.alto));
         let cuerpo = if total == 0 {
@@ -191,9 +191,9 @@ impl Panel {
             .id("barra-entrada")
             .flex()
             .items_center()
-            .gap_2()
-            .h(px(34.))
-            .px_3()
+            .h(px(42.))
+            .px_4()
+            .gap_3()
             .border_t_1()
             .border_color(if enfocado {
                 alfa(color::ACENTO, 0.45)
@@ -318,7 +318,7 @@ impl Panel {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_0p5()
+            .gap_1()
             .when(errores > 0, |d| {
                 d.child(
                     boton_barra_de("ir-error", t("⚠ Ir al error", "⚠ Go to error"), color::ROJO)
@@ -401,9 +401,10 @@ impl Panel {
             .flex_wrap()
             .items_center()
             .justify_between()
-            .gap_2()
-            .px_3()
-            .py_1()
+            .gap_x_4()
+            .gap_y_2()
+            .px_4()
+            .py_2()
             .border_b_1()
             .border_color(rgb(color::BORDE_SUAVE))
             .bg(rgb(color::SUPERFICIE))
@@ -411,7 +412,7 @@ impl Panel {
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .child(crate::ui::etiqueta_seccion(t("SALIDA", "OUTPUT")))
                     .child(self.filtros_registro(lineas, errores, avisos, cx)),
             )
@@ -610,7 +611,7 @@ fn fila_registro(
         .flex()
         .items_center()
         .whitespace_nowrap()
-        .pr_4()
+        .pr_8()
         .border_l_2()
         .border_color(marca)
         .bg(fondo)
@@ -619,7 +620,7 @@ fn fila_registro(
                 div()
                     .w(px(ancho))
                     .flex_none()
-                    .pl_2()
+                    .pl_4()
                     .text_color(rgb(color::LOG_TENUE))
                     .child(l.hora.clone()),
             )
@@ -628,7 +629,7 @@ fn fila_registro(
             div()
                 .w(px(medida.ancho_numero))
                 .flex_none()
-                .pr_3()
+                .pr_4()
                 .text_right()
                 .text_color(color_numero)
                 .child(numero.to_string()),

@@ -1,8 +1,8 @@
 //! La lista de comandos del proyecto y el formulario para escribir uno propio.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ParentElement, SharedString, Stateful, Styled, Window,
-    div, prelude::*, px, rgb,
+    AnyElement, Context, Div, IntoElement, ParentElement, SharedString, Styled, Window, div,
+    prelude::*, px, rgb,
 };
 
 use crate::panel::{Panel, modelo::*};
@@ -10,112 +10,43 @@ use crate::ui::{Tono, alfa, boton, color, etiqueta_seccion, tecla};
 use crate::{idioma::t, tr};
 
 impl Panel {
+    /// Bajo la línea del comando: el formulario para escribir uno propio (si
+    /// está abierto), el aviso de que falta instalar o, si no se detectó nada,
+    /// la banda para escribirlo. Elegir entre los comandos se hace en el
+    /// selector de la línea (ver `herramientas`). Sin nada que mostrar, `None`.
     pub(super) fn comandos(
         &self,
         p: &Proyecto,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let id = p.id;
-        let activo = p.comando_activo().map(str::to_string);
-        let fila = div().flex().flex_col().gap_2();
         let formulario = self
             .formulario
             .as_ref()
             .filter(|f| f.proyecto == id)
             .map(|f| self.formulario_comando(f.original.is_some(), f.error.clone(), window, cx));
-        let hay_comandos = p.comandos().next().is_some();
-        if !hay_comandos && formulario.is_none() {
-            return fila
-                .child(self.banda_sin_comandos(id, cx))
-                .into_any_element();
+        if p.comandos().next().is_none() && formulario.is_none() {
+            return Some(self.banda_sin_comandos(id, cx).into_any_element());
         }
-        let selector = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(etiqueta_seccion(t("COMANDO", "COMMAND")))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_0p5()
-                    .p_0p5()
-                    .rounded_lg()
-                    .bg(rgb(color::LOGS))
-                    .border_1()
-                    .border_color(rgb(color::BORDE_SUAVE))
-                    .children(p.comandos().enumerate().map(|(i, comando)| {
-                        let elegido = activo.as_deref() == Some(comando.1);
-                        self.chip_comando(id, i, comando, elegido, cx)
-                    })),
-            )
-            .child(
-                div()
-                    .id(("nuevo-comando", id))
-                    .text_xs()
-                    .text_color(rgb(color::TENUE))
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(color::ACENTO)))
-                    .child(t("+ comando", "+ command"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.abrir_formulario(id, None, window, cx)
-                    })),
-            )
-            .when_some(self.otro_comando(id), |d, (etiqueta, _)| {
-                d.child(
-                    div()
-                        .id(("otro-a-la-vez", id))
-                        .text_xs()
-                        .text_color(rgb(color::TENUE))
-                        .cursor_pointer()
-                        .hover(|s| s.text_color(rgb(color::ACENTO)))
-                        .child(tr!(
-                            "⧉ también «{etiqueta}» a la vez",
-                            "⧉ also “{etiqueta}” alongside"
-                        ))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.ejecutar_otro_a_la_vez(id, cx)),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .id(("detectar", id))
-                    .text_xs()
-                    .text_color(rgb(color::TENUE))
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(color::ACENTO)))
-                    .child(t("↻ volver a detectar", "↻ detect again"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.volver_a_detectar(id, cx))),
-            );
-        let instalar = p.deteccion.necesita_instalar(&p.ruta).map(str::to_string);
-        let aviso_reinicio = p.corriendo() && p.comando.is_some();
-        let notas = (instalar.is_some() || aviso_reinicio).then(|| {
+        let instalar = p.deteccion.necesita_instalar(&p.ruta).map(|instalar| {
+            div().text_xs().text_color(rgb(color::AMARILLO)).child(tr!(
+                "Falta node_modules: antes se ejecuta «{instalar}»",
+                "node_modules is missing: “{instalar}” runs first"
+            ))
+        });
+        if formulario.is_none() && instalar.is_none() {
+            return None;
+        }
+        Some(
             div()
                 .flex()
-                .flex_wrap()
-                .gap_x_4()
-                .gap_y_1()
-                .text_xs()
-                .when_some(instalar, |d, instalar| {
-                    d.child(div().text_color(rgb(color::AMARILLO)).child(tr!(
-                        "Falta node_modules: antes se ejecuta «{instalar}»",
-                        "node_modules is missing: “{instalar}” runs first"
-                    )))
-                })
-                .when(aviso_reinicio, |d| {
-                    d.child(div().text_color(rgb(color::TENUE)).child(t(
-                        "Un cambio de comando se aplica al reiniciar.",
-                        "A command change applies on restart.",
-                    )))
-                })
-        });
-        fila.when(hay_comandos, |d| d.child(selector))
-            .children(formulario)
-            .children(notas)
-            .into_any_element()
+                .flex_col()
+                .gap_2()
+                .children(formulario)
+                .children(instalar)
+                .into_any_element(),
+        )
     }
 
     /// Cuando no se detectó nada: volver a detectar o escribir el comando.
@@ -158,79 +89,6 @@ impl Panel {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.abrir_formulario(id, None, window, cx)
                 })),
-            )
-    }
-
-    /// Un comando del selector: un clic lo elige; los propios se pueden editar
-    /// y borrar.
-    fn chip_comando(
-        &self,
-        id: usize,
-        i: usize,
-        (etiqueta, linea, propio): (&str, &str, bool),
-        elegido: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let linea_elegir = linea.to_string();
-        div()
-            .id(("comando", i))
-            .group("comando")
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .text_xs()
-            .font_family(self.fuente_mono.clone())
-            .cursor_pointer()
-            .when(elegido, |d| {
-                d.bg(rgb(color::ELEVADO))
-                    .text_color(rgb(color::TEXTO))
-                    .shadow(crate::ui::resplandor(color::NEGRO, 0.4, 3., 1.))
-            })
-            .when(!elegido, |d| {
-                d.text_color(rgb(color::TENUE))
-                    .hover(|s| s.text_color(rgb(color::TEXTO)))
-            })
-            .when(propio, |d| {
-                d.child(div().text_color(rgb(color::ACENTO_2)).child("✦"))
-            })
-            .child(etiqueta.to_string())
-            .when(propio, |d| {
-                let linea_editar = linea.to_string();
-                let linea_borrar = linea.to_string();
-                d.child(
-                    div()
-                        .id(("editar-propio", i))
-                        .invisible()
-                        .group_hover("comando", |s| s.visible())
-                        .text_color(rgb(color::TENUE))
-                        .hover(|s| s.text_color(rgb(color::ACENTO)))
-                        .child("✎")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.abrir_formulario(id, Some(linea_editar.clone()), window, cx)
-                        })),
-                )
-                .child(
-                    div()
-                        .id(("borrar-propio", i))
-                        .invisible()
-                        .group_hover("comando", |s| s.visible())
-                        .text_color(rgb(color::TENUE))
-                        .hover(|s| s.text_color(rgb(color::ROJO)))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.borrar_propio(id, &linea_borrar, cx)
-                        })),
-                )
-            })
-            .on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.elegir_comando(id, linea_elegir.clone(), cx)
-                }),
             )
     }
 
