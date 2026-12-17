@@ -30,7 +30,7 @@ jobs:
           rustup default stable
           rustup component add clippy
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - run: cargo test --locked
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -38,7 +38,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rust estable
         run: |

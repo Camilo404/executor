@@ -34,7 +34,7 @@ jobs:
     outputs:
       version: ${{ steps.elegir.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -62,7 +62,7 @@ jobs:
             libxcb libxkbcommon libxkbcommon-x11 wayland vulkan-icd-loader libglvnd \
             fontconfig freetype2
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -81,7 +81,7 @@ jobs:
           paquete=$(ls executor-*.pkg.tar.zst)
           sha256sum "$paquete" > "$paquete.sha256"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arch
           path: |
@@ -92,7 +92,7 @@ jobs:
     needs: version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rust estable
         run: |
@@ -115,7 +115,7 @@ jobs:
           cp target/release/executor.exe "$exe"
           sha256sum "$exe" > "$exe.sha256"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
@@ -126,7 +126,7 @@ jobs:
     needs: [version, arch, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: archivos
           merge-multiple: true
