@@ -45,7 +45,12 @@ impl Panel {
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(color::TENUE))
-                    .child(explicar_senal(&p.senal())),
+                    .child(match &p.deteccion.repo {
+                        Some(r) if p.listo.trim().is_empty() && r.listo.is_some() => {
+                            format!("executor.toml · {}", explicar_senal(&p.senal()))
+                        }
+                        _ => explicar_senal(&p.senal()),
+                    }),
             ))
             .child(
                 self.caja(&self.campo_listo, window, cx)
@@ -158,11 +163,18 @@ impl Panel {
             .iter()
             .map(|(nombre, variables)| (nombre.clone(), *variables, true))
             .collect();
-        for nombre in &p.archivos_entorno {
+        let efectivos = p.archivos_entorno_efectivos();
+        for nombre in &efectivos {
             if !archivos.iter().any(|(n, ..)| n == nombre) {
                 archivos.push((nombre.clone(), None, false));
             }
         }
+        let del_repo: Vec<String> = p
+            .deteccion
+            .repo
+            .iter()
+            .flat_map(|r| r.archivos_entorno.iter().cloned())
+            .collect();
         let fila = div()
             .flex()
             .flex_wrap()
@@ -183,12 +195,20 @@ impl Panel {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (nombre, variables, existe))| {
-                    let elegido = p.archivos_entorno.contains(&nombre);
-                    chip_archivo(i, &nombre, variables, elegido, existe)
-                        .font_family(self.fuente_mono.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    let chip =
+                        chip_archivo(i, &nombre, variables, efectivos.contains(&nombre), existe)
+                            .font_family(self.fuente_mono.clone());
+                    // Los que pide executor.toml no se pueden quitar desde aquí.
+                    if del_repo.contains(&nombre) && existe {
+                        chip.text_color(rgb(color::ACENTO_2))
+                            .border_color(alfa(color::ACENTO_2, 0.3))
+                            .bg(alfa(color::ACENTO_2, 0.1))
+                            .cursor_default()
+                    } else {
+                        chip.on_click(cx.listener(move |this, _, _, cx| {
                             this.alternar_archivo_entorno(id, &nombre, cx)
                         }))
+                    }
                 }),
         )
     }

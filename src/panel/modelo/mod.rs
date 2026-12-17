@@ -228,8 +228,28 @@ impl Proyecto {
             .or(self.comandos().next().map(|(_, l, _)| l))
     }
 
+    /// Cuándo está listo: lo de los ajustes o, si está vacío, lo de `executor.toml`.
     pub(super) fn senal(&self) -> Senal {
-        Senal::leer(&self.listo)
+        match (&self.deteccion.repo, self.listo.trim()) {
+            (Some(repo), "") => Senal::leer(repo.listo.as_deref().unwrap_or_default()),
+            _ => Senal::leer(&self.listo),
+        }
+    }
+
+    /// Los archivos `.env` que se cargan: los de `executor.toml` y los elegidos.
+    pub(super) fn archivos_entorno_efectivos(&self) -> Vec<String> {
+        let mut archivos: Vec<String> = self
+            .deteccion
+            .repo
+            .iter()
+            .flat_map(|r| r.archivos_entorno.iter().cloned())
+            .collect();
+        for a in &self.archivos_entorno {
+            if !archivos.contains(a) {
+                archivos.push(a.clone());
+            }
+        }
+        archivos
     }
 
     pub(super) fn iniciando(&self) -> bool {
@@ -238,7 +258,13 @@ impl Proyecto {
 
     /// ¿Lleva variables de entorno, escritas a mano o de archivos?
     pub(super) fn con_entorno(&self) -> bool {
-        !self.entorno.trim().is_empty() || !self.archivos_entorno.is_empty()
+        !self.entorno.trim().is_empty()
+            || !self.archivos_entorno_efectivos().is_empty()
+            || self
+                .deteccion
+                .repo
+                .as_ref()
+                .is_some_and(|r| !r.entorno.is_empty())
     }
 
     pub(super) fn corriendo(&self) -> bool {

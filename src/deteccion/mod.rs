@@ -6,6 +6,7 @@
 mod lenguajes;
 mod node;
 mod python;
+pub mod repo;
 mod tareas;
 
 use std::{
@@ -29,6 +30,8 @@ pub struct Deteccion {
     pub comandos: Vec<Comando>,
     /// Comando para instalar las dependencias de Node cuando falta `node_modules`.
     pub instalar: Option<String>,
+    /// Lo que dice `executor.toml`, si el repositorio lo trae.
+    pub repo: Option<repo::AjustesRepo>,
 }
 
 impl Deteccion {
@@ -74,6 +77,7 @@ impl Deteccion {
 
 /// Los detectores, en orden: el primero que agrega un comando lo recomienda.
 const DETECTORES: &[fn(&Path, &mut Deteccion)] = &[
+    repo::executor_toml,
     node::node,
     node::deno,
     lenguajes::rust,

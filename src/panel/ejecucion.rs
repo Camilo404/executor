@@ -257,7 +257,18 @@ impl Panel {
             Some(instalar) => format!("{instalar} && {comando}"),
             None => comando,
         };
-        let (mut entorno, ilegibles) = dotenv::cargar(&p.ruta, &p.archivos_entorno);
+        // Archivos .env < [env] de executor.toml < lo escrito en los ajustes.
+        let archivos = p.archivos_entorno_efectivos();
+        let (mut entorno, ilegibles) = dotenv::cargar(&p.ruta, &archivos);
+        let del_repo = p
+            .deteccion
+            .repo
+            .as_ref()
+            .map_or(&[][..], |r| &r.entorno[..]);
+        let claves_repo = !del_repo.is_empty();
+        for (clave, valor) in del_repo {
+            dotenv::poner(&mut entorno, clave.clone(), valor.clone());
+        }
         let (manuales, invalidas) = config::leer_entorno(&p.entorno);
         let claves_manuales: Vec<String> = manuales.iter().map(|(k, _)| k.clone()).collect();
         for (clave, valor) in manuales {
@@ -272,12 +283,21 @@ impl Panel {
         p.ultima_salida = None;
         let mut cabecera = format!("$ {linea}");
         // De dónde sale el entorno: los archivos (en su orden) y las claves escritas a mano.
-        let mut archivos = p.archivos_entorno.clone();
+        let mut archivos = archivos;
         dotenv::ordenar(&mut archivos);
-        let origen: Vec<String> = [archivos.join(", "), claves_manuales.join(", ")]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect();
+        let repo = if claves_repo {
+            crate::deteccion::repo::ARCHIVO
+        } else {
+            ""
+        };
+        let origen: Vec<String> = [
+            archivos.join(", "),
+            repo.to_string(),
+            claves_manuales.join(", "),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
         if !origen.is_empty() {
             cabecera.push_str(&tr!("   [entorno: {}]", "   [env: {}]", origen.join(" · ")));
         }

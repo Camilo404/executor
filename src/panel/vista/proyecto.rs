@@ -93,6 +93,21 @@ impl Panel {
             )
             .into_any_element()
         });
+        let repo_roto = p
+            .deteccion
+            .repo
+            .as_ref()
+            .and_then(|r| r.error.as_ref())
+            .map(|e| {
+                banda(
+                    color::AMARILLO,
+                    tr!(
+                        "executor.toml no se pudo leer y se ignora: {e}",
+                        "executor.toml couldn't be read and is ignored: {e}"
+                    ),
+                )
+                .into_any_element()
+            });
         let ocupado = p
             .puerto_ocupado
             .map(|puerto| self.banda_puerto_ocupado(p, puerto, cx));
@@ -116,6 +131,7 @@ impl Panel {
             .children(error)
             .children(ocupado)
             .children(falta)
+            .children(repo_roto)
             .when(self.ajustes, |d| d.child(self.panel_ajustes(p, window, cx)))
             .child(div().h(px(1.)).bg(rgb(color::BORDE_SUAVE)))
             .child(self.comandos(p, window, cx))
