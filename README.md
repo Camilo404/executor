@@ -29,7 +29,7 @@ Executor doesn't leave stray processes behind.
 ## Features
 
 ### Command palette
-- Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>Ctrl</kbd> <kbd>P</kbd>, or click **Search or run…** in the sidebar) to jump to a project or run any action by typing a few letters: `rap` finds *Run api-payments*.
+- Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>Ctrl</kbd> <kbd>P</kbd>, or click **Search or run…** in the sidebar) to jump to a project or run any action by typing a few letters: `stpay` finds *Stop payments-api*.
 - Matching ignores case and accents, and prefers letters that start words. Matched letters are highlighted.
 - Besides projects, it lists run, stop and restart for every project, open in the browser, editor, terminal or folder, settings, clear or save the log, jump to the next error, run or stop all, toggle timestamps and notifications, and switch the language.
 
