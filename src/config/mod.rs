@@ -6,7 +6,11 @@ mod entorno;
 
 pub use entorno::leer_entorno;
 
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -109,18 +113,42 @@ fn ruta_anterior() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("procesos-dev").join("config.json"))
 }
 
-pub fn cargar() -> Config {
-    let mut config: Config = ruta()
-        .and_then(|r| fs::read_to_string(r).ok())
-        .or_else(|| ruta_anterior().and_then(|r| fs::read_to_string(r).ok()))
-        .and_then(|texto| serde_json::from_str(&texto).ok())
-        .unwrap_or_default();
+/// Lee la configuración. Si el archivo existe pero no se puede leer (está
+/// cortado, o es de una versión más nueva), lo aparta con otro nombre antes de
+/// seguir con los valores por defecto, para que el siguiente guardado no lo
+/// pise: devuelve también adónde lo movió.
+pub fn cargar() -> (Config, Option<PathBuf>) {
+    let (mut config, apartado) = match ruta().and_then(|r| Some((fs::read_to_string(&r).ok()?, r)))
+    {
+        Some((texto, ruta)) => match serde_json::from_str(&texto) {
+            Ok(config) => (config, None),
+            Err(_) => (Config::default(), apartar(&ruta)),
+        },
+        None => (
+            ruta_anterior()
+                .and_then(|r| fs::read_to_string(r).ok())
+                .and_then(|texto| serde_json::from_str(&texto).ok())
+                .unwrap_or_default(),
+            None,
+        ),
+    };
     let p = &mut config.preferencias;
     if !p.tamano_letra.is_finite() {
         p.tamano_letra = tamano_por_defecto();
     }
     p.tamano_letra = p.tamano_letra.clamp(TAMANO_MINIMO, TAMANO_MAXIMO);
-    config
+    (config, apartado)
+}
+
+/// Renombra `config.json` a `config.json.ilegible-<fecha>`.
+fn apartar(ruta: &Path) -> Option<PathBuf> {
+    let mut nombre = ruta.file_name()?.to_os_string();
+    nombre.push(format!(
+        ".ilegible-{}",
+        crate::formato::marca_archivo(SystemTime::now())
+    ));
+    let destino = ruta.with_file_name(nombre);
+    fs::rename(ruta, &destino).ok().map(|()| destino)
 }
 
 pub fn guardar(config: &Config) -> io::Result<()> {
@@ -134,8 +162,12 @@ pub fn guardar(config: &Config) -> io::Result<()> {
         fs::create_dir_all(carpeta)?;
     }
     let temporal = ruta.with_extension("json.tmp");
-    fs::write(&temporal, serde_json::to_string_pretty(config)?)?;
-    fs::rename(temporal, ruta)
+    let escrito = fs::write(&temporal, serde_json::to_string_pretty(config)?)
+        .and_then(|()| fs::rename(&temporal, ruta));
+    if escrito.is_err() {
+        let _ = fs::remove_file(&temporal);
+    }
+    escrito
 }
 
 #[cfg(test)]
@@ -165,5 +197,22 @@ mod tests {
         };
         let json = serde_json::to_string(&c).unwrap();
         assert!(json.contains(r#"{"ruta":"/x"}"#), "{json}");
+    }
+
+    #[test]
+    fn aparta_el_archivo_sin_pisar_nada() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let ruta = dir.path().join("config.json");
+        fs::write(&ruta, "{ cortado").unwrap();
+        let apartado = apartar(&ruta).unwrap();
+        assert!(!ruta.exists());
+        assert_eq!(fs::read_to_string(&apartado).unwrap(), "{ cortado");
+        assert!(
+            apartado
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("config.json.ilegible-")
+        );
     }
 }

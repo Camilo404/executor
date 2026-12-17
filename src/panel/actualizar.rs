@@ -88,6 +88,8 @@ impl Panel {
                         release,
                         estado: EstadoActualizacion::Disponible,
                     });
+                    // Lo que estaba bajando o instalando era de otra versión.
+                    self._actualizacion = None;
                 }
                 if pedida {
                     self.actualizacion_oculta = None;
@@ -279,7 +281,7 @@ impl Panel {
             return;
         }
         self.confirmar_reinicio = false;
-        self.guardar();
+        self.guardar(cx);
         // Antes de abrir la nueva: que no encuentre los puertos ocupados.
         proceso::detener_al_salir();
         let instalada = actualizacion::ruta_instalada();

@@ -12,7 +12,7 @@ use crate::{
     idioma::t,
     proceso::{self, Evento, Fin},
     salida::{diagnostico, resaltado::Nivel},
-    sistema::{self, Uso},
+    sistema::{self, Dueno, Uso},
     tr,
 };
 
@@ -437,18 +437,7 @@ impl Panel {
             return;
         };
         if p.esperando() {
-            // Cancela el reinicio automático pendiente.
-            p._reintento = None;
-            p.reintentos = 0;
-            p.estado = Estado::Detenido;
-            p.registro.agregar(
-                t(
-                    "Reinicio automático cancelado",
-                    "Automatic restart cancelled",
-                )
-                .into(),
-                TipoLinea::Sistema,
-            );
+            p.cancelar_reintento();
         } else if let Some(pgid) = p.pgid {
             proceso::detener(pgid);
             p.estado = Estado::Deteniendo;
@@ -511,9 +500,37 @@ impl Panel {
         let (Some(Some(puerto)), Some(visto)) = (p.puerto_ocupado, p.dueno_puerto.clone()) else {
             return;
         };
-        // Se vuelve a mirar: el pid pudo cambiar de dueño desde que se avisó.
-        let Some(dueno) = sistema::dueno_puerto(puerto).filter(|d| d.pid == visto.pid) else {
-            if sistema::puerto_en_uso(puerto) {
+        // Se vuelve a mirar, porque el pid pudo cambiar de dueño desde que se
+        // avisó; en segundo plano, porque recorre todos los procesos.
+        cx.spawn(async move |this, cx| {
+            let (dueno, en_uso) = cx
+                .background_executor()
+                .spawn(async move {
+                    let dueno = sistema::dueno_puerto(puerto).filter(|d| d.pid == visto.pid);
+                    let en_uso = dueno.is_none() && sistema::puerto_en_uso(puerto);
+                    (dueno, en_uso)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.cerrar_dueno_puerto(id, puerto, dueno, en_uso, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Sigue con [`Self::liberar_puerto`] tras volver a mirar quién tiene el
+    /// puerto: `dueno` es el mismo que se avisó, si todavía lo tiene.
+    fn cerrar_dueno_puerto(
+        &mut self,
+        id: usize,
+        puerto: u16,
+        dueno: Option<Dueno>,
+        en_uso: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dueno) = dueno else {
+            if en_uso {
                 self.avisar(
                     tr!(
                         "Ahora otro proceso tiene el puerto {puerto}",
@@ -528,9 +545,8 @@ impl Panel {
             return;
         };
         let otro = self
-            .proyectos
-            .iter()
-            .find(|q| q.id != id && q.pgid.is_some() && q.pgid == dueno.grupo)
+            .proyecto_del_grupo(dueno.grupo)
+            .filter(|q| q.id != id)
             .map(|q| (q.id, q.nombre()));
         let quien = match &otro {
             Some((otro, nombre)) => {
@@ -634,13 +650,14 @@ impl Panel {
 
     /// ↑ ↓ en el campo de entrada: recorre lo que ya se envió.
     pub(super) fn recorrer_historial(&mut self, paso: isize, cx: &mut Context<Self>) {
-        let Some(historial) = self.actual().map(|p| p.historial_entrada.clone()) else {
+        let Some(total) = self
+            .actual()
+            .map(|p| p.historial_entrada.len())
+            .filter(|&n| n > 0)
+        else {
             return;
         };
-        if historial.is_empty() {
-            return;
-        }
-        let ultimo = historial.len() - 1;
+        let ultimo = total - 1;
         self.posicion_historial = match (self.posicion_historial, paso < 0) {
             (None, true) => Some(ultimo),
             (None, false) => None,
@@ -650,7 +667,8 @@ impl Panel {
         };
         let texto = self
             .posicion_historial
-            .map(|i| historial[i].clone())
+            .zip(self.actual())
+            .and_then(|(i, p)| p.historial_entrada.get(i).cloned())
             .unwrap_or_default();
         self.campo_entrada
             .update(cx, |c, cx| c.poner_texto(texto, cx));

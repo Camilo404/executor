@@ -57,7 +57,7 @@ impl Seleccion {
             .enumerate()
             .map(|(i, l)| (base + i, l))
             .filter(|(n, _)| (ini.linea..=fin.linea).contains(n))
-            .filter_map(|(n, l)| self.en_linea(n, l.len()).map(|r| &l[r]))
+            .filter_map(|(n, l)| self.en_linea(n, l.len()).and_then(|r| l.get(r)))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -65,7 +65,10 @@ impl Seleccion {
 
 /// Palabra (todo lo que no es espacio) alrededor de `byte`, para el doble clic.
 pub fn palabra(texto: &str, byte: usize) -> Range<usize> {
-    let byte = byte.min(texto.len());
+    let mut byte = byte.min(texto.len());
+    while !texto.is_char_boundary(byte) {
+        byte -= 1;
+    }
     let inicio = texto[..byte]
         .char_indices()
         .rev()
@@ -98,6 +101,15 @@ pub fn cortar<C: Copy>(
     actual: Option<Range<usize>>,
 ) -> Vec<(Range<usize>, Option<C>, Marca)> {
     let seleccion = seleccion.filter(|s| !s.is_empty());
+    // Lo normal: sin selección ni búsqueda, los tramos de realce tal cual (ya
+    // vienen ordenados y sin solapes).
+    if seleccion.is_none() && coincidencias.is_empty() && actual.is_none() {
+        return tramos
+            .iter()
+            .filter(|(r, _)| !r.is_empty())
+            .map(|(r, c)| (r.clone(), Some(*c), Marca::default()))
+            .collect();
+    }
     let mut cortes: Vec<usize> = tramos.iter().flat_map(|(r, _)| [r.start, r.end]).collect();
     cortes.extend(seleccion.iter().flat_map(|s| [s.start, s.end]));
     cortes.extend(coincidencias.iter().flat_map(|c| [c.start, c.end]));

@@ -21,7 +21,7 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     path::Path,
     process::{ChildStdin, Stdio},
-    sync::{Mutex, mpsc},
+    sync::{Mutex, MutexGuard, PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -39,20 +39,22 @@ use crate::{
 /// anotan también en disco, por si Executor termina sin poder cerrarlos.
 static ACTIVOS: Mutex<Vec<Grupo>> = Mutex::new(Vec::new());
 
+/// La lista, aunque un hilo haya fallado con ella en la mano: si no, al salir
+/// no se detendría nada.
+fn lista_activos() -> MutexGuard<'static, Vec<Grupo>> {
+    ACTIVOS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub fn activos() -> Vec<i32> {
-    ACTIVOS
-        .lock()
-        .map(|a| a.iter().map(|g| g.pgid).collect())
-        .unwrap_or_default()
+    lista_activos().iter().map(|g| g.pgid).collect()
 }
 
 /// Cambia la lista de grupos activos y la anota en disco (con la lista
 /// bloqueada, para que las escrituras queden en orden).
 fn cambiar_activos(cambio: impl FnOnce(&mut Vec<Grupo>)) {
-    if let Ok(mut activos) = ACTIVOS.lock() {
-        cambio(&mut activos);
-        huerfanos::anotar(&activos);
-    }
+    let mut activos = lista_activos();
+    cambio(&mut activos);
+    huerfanos::anotar(&activos);
 }
 
 /// Al salir: detiene todo lo que está en marcha (espera como mucho 5 s) y deja

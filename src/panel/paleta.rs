@@ -1,8 +1,6 @@
 //! La paleta de comandos (Ctrl K): busca proyectos y acciones por nombre y
 //! ejecuta la elegida.
 
-use std::ops::Range;
-
 use gpui::{Context, Entity, ScrollStrategy, UniformListScrollHandle, Window};
 
 use super::{Panel, modelo::*};
@@ -14,12 +12,6 @@ use crate::{
     ui::campo::{Campo, EventoCampo},
 };
 
-/// Una entrada de la paleta que encaja con la consulta, con las letras que coinciden.
-pub(super) struct Resultado {
-    pub(super) entrada: EntradaPaleta,
-    pub(super) rangos: Vec<Range<usize>>,
-}
-
 /// Puntos que se restan cuando la consulta encaja con el detalle y no con el título.
 const CASTIGO_DETALLE: i32 = 15;
 
@@ -29,18 +21,6 @@ impl Panel {
     /// al final, ejecutar o detener los demás.
     fn entradas_paleta(&self) -> Vec<EntradaPaleta> {
         let mut v = Vec::new();
-        let entrada = |titulo: String,
-                       detalle: &str,
-                       teclas: Option<&'static str>,
-                       icono: &'static str,
-                       accion: AccionPaleta| EntradaPaleta {
-            titulo,
-            detalle: detalle.to_string().into(),
-            teclas,
-            proyecto: None,
-            icono,
-            accion,
-        };
         const IR_A: [&str; 9] = [
             "Ctrl 1", "Ctrl 2", "Ctrl 3", "Ctrl 4", "Ctrl 5", "Ctrl 6", "Ctrl 7", "Ctrl 8",
             "Ctrl 9",
@@ -63,129 +43,23 @@ impl Panel {
             });
         }
 
-        let acciones_de = |p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>| {
-            let nombre = p.nombre();
-            let teclas = |t| actual.then_some(t);
-            if p.corriendo() || p.esperando() {
-                v.push(entrada(
-                    tr!("Detener {nombre}", "Stop {nombre}"),
-                    t(
-                        "Ctrl C al proceso; si no sale, se fuerza",
-                        "Ctrl C to the process; forced if it doesn't exit",
-                    ),
-                    teclas("⇧ F5"),
-                    "■",
-                    AccionPaleta::Detener(p.id),
-                ));
-            } else if let Some(comando) = p.comando_activo() {
-                v.push(entrada(
-                    tr!("Ejecutar {nombre}", "Run {nombre}"),
-                    comando,
-                    teclas("F5"),
-                    "▶",
-                    AccionPaleta::Ejecutar(p.id),
-                ));
-            }
-            if p.corriendo() {
-                v.push(entrada(
-                    tr!("Reiniciar {nombre}", "Restart {nombre}"),
-                    p.comando_activo().unwrap_or(""),
-                    teclas("Ctrl R"),
-                    "↻",
-                    AccionPaleta::Reiniciar(p.id),
-                ));
-                if let Some(url) = p.direccion() {
-                    v.push(entrada(
-                        tr!(
-                            "Abrir {nombre} en el navegador",
-                            "Open {nombre} in the browser"
-                        ),
-                        sin_esquema(&url),
-                        None,
-                        "↗",
-                        AccionPaleta::Navegador(url.clone()),
-                    ));
-                }
-            }
-        };
-
         if let Some(p) = self.actual() {
-            if let (Some(Some(puerto)), Some(d)) = (p.puerto_ocupado, &p.dueno_puerto) {
-                v.push(entrada(
-                    tr!("Liberar el puerto {puerto}", "Free port {puerto}"),
-                    &tr!(
-                        "Cierra {} (pid {}) y vuelve a ejecutar",
-                        "Closes {} (pid {}) and runs again",
-                        d.nombre,
-                        d.pid
-                    ),
-                    None,
-                    "⚡",
-                    AccionPaleta::LiberarPuerto(p.id),
-                ));
-            }
-            acciones_de(p, true, &mut v);
-            let ruta = ruta_corta(&p.ruta);
-            v.extend([
-                entrada(
-                    t("Abrir en el editor", "Open in the editor").into(),
-                    &ruta,
-                    Some("Ctrl E"),
-                    "✎",
-                    AccionPaleta::Abrir(Abrir::Editor),
-                ),
-                entrada(
-                    t("Abrir una terminal", "Open a terminal").into(),
-                    &ruta,
-                    Some("Ctrl T"),
-                    ">_",
-                    AccionPaleta::Abrir(Abrir::Terminal),
-                ),
-                entrada(
-                    t("Abrir la carpeta", "Open the folder").into(),
-                    &ruta,
-                    None,
-                    "▤",
-                    AccionPaleta::Abrir(Abrir::Carpeta),
-                ),
-                entrada(
-                    t("Ajustes del proyecto", "Project settings").into(),
-                    t(
-                        "Nombre, variables de entorno, reinicio automático",
-                        "Name, environment variables, automatic restart",
-                    ),
-                    Some("Ctrl ,"),
-                    "⚙",
-                    AccionPaleta::Ajustes,
-                ),
-                entrada(
-                    t("Ir al siguiente error", "Go to the next error").into(),
-                    t("En la salida del proyecto", "In the project output"),
-                    Some("F8"),
-                    "⚠",
-                    AccionPaleta::SiguienteError,
-                ),
-                entrada(
-                    t("Limpiar la salida", "Clear the output").into(),
-                    t("Vacía el registro del proyecto", "Empties the project log"),
-                    Some("Ctrl L"),
-                    "⌫",
-                    AccionPaleta::Limpiar,
-                ),
-                entrada(
-                    t(
-                        "Guardar la salida en un archivo",
-                        "Save the output to a file",
-                    )
-                    .into(),
-                    t("Como texto, en un .log", "As text, in a .log"),
-                    Some("Ctrl S"),
-                    "⤓",
-                    AccionPaleta::Exportar,
-                ),
-            ]);
+            entradas_del_actual(p, &mut v);
         }
+        self.entradas_generales(&mut v);
+        for p in self
+            .proyectos
+            .iter()
+            .filter(|p| Some(p.id) != self.seleccionado)
+        {
+            acciones_de(p, false, &mut v);
+        }
+        v
+    }
 
+    /// Lo que no depende de un proyecto: agregar, ejecutar o detener todos,
+    /// preferencias, actualizaciones e idioma.
+    fn entradas_generales(&self, v: &mut Vec<EntradaPaleta>) {
         v.extend([
             entrada(
                 t("Agregar carpeta", "Add folder").into(),
@@ -318,19 +192,23 @@ impl Panel {
                 AccionPaleta::Idioma(None),
             ));
         }
+    }
 
-        for p in self
-            .proyectos
-            .iter()
-            .filter(|p| Some(p.id) != self.seleccionado)
-        {
-            acciones_de(p, false, &mut v);
+    /// Vuelve a calcular lo que muestra la paleta abierta.
+    pub(super) fn refrescar_paleta(&mut self, cx: &Context<Self>) {
+        if self.paleta.is_some() {
+            let resultados = self.resultados_paleta(cx).into();
+            if let Some(paleta) = &mut self.paleta {
+                paleta.resultados = resultados;
+                paleta.elegido = paleta
+                    .elegido
+                    .min(paleta.resultados.len().saturating_sub(1));
+            }
         }
-        v
     }
 
     /// Las entradas que encajan con lo escrito, de la que más a la que menos.
-    pub(super) fn resultados_paleta(&self, cx: &Context<Self>) -> Vec<Resultado> {
+    fn resultados_paleta(&self, cx: &Context<Self>) -> Vec<Resultado> {
         let consulta = self.campo_paleta.read(cx).texto().trim().to_string();
         let mut con_puntos: Vec<(i32, Resultado)> = self
             .entradas_paleta()
@@ -362,11 +240,13 @@ impl Panel {
         self.paleta = Some(Paleta {
             elegido: 0,
             scroll: UniformListScrollHandle::new(),
+            resultados: Default::default(),
         });
         self.campo_paleta.update(cx, |c, cx| {
             c.poner_texto("", cx);
             c.enfocar(window, cx);
         });
+        self.refrescar_paleta(cx);
         cx.notify();
     }
 
@@ -377,10 +257,10 @@ impl Panel {
     }
 
     fn mover_en_paleta(&mut self, paso: isize, cx: &mut Context<Self>) {
-        let total = self.resultados_paleta(cx).len();
         let Some(paleta) = &mut self.paleta else {
             return;
         };
+        let total = paleta.resultados.len();
         if total == 0 {
             return;
         }
@@ -409,6 +289,7 @@ impl Panel {
     ) {
         match evento {
             EventoCampo::Cambio => {
+                self.refrescar_paleta(cx);
                 if let Some(paleta) = &mut self.paleta {
                     paleta.elegido = 0;
                     paleta.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -425,7 +306,8 @@ impl Panel {
         }
     }
 
-    /// Cierra la paleta y hace lo que dice la entrada `indice` de los resultados.
+    /// Cierra la paleta y hace lo que dice la entrada `indice` de los resultados
+    /// a la vista.
     pub(super) fn ejecutar_paleta(
         &mut self,
         indice: usize,
@@ -433,10 +315,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         let Some(accion) = self
-            .resultados_paleta(cx)
-            .into_iter()
-            .nth(indice)
-            .map(|r| r.entrada.accion)
+            .paleta
+            .as_ref()
+            .and_then(|p| p.resultados.get(indice))
+            .map(|r| r.entrada.accion.clone())
         else {
             return;
         };
@@ -481,4 +363,147 @@ impl Panel {
             }
         }
     }
+}
+
+fn entrada(
+    titulo: String,
+    detalle: &str,
+    teclas: Option<&'static str>,
+    icono: &'static str,
+    accion: AccionPaleta,
+) -> EntradaPaleta {
+    EntradaPaleta {
+        titulo,
+        detalle: detalle.to_string().into(),
+        teclas,
+        proyecto: None,
+        icono,
+        accion,
+    }
+}
+
+/// Ejecutar o detener, reiniciar y abrir en el navegador. Las teclas solo se
+/// muestran para el proyecto a la vista (`actual`), que es al que van.
+fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
+    let nombre = p.nombre();
+    let teclas = |t| actual.then_some(t);
+    if p.corriendo() || p.esperando() {
+        v.push(entrada(
+            tr!("Detener {nombre}", "Stop {nombre}"),
+            t(
+                "Ctrl C al proceso; si no sale, se fuerza",
+                "Ctrl C to the process; forced if it doesn't exit",
+            ),
+            teclas("⇧ F5"),
+            "■",
+            AccionPaleta::Detener(p.id),
+        ));
+    } else if let Some(comando) = p.comando_activo() {
+        v.push(entrada(
+            tr!("Ejecutar {nombre}", "Run {nombre}"),
+            comando,
+            teclas("F5"),
+            "▶",
+            AccionPaleta::Ejecutar(p.id),
+        ));
+    }
+    if p.corriendo() {
+        v.push(entrada(
+            tr!("Reiniciar {nombre}", "Restart {nombre}"),
+            p.comando_activo().unwrap_or(""),
+            teclas("Ctrl R"),
+            "↻",
+            AccionPaleta::Reiniciar(p.id),
+        ));
+        if let Some(url) = p.direccion() {
+            v.push(entrada(
+                tr!(
+                    "Abrir {nombre} en el navegador",
+                    "Open {nombre} in the browser"
+                ),
+                sin_esquema(&url),
+                None,
+                "↗",
+                AccionPaleta::Navegador(url.clone()),
+            ));
+        }
+    }
+}
+
+/// Lo que se puede hacer con el proyecto a la vista.
+fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
+    if let (Some(Some(puerto)), Some(d)) = (p.puerto_ocupado, &p.dueno_puerto) {
+        v.push(entrada(
+            tr!("Liberar el puerto {puerto}", "Free port {puerto}"),
+            &tr!(
+                "Cierra {} (pid {}) y vuelve a ejecutar",
+                "Closes {} (pid {}) and runs again",
+                d.nombre,
+                d.pid
+            ),
+            None,
+            "⚡",
+            AccionPaleta::LiberarPuerto(p.id),
+        ));
+    }
+    acciones_de(p, true, v);
+    let ruta = ruta_corta(&p.ruta);
+    v.extend([
+        entrada(
+            t("Abrir en el editor", "Open in the editor").into(),
+            &ruta,
+            Some("Ctrl E"),
+            "✎",
+            AccionPaleta::Abrir(Abrir::Editor),
+        ),
+        entrada(
+            t("Abrir una terminal", "Open a terminal").into(),
+            &ruta,
+            Some("Ctrl T"),
+            ">_",
+            AccionPaleta::Abrir(Abrir::Terminal),
+        ),
+        entrada(
+            t("Abrir la carpeta", "Open the folder").into(),
+            &ruta,
+            None,
+            "▤",
+            AccionPaleta::Abrir(Abrir::Carpeta),
+        ),
+        entrada(
+            t("Ajustes del proyecto", "Project settings").into(),
+            t(
+                "Nombre, variables de entorno, reinicio automático",
+                "Name, environment variables, automatic restart",
+            ),
+            Some("Ctrl ,"),
+            "⚙",
+            AccionPaleta::Ajustes,
+        ),
+        entrada(
+            t("Ir al siguiente error", "Go to the next error").into(),
+            t("En la salida del proyecto", "In the project output"),
+            Some("F8"),
+            "⚠",
+            AccionPaleta::SiguienteError,
+        ),
+        entrada(
+            t("Limpiar la salida", "Clear the output").into(),
+            t("Vacía el registro del proyecto", "Empties the project log"),
+            Some("Ctrl L"),
+            "⌫",
+            AccionPaleta::Limpiar,
+        ),
+        entrada(
+            t(
+                "Guardar la salida en un archivo",
+                "Save the output to a file",
+            )
+            .into(),
+            t("Como texto, en un .log", "As text, in a .log"),
+            Some("Ctrl S"),
+            "⤓",
+            AccionPaleta::Exportar,
+        ),
+    ]);
 }

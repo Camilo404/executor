@@ -19,12 +19,26 @@ pub fn en_path(nombre: &str) -> Option<PathBuf> {
 
 /// La ruta, si es un ejecutable; en Windows, también con las extensiones de `PATHEXT`.
 fn ejecutable(ruta: PathBuf) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        // Con permiso de ejecución: un archivo cualquiera con el mismo nombre
+        // en una carpeta anterior del PATH no tapa al programa.
+        use std::os::unix::fs::PermissionsExt;
+        let ejecutable =
+            fs::metadata(&ruta).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        ejecutable.then_some(ruta)
+    }
+    #[cfg(not(unix))]
+    con_pathext(ruta)
+}
+
+/// En Windows, la ruta tal cual si ya trae una extensión de `PATHEXT`, o con
+/// la primera de ellas que exista.
+#[cfg(not(unix))]
+fn con_pathext(ruta: PathBuf) -> Option<PathBuf> {
     // `symlink_metadata`: los alias de la Microsoft Store (`wt.exe`) son
     // enlaces que no se pueden abrir, pero sí ejecutar.
     let es_archivo = |r: &Path| fs::symlink_metadata(r).is_ok_and(|m| !m.is_dir());
-    if !cfg!(windows) {
-        return es_archivo(&ruta).then_some(ruta);
-    }
     let extensiones = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     let extensiones: Vec<&str> = extensiones.split(';').filter(|e| !e.is_empty()).collect();
     // Con una extensión ejecutable ya puesta, vale tal cual. Sin ella no: junto
@@ -155,25 +169,31 @@ const TERMINALES: &[&str] = &[
 #[cfg(windows)]
 const TERMINALES: &[&str] = &["wt", "pwsh", "powershell", "cmd"];
 
+/// Un programa con sus argumentos, de una variable de entorno (`$TERMINAL`,
+/// `$EDITOR`…), si el programa está instalado.
+fn programa_de_env(variable: &str) -> Option<Vec<String>> {
+    let valor = env::var(variable).ok()?;
+    let partes: Vec<String> = valor.split_whitespace().map(String::from).collect();
+    en_path(partes.first()?)?;
+    Some(partes)
+}
+
 /// Terminal del usuario: `$TERMINAL` o la primera conocida.
-fn terminal() -> Option<Vec<String>> {
-    if let Ok(t) = env::var("TERMINAL") {
-        let partes: Vec<String> = t.split_whitespace().map(String::from).collect();
-        if partes.first().is_some_and(|p| en_path(p).is_some()) {
-            return Some(partes);
-        }
-    }
-    TERMINALES
-        .iter()
-        .find(|t| en_path(t).is_some())
-        .map(|t| vec![t.to_string()])
+fn terminal() -> Result<Vec<String>, String> {
+    programa_de_env("TERMINAL")
+        .or_else(|| {
+            TERMINALES
+                .iter()
+                .find(|t| en_path(t).is_some())
+                .map(|t| vec![t.to_string()])
+        })
+        .ok_or_else(|| {
+            crate::idioma::t("No se encontró ninguna terminal", "No terminal found").into()
+        })
 }
 
 pub fn abrir_terminal(dir: &Path) -> Result<(), String> {
-    let partes = terminal().ok_or(crate::idioma::t(
-        "No se encontró ninguna terminal",
-        "No terminal found",
-    ))?;
+    let partes = terminal()?;
     let mut args = partes[1..].to_vec();
     let consola = match nombre_programa(&partes[0]).as_str() {
         // Windows Terminal abre en la carpeta de su perfil si no se le dice otra.
@@ -189,10 +209,7 @@ pub fn abrir_terminal(dir: &Path) -> Result<(), String> {
 
 /// Ejecuta `programa args` dentro de una terminal nueva.
 pub fn en_terminal(dir: &Path, comando: &[String]) -> Result<(), String> {
-    let partes = terminal().ok_or(crate::idioma::t(
-        "No se encontró ninguna terminal",
-        "No terminal found",
-    ))?;
+    let partes = terminal()?;
     let mut args = partes[1..].to_vec();
     match nombre_programa(&partes[0]).as_str() {
         // Entienden el comando suelto.
@@ -247,26 +264,19 @@ enum Salto {
 /// Editor a usar: `$EXECUTOR_EDITOR`, un editor gráfico instalado o
 /// `$VISUAL`/`$EDITOR` dentro de una terminal.
 fn editor() -> Option<(Vec<String>, Salto, bool)> {
-    if let Ok(e) = env::var("EXECUTOR_EDITOR") {
-        let partes: Vec<String> = e.split_whitespace().map(String::from).collect();
-        if partes.first().is_some_and(|p| en_path(p).is_some()) {
-            let salto = salto_de(&partes[0]);
-            let terminal = matches!(salto, Salto::Mas);
-            return Some((partes, salto, terminal));
-        }
+    // Uno que no está en `EDITORES` se abre como `nvim`: en una terminal, con `+línea`.
+    if let Some(partes) = programa_de_env("EXECUTOR_EDITOR") {
+        let salto = salto_de(&partes[0]);
+        let terminal = matches!(salto, Salto::Mas);
+        return Some((partes, salto, terminal));
     }
     if let Some((nombre, salto)) = EDITORES.iter().find(|(e, _)| en_path(e).is_some()) {
         return Some((vec![nombre.to_string()], *salto, false));
     }
-    for var in ["VISUAL", "EDITOR"] {
-        if let Ok(e) = env::var(var) {
-            let partes: Vec<String> = e.split_whitespace().map(String::from).collect();
-            if partes.first().is_some_and(|p| en_path(p).is_some()) {
-                return Some((partes, Salto::Mas, true));
-            }
-        }
-    }
-    None
+    ["VISUAL", "EDITOR"]
+        .into_iter()
+        .find_map(programa_de_env)
+        .map(|partes| (partes, Salto::Mas, true))
 }
 
 fn salto_de(programa: &str) -> Salto {
@@ -333,7 +343,7 @@ pub fn ruta_con_linea(texto: &str) -> (&str, Option<u32>, Option<u32>) {
 
 /// Resuelve una ruta vista en el registro contra la carpeta del proyecto.
 pub fn resolver_ruta(dir: &Path, texto: &str) -> Option<PathBuf> {
-    let texto = texto.trim_start_matches("file://");
+    let texto = texto.strip_prefix("file://").unwrap_or(texto);
     // `file:///C:/…` en Windows: la barra antes de la unidad sobra.
     let texto = match texto.strip_prefix('/') {
         Some(resto) if cfg!(windows) && es_unidad(resto) => resto,

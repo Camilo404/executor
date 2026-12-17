@@ -89,7 +89,7 @@ impl Panel {
             }
             p.comando = Some(linea);
         }
-        self.guardar();
+        self.guardar(cx);
         self.cerrar_formulario(window, cx);
     }
 
@@ -100,7 +100,7 @@ impl Panel {
                 p.comando = None;
             }
         }
-        self.guardar();
+        self.guardar(cx);
         cx.notify();
     }
 
@@ -195,14 +195,13 @@ impl Panel {
                 OpcionProyecto::Reinicio => {
                     p.reinicio_automatico = !p.reinicio_automatico;
                     if !p.reinicio_automatico && p.esperando() {
-                        p._reintento = None;
-                        p.estado = Estado::Detenido;
+                        p.cancelar_reintento();
                     }
                 }
                 OpcionProyecto::AlAbrir => p.al_abrir = !p.al_abrir,
             }
         }
-        self.guardar();
+        self.guardar(cx);
         cx.notify();
     }
 }

@@ -149,7 +149,7 @@ impl Panel {
             )
         };
         self.avisar(texto, TipoAviso::Info, cx);
-        self.guardar();
+        self.guardar(cx);
     }
 
     /// Guarda el registro en un archivo que elige la persona.
@@ -165,21 +165,17 @@ impl Panel {
             );
             return;
         }
+        // Todo el registro, sin el filtro de la vista (a diferencia de copiar).
         let horas = self.preferencias.horas;
-        let mut texto = p
-            .registro
-            .lineas()
-            .iter()
-            .map(|l| {
-                if horas {
-                    format!("{}  {}", l.hora, l.texto)
-                } else {
-                    l.texto.to_string()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        texto.push('\n');
+        let mut texto = String::new();
+        for l in p.registro.lineas() {
+            if horas {
+                texto.push_str(&l.hora);
+                texto.push_str("  ");
+            }
+            texto.push_str(&l.texto);
+            texto.push('\n');
+        }
         let nombre = format!(
             "{}-{}.log",
             // Sin los caracteres que Windows no admite en un nombre de archivo.
@@ -198,7 +194,13 @@ impl Panel {
                 Ok(Err(_)) => carpeta.join(&nombre),
                 _ => return,
             };
-            let resultado = std::fs::write(&ruta, texto);
+            let (ruta, resultado) = cx
+                .background_executor()
+                .spawn(async move {
+                    let resultado = std::fs::write(&ruta, texto);
+                    (ruta, resultado)
+                })
+                .await;
             this.update(cx, |this, cx| match resultado {
                 Ok(()) => this.avisar(
                     tr!(

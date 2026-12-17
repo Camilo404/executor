@@ -200,12 +200,11 @@ impl Panel {
         });
         let ocupado = p.puerto_ocupado.map(|puerto| {
             // Si el dueño es otro proyecto de la lista, se dice cuál.
-            let otro = p.dueno_puerto.as_ref().and_then(|d| {
-                self.proyectos
-                    .iter()
-                    .find(|q| q.pgid.is_some() && q.pgid == d.grupo)
-                    .map(|q| q.nombre())
-            });
+            let otro = p
+                .dueno_puerto
+                .as_ref()
+                .and_then(|d| self.proyecto_del_grupo(d.grupo))
+                .map(|q| q.nombre());
             let quien = match (&p.dueno_puerto, &otro) {
                 (_, Some(nombre)) => tr!(
                     "lo tiene «{nombre}», en Executor",
@@ -298,7 +297,7 @@ impl Panel {
             // CPU sobre un mínimo del 20 % (o su máximo, si lo pasa), para que se vea
             // la actividad sin que el ruido parezca un pico; memoria entre su
             // mínimo y su máximo, para que se note si crece. Si casi no cambia,
-            // la gráfica queda plana a media altura.
+            // (o nada, si todo es 0) la gráfica queda plana a media altura.
             let tope_cpu = m.historial.iter().map(|(c, _)| *c).fold(20., f32::max);
             let cpus: Vec<f32> = m.historial.iter().map(|(c, _)| c / tope_cpu).collect();
             let memorias: Vec<f32> = {
@@ -308,7 +307,7 @@ impl Panel {
                 m.historial
                     .iter()
                     .map(|(_, b)| {
-                        if rango < maximo * 0.02 {
+                        if rango <= maximo * 0.02 {
                             0.5
                         } else {
                             0.25 + 0.75 * (*b as f32 - minimo) / rango

@@ -53,6 +53,14 @@ impl Deteccion {
         }
     }
 
+    /// Para los detectores de tareas genéricos (make, just…): nombran la
+    /// herramienta solo si ningún detector anterior reconoció el proyecto.
+    fn tecnologia_si_no_hay(&mut self, nombre: &str) {
+        if self.tecnologias.is_empty() {
+            self.tecnologia(nombre);
+        }
+    }
+
     fn comando(&mut self, etiqueta: impl Into<String>, linea: impl Into<String>) {
         let linea = linea.into();
         if !self.comandos.iter().any(|c| c.linea == linea) {
@@ -105,39 +113,64 @@ pub fn detectar(dir: &Path) -> Deteccion {
 
 // ---------------------------------------------------------------- utilidades
 
+/// Lee un archivo de texto sin la marca de orden de bytes (BOM) que le ponen
+/// algunos editores de Windows, y con la que `serde_json` no lo acepta.
+fn leer_texto(ruta: &Path) -> Option<String> {
+    let texto = fs::read_to_string(ruta).ok()?;
+    Some(match texto.strip_prefix('\u{feff}') {
+        Some(sin_bom) => sin_bom.to_owned(),
+        None => texto,
+    })
+}
+
+/// El contenido del primero de estos archivos de `dir` que exista.
+fn leer_primero(dir: &Path, nombres: &[&str]) -> Option<String> {
+    nombres.iter().find_map(|n| leer_texto(&dir.join(n)))
+}
+
 fn leer_json(ruta: &Path) -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(ruta).ok()?).ok()
+    serde_json::from_str(&leer_texto(ruta)?).ok()
+}
+
+/// La carpeta y, si está dentro de un repositorio, las superiores hasta su raíz
+/// (la que tiene `.git`). Sin `.git` no hay raíz conocida: solo la carpeta.
+fn hasta_la_raiz(dir: &Path) -> Vec<&Path> {
+    let mut carpetas = Vec::new();
+    for carpeta in dir.ancestors() {
+        carpetas.push(carpeta);
+        if carpeta.join(".git").exists() {
+            return carpetas;
+        }
+    }
+    vec![dir]
+}
+
+/// Las entradas de `dir` que cumplen `filtro`, ordenadas.
+fn entradas(dir: &Path, filtro: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut rutas: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| filtro(p))
+        .collect();
+    rutas.sort();
+    rutas
 }
 
 fn subcarpetas(dir: &Path) -> Vec<PathBuf> {
-    let mut carpetas: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.is_dir()
-                && !nombre_de(p).starts_with('.')
-                && !matches!(
-                    nombre_de(p).as_str(),
-                    "node_modules" | "bin" | "obj" | "target"
-                )
-        })
-        .collect();
-    carpetas.sort();
-    carpetas
+    entradas(dir, |p| {
+        let nombre = nombre_de(p);
+        p.is_dir()
+            && !nombre.starts_with('.')
+            && !matches!(nombre.as_str(), "node_modules" | "bin" | "obj" | "target")
+    })
 }
 
 fn archivos_con_extension(dir: &Path, extension: &str) -> Vec<PathBuf> {
-    let mut archivos: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == extension))
-        .collect();
-    archivos.sort();
-    archivos
+    entradas(dir, |p| {
+        p.is_file() && p.extension().is_some_and(|e| e == extension)
+    })
 }
 
 fn nombre_de(ruta: &Path) -> String {

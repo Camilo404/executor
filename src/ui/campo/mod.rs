@@ -309,21 +309,41 @@ impl Campo {
         }
     }
 
-    fn copiar(&mut self, _: &Copiar, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.seleccion.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.texto[self.seleccion.clone()].to_string(),
-            ));
+    /// Copia la selección; `false` si no había nada seleccionado.
+    fn copiar_seleccion(&self, cx: &mut Context<Self>) -> bool {
+        if self.seleccion.is_empty() {
+            return false;
         }
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            self.texto[self.seleccion.clone()].to_string(),
+        ));
+        true
+    }
+
+    fn copiar(&mut self, _: &Copiar, _: &mut Window, cx: &mut Context<Self>) {
+        self.copiar_seleccion(cx);
     }
 
     fn cortar(&mut self, _: &Cortar, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.seleccion.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.texto[self.seleccion.clone()].to_string(),
-            ));
+        if self.copiar_seleccion(cx) {
             self.replace_text_in_range(None, "", w, cx)
         }
+    }
+
+    /// Pone `nuevo` en lugar de `rango` (en UTF-16, como lo da el sistema), o
+    /// del texto marcado por el IME, o de la selección. Devuelve el rango
+    /// reemplazado, en bytes.
+    fn empalmar(&mut self, rango: Option<&Range<usize>>, nuevo: &str) -> Range<usize> {
+        let rango = rango
+            .map(|r| self.rango_desde_utf16(r))
+            .or(self.marcado.clone())
+            .unwrap_or(self.seleccion.clone());
+        let mut texto = String::with_capacity(self.texto.len() - rango.len() + nuevo.len());
+        texto.push_str(&self.texto[..rango.start]);
+        texto.push_str(nuevo);
+        texto.push_str(&self.texto[rango.end..]);
+        self.texto = texto.into();
+        rango
     }
 
     fn al_pulsar(&mut self, ev: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
@@ -555,13 +575,7 @@ impl EntityInputHandler for Campo {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rango = rango
-            .as_ref()
-            .map(|r| self.rango_desde_utf16(r))
-            .or(self.marcado.clone())
-            .unwrap_or(self.seleccion.clone());
-        self.texto =
-            (self.texto[0..rango.start].to_owned() + nuevo + &self.texto[rango.end..]).into();
+        let rango = self.empalmar(rango.as_ref(), nuevo);
         let fin = rango.start + nuevo.len();
         self.seleccion = fin..fin;
         self.invertida = false;
@@ -577,13 +591,7 @@ impl EntityInputHandler for Campo {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rango = rango
-            .as_ref()
-            .map(|r| self.rango_desde_utf16(r))
-            .or(self.marcado.clone())
-            .unwrap_or(self.seleccion.clone());
-        self.texto =
-            (self.texto[0..rango.start].to_owned() + nuevo + &self.texto[rango.end..]).into();
+        let rango = self.empalmar(rango.as_ref(), nuevo);
         self.marcado = (!nuevo.is_empty()).then(|| rango.start..rango.start + nuevo.len());
         let inicio_utf16 = self.a_utf16(rango.start);
         let largo_utf16 = nuevo.encode_utf16().count();

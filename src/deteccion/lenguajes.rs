@@ -1,27 +1,31 @@
 //! Rust, Go, .NET, Java, PHP, Ruby, Elixir, Dart / Flutter, Zig, Swift y los
 //! generadores de sitios Hugo y Jekyll.
 
-use std::{fs, path::Path};
+use std::path::{Path, PathBuf};
 
-use super::{Deteccion, archivos_con_extension, citar, nombre_de, ruta_shell, subcarpetas};
+use super::{
+    Deteccion, archivos_con_extension, citar, leer_primero, leer_texto, nombre_de, ruta_shell,
+    subcarpetas,
+};
 
 // ---------------------------------------------------------------- Rust, Go
 
 pub(super) fn rust(dir: &Path, d: &mut Deteccion) {
-    if !dir.join("Cargo.toml").is_file() {
+    let Some(manifiesto) = leer_texto(&dir.join("Cargo.toml")) else {
         return;
-    }
+    };
     d.tecnologia("Rust");
-    // Un workspace virtual no tiene binario propio: `cargo run` fallaría.
-    let manifiesto = fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
-    if manifiesto.contains("[workspace]") && !manifiesto.contains("[package]") {
-        d.comando("cargo test", "cargo test");
-        return;
+    // Un workspace virtual o una biblioteca no tienen binario propio: `cargo
+    // run` fallaría.
+    let binario = manifiesto.contains("[[bin]]")
+        || dir.join("src").join("main.rs").is_file()
+        || dir.join("src").join("bin").is_dir();
+    if binario {
+        if dir.join("Trunk.toml").exists() {
+            d.comando("trunk serve", "trunk serve");
+        }
+        d.comando("cargo run", "cargo run");
     }
-    if dir.join("Trunk.toml").exists() {
-        d.comando("trunk serve", "trunk serve");
-    }
-    d.comando("cargo run", "cargo run");
     d.comando("cargo test", "cargo test");
 }
 
@@ -61,10 +65,21 @@ pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
     if proyectos.is_empty() {
         return;
     }
-    let es_web =
-        |p: &Path| fs::read_to_string(p).is_ok_and(|c| c.contains("Microsoft.NET.Sdk.Web"));
-    proyectos.sort_by_key(|p| !es_web(p));
-    d.tecnologia(if es_web(&proyectos[0]) {
+    // Primero los web; los de pruebas, al final (`dotnet run` no los arranca).
+    let tipo = |p: &PathBuf| {
+        let csproj = leer_texto(p).unwrap_or_default();
+        if csproj.contains("Microsoft.NET.Sdk.Web") {
+            0
+        } else if csproj.contains("Microsoft.NET.Test.Sdk")
+            || csproj.contains("<IsTestProject>true")
+        {
+            2
+        } else {
+            1
+        }
+    };
+    proyectos.sort_by_cached_key(tipo);
+    d.tecnologia(if tipo(&proyectos[0]) == 0 {
         "ASP.NET Core"
     } else {
         ".NET"
@@ -92,14 +107,8 @@ pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
 }
 
 pub(super) fn java(dir: &Path, d: &mut Deteccion) {
-    if let Ok(pom) = fs::read_to_string(dir.join("pom.xml")) {
-        // En Windows el envoltorio es `mvnw.cmd`; cmd lo encuentra como `.\mvnw`.
-        let envoltorio = if cfg!(windows) { "mvnw.cmd" } else { "mvnw" };
-        let mvn = if dir.join(envoltorio).exists() {
-            ruta_shell(&[".", "mvnw"])
-        } else {
-            "mvn".into()
-        };
+    if let Some(pom) = leer_texto(&dir.join("pom.xml")) {
+        let mvn = envoltorio(dir, "mvnw", "mvnw.cmd", "mvn");
         if pom.contains("spring-boot") {
             d.tecnologia("Spring Boot");
             d.comando("spring-boot:run", format!("{mvn} spring-boot:run"));
@@ -109,20 +118,8 @@ pub(super) fn java(dir: &Path, d: &mut Deteccion) {
         d.comando("mvn test", format!("{mvn} test"));
         return;
     }
-    let gradle = ["build.gradle", "build.gradle.kts"]
-        .iter()
-        .find_map(|f| fs::read_to_string(dir.join(f)).ok());
-    if let Some(gradle) = gradle {
-        let envoltorio = if cfg!(windows) {
-            "gradlew.bat"
-        } else {
-            "gradlew"
-        };
-        let cmd = if dir.join(envoltorio).exists() {
-            ruta_shell(&[".", "gradlew"])
-        } else {
-            "gradle".into()
-        };
+    if let Some(gradle) = leer_primero(dir, &["build.gradle", "build.gradle.kts"]) {
+        let cmd = envoltorio(dir, "gradlew", "gradlew.bat", "gradle");
         if gradle.contains("org.springframework.boot") {
             d.tecnologia("Spring Boot");
             d.comando("bootRun", format!("{cmd} bootRun"));
@@ -130,6 +127,20 @@ pub(super) fn java(dir: &Path, d: &mut Deteccion) {
             d.tecnologia("Gradle");
             d.comando("run", format!("{cmd} run"));
         }
+    }
+}
+
+/// El envoltorio del proyecto (`./mvnw`, `./gradlew`) si lo trae, o el
+/// programa instalado. En Windows el envoltorio es `mvnw.cmd` o `gradlew.bat`, y
+/// cmd lo encuentra como `.\mvnw`.
+fn envoltorio(dir: &Path, unix: &str, windows: &str, global: &str) -> String {
+    if dir
+        .join(if cfg!(windows) { windows } else { unix })
+        .exists()
+    {
+        ruta_shell(&[".", unix])
+    } else {
+        global.into()
     }
 }
 
@@ -172,7 +183,7 @@ pub(super) fn ruby(dir: &Path, d: &mut Deteccion) {
 // ---------------------------------------------------------------- otros lenguajes
 
 pub(super) fn elixir(dir: &Path, d: &mut Deteccion) {
-    let Ok(mix) = fs::read_to_string(dir.join("mix.exs")) else {
+    let Some(mix) = leer_texto(&dir.join("mix.exs")) else {
         return;
     };
     if mix.contains(":phoenix") {
@@ -186,7 +197,7 @@ pub(super) fn elixir(dir: &Path, d: &mut Deteccion) {
 }
 
 pub(super) fn flutter(dir: &Path, d: &mut Deteccion) {
-    let Ok(pubspec) = fs::read_to_string(dir.join("pubspec.yaml")) else {
+    let Some(pubspec) = leer_texto(&dir.join("pubspec.yaml")) else {
         return;
     };
     if pubspec.contains("flutter:") {
@@ -230,7 +241,7 @@ pub(super) fn hugo(dir: &Path, d: &mut Deteccion) {
 }
 
 pub(super) fn jekyll(dir: &Path, d: &mut Deteccion) {
-    let usa_jekyll = fs::read_to_string(dir.join("Gemfile")).is_ok_and(|g| g.contains("jekyll"));
+    let usa_jekyll = leer_texto(&dir.join("Gemfile")).is_some_and(|g| g.contains("jekyll"));
     if dir.join("_config.yml").is_file() && usa_jekyll {
         d.tecnologia("Jekyll");
         d.comando("jekyll serve", "bundle exec jekyll serve --livereload");
@@ -350,5 +361,36 @@ mod tests {
     fn workspace_de_cargo_solo_ofrece_test() {
         let dir = carpeta(&[("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n")]);
         assert_eq!(lineas(&detectar(dir.path())), ["cargo test"]);
+    }
+
+    #[test]
+    fn biblioteca_de_rust_no_ofrece_cargo_run() {
+        let lib = carpeta(&[("Cargo.toml", "[package]"), ("src/lib.rs", "")]);
+        assert_eq!(lineas(&detectar(lib.path())), ["cargo test"]);
+        let bins = carpeta(&[("Cargo.toml", "[package]\n[[bin]]\nname = \"x\"\n")]);
+        assert_eq!(lineas(&detectar(bins.path())), ["cargo run", "cargo test"]);
+    }
+
+    #[test]
+    fn dotnet_deja_el_proyecto_de_pruebas_al_final() {
+        let dir = carpeta(&[
+            (
+                "src/Alfa.Tests/Alfa.Tests.csproj",
+                "<PackageReference Include=\"Microsoft.NET.Test.Sdk\" />",
+            ),
+            (
+                "src/Zeta/Zeta.csproj",
+                "<Project Sdk=\"Microsoft.NET.Sdk\">",
+            ),
+        ]);
+        let d = detectar(dir.path());
+        assert_eq!(d.tecnologias, [".NET"]);
+        assert_eq!(
+            lineas(&d),
+            [
+                "dotnet watch run --project src/Zeta/Zeta.csproj",
+                "dotnet watch run --project src/Alfa.Tests/Alfa.Tests.csproj"
+            ]
+        );
     }
 }

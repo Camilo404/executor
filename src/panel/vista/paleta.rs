@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use super::indicador_estado;
-use crate::panel::{Panel, paleta::Resultado};
+use crate::panel::{Panel, modelo::Resultado};
 use crate::ui::{alfa, avatar, color, sombra_tarjeta, tecla};
 use crate::{idioma::t, tr};
 
@@ -17,10 +17,15 @@ const ALTO_FILA: f32 = 40.;
 const FILAS_VISIBLES: usize = 9;
 
 impl Panel {
-    pub(super) fn paleta(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn paleta(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        // Al día con el estado de los proyectos, y una sola vez por dibujo.
+        self.refrescar_paleta(cx);
         let paleta = self.paleta.as_ref()?;
-        let resultados = self.resultados_paleta(cx);
-        let total = resultados.len();
+        let total = paleta.resultados.len();
         let consulta = self.campo_paleta.read(cx).texto().trim().to_string();
         let enfocado = self.campo_paleta.read(cx).enfocado(window);
 
@@ -128,14 +133,18 @@ impl Panel {
     }
 
     fn filas_paleta(&mut self, rango: Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
-        let elegido = self.paleta.as_ref().map_or(0, |p| p.elegido);
-        self.resultados_paleta(cx)
-            .into_iter()
+        let Some(paleta) = &self.paleta else {
+            return Vec::new();
+        };
+        let elegido = paleta.elegido;
+        paleta
+            .resultados
+            .iter()
             .enumerate()
             .skip(rango.start)
             .take(rango.len())
             .map(|(i, r)| {
-                fila_paleta(i, &r, i == elegido)
+                fila_paleta(i, r, i == elegido)
                     .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                         this.elegir_en_paleta(i, cx)
                     }))

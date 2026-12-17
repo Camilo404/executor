@@ -27,7 +27,7 @@ fn main() {
         cx.set_app_identity("executor", "Executor");
         ui::campo::registrar_atajos(cx);
         panel::registrar_atajos(cx);
-        let config = config::cargar();
+        let (config, config_apartada) = config::cargar();
         idioma::poner(
             config
                 .preferencias
@@ -55,6 +55,9 @@ fn main() {
                 cx.new(|cx| {
                     let mut panel = panel::Panel::new(config, window, cx);
                     panel.avisar_huerfanos(huerfanos, cx);
+                    if let Some(ruta) = config_apartada {
+                        panel.avisar_config_apartada(&ruta, cx);
+                    }
                     panel
                 })
             },

@@ -224,7 +224,13 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
     let destino = dir.join(&release.paquete.nombre);
     // Se baja aparte y se renombra al final: nunca queda un paquete a medias.
     let parcial = dir.join(format!(".{}.parcial", release.paquete.nombre));
-    let salida = curl()
+    let mut comando = curl();
+    // Solo HTTPS, también tras las redirecciones de GitHub. Al probar con
+    // `EXECUTOR_RELEASES`, el paquete puede ser un `file://`.
+    if url_releases().is_none() {
+        comando.args(["--proto", "=https", "--proto-redir", "=https"]);
+    }
+    let salida = comando
         .args(["-fsSL", "--max-time", "600", "-o"])
         .arg(&parcial)
         .arg(&release.paquete.url)
@@ -255,7 +261,7 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
 }
 
 fn sha256(ruta: &Path) -> Result<String, String> {
-    use std::io::Read;
+    use std::{fmt::Write as _, io::Read};
     let no_se_pudo = || -> String {
         t(
             "No se pudo comprobar el paquete",
@@ -273,7 +279,11 @@ fn sha256(ruta: &Path) -> Result<String, String> {
             Err(_) => return Err(no_se_pudo()),
         }
     }
-    Ok(suma.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    let mut hex = String::with_capacity(64);
+    for b in suma.finalize() {
+        let _ = write!(hex, "{b:02x}");
+    }
+    Ok(hex)
 }
 
 /// `curl`, sin la ventana de consola que Windows le abriría a un programa de

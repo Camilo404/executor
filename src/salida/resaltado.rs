@@ -283,7 +283,11 @@ fn palabras(m: &mut Marcas) {
         if palabra.is_empty() {
             continue;
         }
-        let es_primera = std::mem::take(&mut primera);
+        // Un prefijo ya marcado (una hora) o una etiqueta (`[0]`, `[web]` de
+        // concurrently o turbo) no cuenta como primera palabra.
+        let prefijo = !m.libre(inicio) || palabra.starts_with('[');
+        let es_primera = primera && !prefijo;
+        primera &= prefijo;
         let negada = matches!(anterior, "0" | "no" | "No" | "without" | "sin");
         anterior = palabra;
 
@@ -472,6 +476,16 @@ mod tests {
                 ("v0.1.0", Clase::Numero),
                 ("/home/x/executor", Clase::Ruta),
             ]
+        );
+    }
+
+    #[test]
+    fn progreso_tras_una_etiqueta() {
+        assert_eq!(
+            clases("[0] Compiling api v1.2.0")
+                .into_iter()
+                .find(|(t, _)| *t == "Compiling"),
+            Some(("Compiling", Clase::Exito))
         );
     }
 

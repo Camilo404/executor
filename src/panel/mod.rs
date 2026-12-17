@@ -273,24 +273,29 @@ impl Panel {
         self.proyectos.iter_mut().find(|p| p.id == id)
     }
 
+    /// El proyecto cuyo proceso es el grupo `grupo`.
+    fn proyecto_del_grupo(&self, grupo: Option<i32>) -> Option<&Proyecto> {
+        grupo.and_then(|g| self.proyectos.iter().find(|p| p.pgid == Some(g)))
+    }
+
     fn actual(&self) -> Option<&Proyecto> {
         self.seleccionado.and_then(|id| self.proyecto(id))
     }
 
-    fn guardar(&mut self) {
+    fn guardar(&mut self, cx: &mut Context<Self>) {
         let config = Config {
             proyectos: self.proyectos.iter().map(Proyecto::guardado).collect(),
             preferencias: self.preferencias.clone(),
         };
         if let Err(e) = config::guardar(&config) {
-            self.aviso = Some(Aviso {
-                texto: crate::tr!(
+            self.avisar(
+                crate::tr!(
                     "No se pudo guardar la configuración: {e}",
                     "Could not save the settings: {e}"
-                )
-                .into(),
-                tipo: TipoAviso::Alerta,
-            });
+                ),
+                TipoAviso::Alerta,
+                cx,
+            );
         }
     }
 
@@ -317,7 +322,7 @@ impl Panel {
             (Some(_), Idioma::Ingles) => "The interface is now in English",
         };
         self.avisar(texto, TipoAviso::Exito, cx);
-        self.guardar();
+        self.guardar(cx);
     }
 
     /// Guarda dentro de un momento, para no escribir a cada tecla.
@@ -326,7 +331,7 @@ impl Panel {
             cx.background_executor()
                 .timer(Duration::from_millis(600))
                 .await;
-            this.update(cx, |this, _| this.guardar()).ok();
+            this.update(cx, |this, cx| this.guardar(cx)).ok();
         }));
     }
 
@@ -404,6 +409,18 @@ impl Panel {
                 "Closed {cuantos} left running by a previous session"
             ),
             TipoAviso::Info,
+            cx,
+        );
+    }
+
+    pub fn avisar_config_apartada(&mut self, ruta: &std::path::Path, cx: &mut Context<Self>) {
+        let ruta = crate::formato::ruta_corta(ruta);
+        self.avisar(
+            crate::tr!(
+                "No se pudo leer la configuración: se apartó en {ruta} y se empieza de cero",
+                "Could not read the settings: moved them to {ruta} and started fresh"
+            ),
+            TipoAviso::Alerta,
             cx,
         );
     }

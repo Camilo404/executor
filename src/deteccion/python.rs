@@ -1,9 +1,9 @@
 //! Python: Django, FastAPI, Flask, Streamlit, scripts de `pyproject` y pytest,
 //! con `uv`, `poetry` o el entorno virtual.
 
-use std::{fs, path::Path};
+use std::path::Path;
 
-use super::{Deteccion, PYTHON, hay_programa, ruta_shell};
+use super::{Deteccion, PYTHON, hay_programa, leer_texto, ruta_shell};
 
 /// Dónde deja los programas un entorno virtual.
 const BIN_VENV: &str = if cfg!(windows) { "Scripts" } else { "bin" };
@@ -12,18 +12,25 @@ const BIN_VENV: &str = if cfg!(windows) { "Scripts" } else { "bin" };
 const VENVS: [&str; 3] = [".venv", "venv", "env"];
 
 pub(super) fn python(dir: &Path, d: &mut Deteccion) {
-    let dependencias = ["requirements.txt", "pyproject.toml", "Pipfile"]
-        .iter()
-        .filter_map(|f| fs::read_to_string(dir.join(f)).ok())
-        .collect::<String>()
-        .to_lowercase();
+    let pyproject = leer_texto(&dir.join("pyproject.toml"));
+    let texto = [
+        leer_texto(&dir.join("requirements.txt")),
+        pyproject.clone(),
+        leer_texto(&dir.join("Pipfile")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n")
+    .to_lowercase();
     let django = dir.join("manage.py").is_file();
-    if dependencias.is_empty() && !django {
+    if texto.is_empty() && !django {
         return;
     }
+    let depende_de = |paquete: &str| menciona(&texto, paquete);
     let py = interprete_python(dir);
     let mut reconocido = false;
-    if dependencias.contains("streamlit") {
+    if depende_de("streamlit") {
         d.tecnologia("Streamlit");
         let archivo = ["streamlit_app.py", "app.py", "main.py"]
             .iter()
@@ -37,7 +44,7 @@ pub(super) fn python(dir: &Path, d: &mut Deteccion) {
         d.comando("runserver", format!("{py} manage.py runserver"));
         reconocido = true;
     }
-    if dependencias.contains("fastapi") {
+    if depende_de("fastapi") {
         d.tecnologia("FastAPI");
         let modulo = [
             ("main.py", "main:app"),
@@ -51,13 +58,14 @@ pub(super) fn python(dir: &Path, d: &mut Deteccion) {
         d.comando("uvicorn", format!("{py} -m uvicorn {modulo} --reload"));
         reconocido = true;
     }
-    if dependencias.contains("flask") {
+    if depende_de("flask") {
         d.tecnologia("Flask");
         d.comando("flask run", format!("{py} -m flask run --debug"));
         reconocido = true;
     }
-    let scripts = fs::read_to_string(dir.join("pyproject.toml"))
-        .map(|t| scripts_pyproject(&t))
+    let scripts = pyproject
+        .as_deref()
+        .map(scripts_pyproject)
         .unwrap_or_default();
     if !reconocido {
         d.tecnologia("Python");
@@ -70,9 +78,18 @@ pub(super) fn python(dir: &Path, d: &mut Deteccion) {
     for script in &scripts {
         d.comando(script.as_str(), comando_script_python(dir, script));
     }
-    if dependencias.contains("pytest") {
+    if depende_de("pytest") {
         d.comando("pytest", format!("{py} -m pytest"));
     }
+}
+
+/// ¿Aparece `paquete` como nombre completo? `flask-cors` no cuenta como
+/// `flask`, pero `flask>=3`, `"flask"`, `fastapi[standard]` o
+/// `[tool.pytest.ini_options]` sí cuentan.
+fn menciona(texto: &str, paquete: &str) -> bool {
+    texto
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .any(|palabra| palabra == paquete)
 }
 
 /// Nombres de `[project.scripts]` (o `[tool.poetry.scripts]`) de un pyproject.toml.
@@ -81,20 +98,20 @@ fn scripts_pyproject(texto: &str) -> Vec<String> {
     let mut nombres = Vec::new();
     for linea in texto.lines().map(str::trim) {
         if linea.starts_with('[') {
-            dentro = matches!(linea, "[project.scripts]" | "[tool.poetry.scripts]");
+            // Puede llevar un comentario detrás: `[project.scripts]  # cli`.
+            let cabecera = linea.split('#').next().unwrap_or_default().trim_end();
+            dentro = matches!(cabecera, "[project.scripts]" | "[tool.poetry.scripts]");
         } else if dentro
             && !linea.starts_with('#')
             && let Some((clave, _)) = linea.split_once('=')
         {
-            {
-                let clave = clave.trim().trim_matches(['"', '\'']);
-                let valido = !clave.is_empty()
-                    && clave
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-                if valido && !nombres.iter().any(|n| n == clave) {
-                    nombres.push(clave.to_string());
-                }
+            let clave = clave.trim().trim_matches(['"', '\'']);
+            let valido = !clave.is_empty()
+                && clave
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+            if valido && !nombres.iter().any(|n| n == clave) {
+                nombres.push(clave.to_string());
             }
         }
     }
@@ -213,5 +230,30 @@ mod tests {
                 format!("{PYTHON} -m pytest")
             ]
         );
+    }
+
+    #[test]
+    fn un_paquete_con_el_nombre_dentro_no_cuenta() {
+        let dir = carpeta(&[
+            (
+                "requirements.txt",
+                "Django>=5\nflask-cors==4\nfastapi[standard]\n",
+            ),
+            ("manage.py", ""),
+        ]);
+        let d = detectar(dir.path());
+        assert_eq!(d.tecnologias, ["Django", "FastAPI"]);
+    }
+
+    #[test]
+    fn cabecera_de_scripts_con_comentario() {
+        let dir = carpeta(&[
+            (
+                "pyproject.toml",
+                "[project.scripts]  # cli\nmi-cli = \"x:main\"\n",
+            ),
+            ("uv.lock", ""),
+        ]);
+        assert_eq!(lineas(&detectar(dir.path())), ["uv run mi-cli"]);
     }
 }

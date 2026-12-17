@@ -11,8 +11,10 @@
 //! cierra, con todo lo que tenga dentro, en cuanto Executor termina.
 
 use std::{
+    fmt::Write as _,
     fs, io,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use crate::sistema;
@@ -56,23 +58,32 @@ fn carpeta() -> Option<PathBuf> {
     )
 }
 
-/// Identifica este arranque del sistema: tras reiniciar, ningún grupo anotado sigue vivo.
-fn arranque() -> String {
-    fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+/// Identifica este arranque del sistema: tras reiniciar, ningún grupo anotado
+/// sigue vivo. No cambia mientras Executor corre: se lee una vez.
+fn arranque() -> &'static str {
+    static ARRANQUE: OnceLock<String> = OnceLock::new();
+    ARRANQUE.get_or_init(|| {
+        fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    })
 }
 
-/// Esta instancia de Executor: pid y momento de arranque.
+/// Esta instancia de Executor: pid y momento de arranque (se lee una vez).
 fn yo() -> (i32, u64) {
-    let pid = std::process::id() as i32;
-    (pid, sistema::grupo_e_inicio(pid).map_or(0, |(_, i)| i))
+    static YO: OnceLock<(i32, u64)> = OnceLock::new();
+    *YO.get_or_init(|| {
+        let pid = std::process::id().cast_signed();
+        (pid, sistema::grupo_e_inicio(pid).map_or(0, |(_, i)| i))
+    })
 }
 
 /// Anota los grupos que esta instancia tiene en marcha; sin ninguno, borra su archivo.
 pub fn anotar(grupos: &[Grupo]) {
-    if let Some(dir) = carpeta() {
-        let _ = anotar_en(&dir, yo(), grupos);
+    if let Some(dir) = carpeta()
+        && let Err(e) = anotar_en(&dir, yo(), grupos)
+    {
+        eprintln!("executor: no se pudieron anotar los procesos en marcha: {e}");
     }
 }
 
@@ -87,7 +98,7 @@ fn anotar_en(dir: &Path, (pid, inicio): (i32, u64), grupos: &[Grupo]) -> io::Res
     fs::create_dir_all(dir)?;
     let mut texto = format!("arranque {}\ndueno {pid} {inicio}\n", arranque());
     for g in grupos {
-        texto.push_str(&format!("grupo {} {}\n", g.pgid, g.inicio));
+        let _ = writeln!(texto, "grupo {} {}", g.pgid, g.inicio);
     }
     // Se escribe aparte y se renombra, para que nunca quede a medias.
     let temporal = dir.join(format!(".{pid}.tmp"));
@@ -165,19 +176,19 @@ fn leer(texto: &str) -> Anotado {
     for linea in texto.lines() {
         let mut partes = linea.split_whitespace();
         let clave = partes.next();
-        let mut numeros = partes.filter_map(|p| p.parse::<u64>().ok());
-        let par = (numeros.next(), numeros.next());
+        let mut numeros = partes.clone().map(str::parse::<u64>);
+        let pid = numeros.next().and_then(|n| i32::try_from(n.ok()?).ok());
+        let par = (pid, numeros.next().and_then(Result::ok));
         match (clave, par) {
             (Some("arranque"), _) => {
-                anotado.arranque = linea["arranque".len()..].trim().to_string();
+                anotado.arranque = partes.collect::<Vec<_>>().join(" ");
             }
             (Some("dueno"), (Some(pid), Some(inicio))) => {
-                anotado.dueno = Some((pid as i32, inicio));
+                anotado.dueno = Some((pid, inicio));
             }
-            (Some("grupo"), (Some(pgid), Some(inicio))) => anotado.grupos.push(Grupo {
-                pgid: pgid as i32,
-                inicio,
-            }),
+            (Some("grupo"), (Some(pgid), Some(inicio))) => {
+                anotado.grupos.push(Grupo { pgid, inicio });
+            }
             _ => {}
         }
     }

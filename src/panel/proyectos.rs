@@ -92,7 +92,7 @@ impl Panel {
         if let Some(id) = ultima {
             self.seleccionar(id, cx);
         }
-        self.guardar();
+        self.guardar(cx);
         cx.notify();
     }
 
@@ -157,7 +157,7 @@ impl Panel {
         if self.formulario.as_ref().is_some_and(|f| f.proyecto == id) {
             self.formulario = None;
         }
-        self.guardar();
+        self.guardar(cx);
         if let Some(nombre) = nombre {
             self.avisar(
                 tr!(
@@ -209,7 +209,7 @@ impl Panel {
         if let Some(p) = self.proyecto_mut(id) {
             p.comando = Some(linea);
         }
-        self.guardar();
+        self.guardar(cx);
         cx.notify();
     }
 
@@ -236,7 +236,7 @@ impl Panel {
             };
             self.avisar(texto, TipoAviso::Info, cx);
         }
-        self.guardar();
+        self.guardar(cx);
         cx.notify();
     }
 
@@ -252,7 +252,7 @@ impl Panel {
         }
         let p = self.proyectos.remove(i);
         self.proyectos.insert(j, p);
-        self.guardar();
+        self.guardar(cx);
         cx.notify();
     }
 
@@ -266,7 +266,7 @@ impl Panel {
         let j = i.saturating_add_signed(paso).min(self.proyectos.len() - 1);
         if i != j {
             self.proyectos.swap(i, j);
-            self.guardar();
+            self.guardar(cx);
             cx.notify();
         }
     }

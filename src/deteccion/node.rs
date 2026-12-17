@@ -1,10 +1,10 @@
 //! Node (npm, pnpm, yarn, bun) y Deno.
 
-use std::{fs, path::Path};
+use std::path::Path;
 
 use serde_json::Value;
 
-use super::{Deteccion, citar, leer_json};
+use super::{Deteccion, citar, hasta_la_raiz, leer_json, leer_texto};
 
 const FRAMEWORKS_NODE: &[(&str, &str)] = &[
     ("next", "Next.js"),
@@ -116,28 +116,13 @@ pub(super) fn node(dir: &Path, d: &mut Deteccion) {
 /// Busca `node_modules` en la carpeta y, dentro de un repositorio, en las superiores
 /// (los paquetes de un monorepo suelen tenerlo elevado a la raíz).
 pub(super) fn hay_node_modules(dir: &Path) -> bool {
-    if dir.join("node_modules").exists() {
-        return true;
-    }
-    let hasta_git: Vec<&Path> = dir
-        .ancestors()
-        .scan(false, |fin, c| {
-            if *fin {
-                return None;
-            }
-            *fin = c.join(".git").exists();
-            Some(c)
-        })
-        .collect();
-    // Sin `.git` no hay raíz conocida: no se mira fuera de la carpeta.
-    hasta_git
-        .last()
-        .is_some_and(|raiz| raiz.join(".git").exists())
-        && hasta_git.iter().any(|c| c.join("node_modules").exists())
+    hasta_la_raiz(dir)
+        .iter()
+        .any(|c| c.join("node_modules").exists())
 }
 
 /// Elige el gestor de paquetes por el lockfile, buscando también en las carpetas
-/// superiores para cubrir paquetes dentro de un monorepo.
+/// superiores hasta la raíz del repositorio para cubrir paquetes de un monorepo.
 fn gestor_node(dir: &Path, pkg: &Value) -> &'static str {
     const LOCKFILES: &[(&str, &str)] = &[
         ("pnpm-lock.yaml", "pnpm"),
@@ -146,12 +131,9 @@ fn gestor_node(dir: &Path, pkg: &Value) -> &'static str {
         ("yarn.lock", "yarn"),
         ("package-lock.json", "npm"),
     ];
-    for carpeta in dir.ancestors() {
+    for carpeta in hasta_la_raiz(dir) {
         if let Some((_, gestor)) = LOCKFILES.iter().find(|(f, _)| carpeta.join(f).exists()) {
             return gestor;
-        }
-        if carpeta.join(".git").exists() {
-            break;
         }
     }
     match pkg
@@ -175,8 +157,7 @@ pub(super) fn deno(dir: &Path, d: &mut Deteccion) {
         return;
     };
     // Un `deno.jsonc` con comentarios o un JSON roto igual cuenta como proyecto Deno.
-    let config = fs::read_to_string(&ruta)
-        .ok()
+    let config = leer_texto(&ruta)
         .and_then(|t| serde_json::from_str::<Value>(&quitar_comentarios(&t)).ok())
         .unwrap_or(Value::Null);
     d.tecnologia("Deno");
@@ -229,23 +210,33 @@ fn quitar_comentarios(texto: &str) -> String {
             _ => salida.push(c),
         }
     }
-    // Comas finales antes de `}` o `]`.
-    let mut limpio = String::with_capacity(salida.len());
-    let bytes: Vec<char> = salida.chars().collect();
-    let mut cadena = false;
-    for (i, &c) in bytes.iter().enumerate() {
-        if c == '"' && (i == 0 || bytes[i - 1] != '\\') {
-            cadena = !cadena;
-        }
-        if c == ',' && !cadena {
-            let siguiente = bytes[i + 1..].iter().find(|x| !x.is_whitespace());
-            if matches!(siguiente, Some('}' | ']')) {
-                continue;
+    quitar_comas_finales(&salida)
+}
+
+/// Quita las comas que van justo antes de `}` o `]` (sin contar los blancos),
+/// fuera de las cadenas.
+fn quitar_comas_finales(texto: &str) -> String {
+    let mut salida = String::with_capacity(texto.len());
+    let mut chars = texto.char_indices();
+    let mut en_cadena = false;
+    while let Some((i, c)) = chars.next() {
+        if en_cadena {
+            salida.push(c);
+            if c == '\\' {
+                salida.extend(chars.next().map(|(_, n)| n));
+            } else if c == '"' {
+                en_cadena = false;
             }
+            continue;
         }
-        limpio.push(c);
+        en_cadena = c == '"';
+        let final_ =
+            c == ',' && matches!(texto[i + 1..].trim_start().chars().next(), Some('}' | ']'));
+        if !final_ {
+            salida.push(c);
+        }
     }
-    limpio
+    salida
 }
 
 #[cfg(test)]
@@ -380,5 +371,32 @@ mod tests {
         // Sin `node_modules` en ningún ancestro, sí hay que instalar.
         fs::remove_dir_all(dir.path().join("node_modules")).unwrap();
         assert_eq!(d.necesita_instalar(&web), Some("npm install"));
+    }
+
+    #[test]
+    fn coma_final_tras_una_cadena_que_acaba_en_barra() {
+        let dir = carpeta(&[(
+            "deno.jsonc",
+            "{\"tasks\": {\"dev\": \"x C:\\\\\", /* \"// */ \"url\": \"http://a\",},}",
+        )]);
+        assert_eq!(
+            lineas(&detectar(dir.path())),
+            ["deno task dev", "deno task url"]
+        );
+    }
+
+    #[test]
+    fn package_json_con_bom() {
+        let dir = carpeta(&[("package.json", "\u{feff}{\"scripts\":{\"dev\":\"vite\"}}")]);
+        assert_eq!(lineas(&detectar(dir.path())), ["npm run dev"]);
+    }
+
+    #[test]
+    fn sin_git_no_usa_el_lockfile_de_una_carpeta_superior() {
+        let dir = carpeta(&[
+            ("yarn.lock", ""),
+            ("app/package.json", r#"{"scripts":{"dev":"vite"}}"#),
+        ]);
+        assert_eq!(lineas(&detectar(&dir.path().join("app"))), ["npm run dev"]);
     }
 }

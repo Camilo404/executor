@@ -184,6 +184,22 @@ impl Proyecto {
         matches!(self.estado, Estado::Reintentando(_))
     }
 
+    /// Cancela el reinicio automático pendiente y empieza la cuenta de caídas
+    /// de cero.
+    pub(super) fn cancelar_reintento(&mut self) {
+        self._reintento = None;
+        self.reintentos = 0;
+        self.estado = Estado::Detenido;
+        self.registro.agregar(
+            crate::idioma::t(
+                "Reinicio automático cancelado",
+                "Automatic restart cancelled",
+            )
+            .into(),
+            TipoLinea::Sistema,
+        );
+    }
+
     /// Dirección para abrir en el navegador: la que dijo el proceso o, si no, el
     /// primer puerto en el que escucha.
     pub(super) fn direccion(&self) -> Option<String> {
@@ -244,6 +260,15 @@ pub(super) struct Paleta {
     /// Posición elegida en la lista filtrada.
     pub(super) elegido: usize,
     pub(super) scroll: gpui::UniformListScrollHandle,
+    /// Lo que se ve: se calcula al escribir y en cada dibujo, y Enter o un clic
+    /// actúan sobre esto, aunque mientras tanto cambie el estado de un proyecto.
+    pub(super) resultados: std::rc::Rc<Vec<Resultado>>,
+}
+
+/// Una entrada de la paleta que encaja con la consulta, con las letras que coinciden.
+pub(super) struct Resultado {
+    pub(super) entrada: EntradaPaleta,
+    pub(super) rangos: Vec<std::ops::Range<usize>>,
 }
 
 /// Lo que hace una entrada de la paleta.

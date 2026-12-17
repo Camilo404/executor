@@ -17,20 +17,17 @@ pub fn medir_grupos(pgids: &[i32], con_puertos: bool) -> Vec<(Option<Uso>, Optio
     let pagina = pagina();
     let mut usos = vec![Uso::default(); pgids.len()];
     let mut miembros: Vec<Vec<i32>> = vec![Vec::new(); pgids.len()];
-    let mut stat = String::with_capacity(512);
+    let mut bufer = Vec::with_capacity(512);
     for pid in pids() {
-        stat.clear();
-        let leido = fs::File::open(format!("/proc/{pid}/stat"))
-            .and_then(|mut f| f.read_to_string(&mut stat));
-        let Some((grupo, ticks, rss)) = leido.ok().and_then(|_| leer_stat(&stat)) else {
+        let Some(stat) = leer_stat(pid, &mut bufer) else {
             continue;
         };
-        let Some(k) = pgids.iter().position(|&g| g == grupo) else {
+        let Some(k) = pgids.iter().position(|&g| g == stat.grupo) else {
             continue;
         };
         let uso = &mut usos[k];
-        uso.ticks += ticks;
-        uso.memoria += rss * pagina;
+        uso.ticks += stat.ticks;
+        uso.memoria += stat.rss * pagina;
         uso.procesos += 1;
         if con_puertos {
             miembros[k].push(pid);
@@ -50,16 +47,48 @@ pub fn medir_grupos(pgids: &[i32], con_puertos: bool) -> Vec<(Option<Uso>, Optio
         .collect()
 }
 
-/// De `/proc/<pid>/stat` saca (grupo, utime + stime, rss en páginas). El nombre
-/// del proceso va entre paréntesis y puede tener espacios, así que se corta en el último `)`.
-fn leer_stat(stat: &str) -> Option<(i32, u64, u64)> {
-    let mut campos = stat[stat.rfind(')')? + 2..].split_ascii_whitespace();
-    // Tras el nombre: estado(0) ppid(1) pgrp(2) … utime(11) stime(12) … rss(21).
+/// Lo que interesa de `/proc/<pid>/stat`.
+#[derive(Debug, PartialEq, Eq)]
+struct Stat {
+    grupo: i32,
+    /// utime + stime.
+    ticks: u64,
+    /// Cuándo arrancó, en ticks desde que arrancó el sistema.
+    inicio: u64,
+    /// Memoria residente, en páginas.
+    rss: u64,
+}
+
+/// Lee `/proc/<pid>/stat` en `bufer` (para no reservar memoria por proceso).
+fn leer_stat(pid: i32, bufer: &mut Vec<u8>) -> Option<Stat> {
+    bufer.clear();
+    fs::File::open(format!("/proc/{pid}/stat"))
+        .and_then(|mut f| f.read_to_end(bufer))
+        .ok()?;
+    interpretar_stat(bufer)
+}
+
+/// El nombre del proceso va entre paréntesis y puede tener espacios, o bytes
+/// que no son UTF-8: se corta en el último `)` y solo se leen los números de
+/// después.
+fn interpretar_stat(stat: &[u8]) -> Option<Stat> {
+    let cierre = stat.iter().rposition(|&b| b == b')')?;
+    let resto = std::str::from_utf8(stat.get(cierre + 1..)?).ok()?;
+    let mut campos = resto.split_ascii_whitespace();
+    // Tras el nombre: estado(0) ppid(1) pgrp(2) … utime(11) stime(12) …
+    // starttime(19) vsize(20) rss(21).
     let grupo = campos.nth(2)?.parse().ok()?;
     let utime: u64 = campos.nth(8)?.parse().ok()?;
     let stime: u64 = campos.next()?.parse().ok()?;
-    let rss = campos.nth(8)?.parse().ok()?;
-    Some((grupo, utime + stime, rss))
+    let inicio = campos.nth(6)?.parse().ok()?;
+    // Con signo en el kernel: un proceso que termina puede dar números raros.
+    let rss = u64::try_from(campos.nth(1)?.parse::<i64>().ok()?).unwrap_or(0);
+    Some(Stat {
+        grupo,
+        ticks: utime + stime,
+        inicio,
+        rss,
+    })
 }
 
 fn pagina() -> u64 {
@@ -138,32 +167,25 @@ fn sockets(pid: i32) -> impl Iterator<Item = u64> {
 /// Grupo de un proceso y cuándo arrancó (en ticks desde que arrancó el sistema):
 /// el pid y el momento juntos lo identifican aunque el pid se recicle.
 pub fn grupo_e_inicio(pid: i32) -> Option<(i32, u64)> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let mut campos = stat[stat.rfind(')')? + 2..].split_ascii_whitespace();
-    // Tras el nombre: … pgrp(2) … starttime(19).
-    let grupo = campos.nth(2)?.parse().ok()?;
-    let inicio = campos.nth(16)?.parse().ok()?;
-    Some((grupo, inicio))
+    leer_stat(pid, &mut Vec::new()).map(|s| (s.grupo, s.inicio))
 }
 
 /// Los procesos de este usuario en el grupo `pgid`, con su momento de arranque.
 pub fn procesos_de_grupo(pgid: i32) -> Vec<(i32, u64)> {
     // SAFETY: getuid no tiene efectos.
     let uid = unsafe { libc::getuid() };
+    let mut bufer = Vec::with_capacity(512);
     pids()
         .filter_map(|pid| {
-            let (grupo, inicio) = grupo_e_inicio(pid)?;
+            let stat = leer_stat(pid, &mut bufer).filter(|s| s.grupo == pgid)?;
             let mio = fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == uid);
-            (grupo == pgid && mio).then_some((pid, inicio))
+            mio.then_some((pid, stat.inicio))
         })
         .collect()
 }
 
 fn grupo_de(pid: i32) -> Option<i32> {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|s| leer_stat(&s))
-        .map(|(g, _, _)| g)
+    leer_stat(pid, &mut Vec::new()).map(|s| s.grupo)
 }
 
 /// Puertos TCP en escucha de estos procesos, según los sockets que tienen
@@ -234,7 +256,20 @@ mod tests {
     #[test]
     fn lee_stat_con_espacios_en_el_nombre() {
         let stat = "1234 (mi (raro) proc) S 1 999 999 0 -1 4194560 100 0 0 0 7 3 0 0 20 0 1 0 5 1000 25 18446744073709551615";
-        assert_eq!(leer_stat(stat), Some((999, 10, 25)));
+        assert_eq!(
+            interpretar_stat(stat.as_bytes()),
+            Some(Stat {
+                grupo: 999,
+                ticks: 10,
+                inicio: 5,
+                rss: 25
+            })
+        );
+        // Un nombre que no es UTF-8 no impide leer el resto.
+        let mut raro = b"1 (\xff\xfe) ".to_vec();
+        raro.extend_from_slice(&stat.as_bytes()[stat.rfind(')').unwrap() + 2..]);
+        assert_eq!(interpretar_stat(&raro).map(|s| s.grupo), Some(999));
+        assert_eq!(interpretar_stat(b"1 (cortado)"), None);
     }
 
     #[test]

@@ -1,27 +1,26 @@
 //! Ejecutores de tareas: Makefile, justfile, Taskfile, Procfile y Docker Compose.
 
-use std::{fs, path::Path};
+use std::path::Path;
 
-use super::{Deteccion, citar};
+use super::{Deteccion, citar, leer_primero};
+
+/// Tareas que suelen levantar el entorno de desarrollo, en orden de preferencia.
+const PREFERIDAS: &[&str] = &["dev", "run", "start", "serve", "up", "watch"];
 
 // ---------------------------------------------------------------- Make, Docker
 
 pub(super) fn make(dir: &Path, d: &mut Deteccion) {
-    const OBJETIVOS: &[&str] = &["dev", "run", "start", "serve", "up", "watch"];
-    let Some(makefile) = ["Makefile", "makefile", "GNUmakefile"]
-        .iter()
-        .find_map(|f| fs::read_to_string(dir.join(f)).ok())
-    else {
+    let Some(makefile) = leer_primero(dir, &["Makefile", "makefile", "GNUmakefile"]) else {
         return;
     };
     let definidos = objetivos_make(&makefile);
     let mut alguno = false;
-    for objetivo in OBJETIVOS.iter().filter(|o| definidos.contains(o)) {
+    for objetivo in PREFERIDAS.iter().filter(|o| definidos.contains(o)) {
         d.comando(format!("make {objetivo}"), format!("make {objetivo}"));
         alguno = true;
     }
-    if alguno && d.tecnologias.is_empty() {
-        d.tecnologia("Make");
+    if alguno {
+        d.tecnologia_si_no_hay("Make");
     }
 }
 
@@ -59,38 +58,29 @@ pub(super) fn compose(dir: &Path, d: &mut Deteccion) {
 
 // ---------------------------------------------------------------- just, Task, Procfile
 
-/// Nombres de tareas ordenados: primero los que suelen levantar el entorno.
-fn ordenar_tareas(mut nombres: Vec<String>) -> Vec<String> {
-    const PREFERIDAS: &[&str] = &["dev", "run", "start", "serve", "watch"];
-    let mut vistos: Vec<String> = Vec::new();
-    nombres.retain(|n| {
-        let nuevo = !vistos.contains(n);
-        vistos.push(n.clone());
-        nuevo
-    });
-    nombres.sort_by_key(|n| {
+/// Agrega `<programa> <tarea>` por cada tarea, primero las que suelen levantar
+/// el entorno (`Deteccion::comando` descarta las repetidas). Nombra la
+/// herramienta si hubo alguna y nadie reconoció antes el proyecto.
+fn agregar_tareas(d: &mut Deteccion, programa: &str, tecnologia: &str, mut tareas: Vec<String>) {
+    // Estable: las demás quedan en el orden del archivo.
+    tareas.sort_by_key(|n| {
         PREFERIDAS
             .iter()
             .position(|p| p == n)
             .unwrap_or(PREFERIDAS.len())
     });
-    nombres
+    for tarea in &tareas {
+        let linea = format!("{programa} {}", citar(tarea));
+        d.comando(linea.clone(), linea);
+    }
+    if !tareas.is_empty() {
+        d.tecnologia_si_no_hay(tecnologia);
+    }
 }
 
 pub(super) fn just(dir: &Path, d: &mut Deteccion) {
-    let Some(texto) = ["justfile", "Justfile", ".justfile"]
-        .iter()
-        .find_map(|f| fs::read_to_string(dir.join(f)).ok())
-    else {
-        return;
-    };
-    let recetas = ordenar_tareas(recetas_just(&texto));
-    for receta in &recetas {
-        let linea = format!("just {}", citar(receta));
-        d.comando(linea.clone(), linea);
-    }
-    if !recetas.is_empty() && d.tecnologias.is_empty() {
-        d.tecnologia("just");
+    if let Some(texto) = leer_primero(dir, &["justfile", "Justfile", ".justfile"]) {
+        agregar_tareas(d, "just", "just", recetas_just(&texto));
     }
 }
 
@@ -130,19 +120,8 @@ fn recetas_just(texto: &str) -> Vec<String> {
 }
 
 pub(super) fn taskfile(dir: &Path, d: &mut Deteccion) {
-    let Some(texto) = ["Taskfile.yml", "Taskfile.yaml"]
-        .iter()
-        .find_map(|f| fs::read_to_string(dir.join(f)).ok())
-    else {
-        return;
-    };
-    let tareas = ordenar_tareas(tareas_taskfile(&texto));
-    for tarea in &tareas {
-        let linea = format!("task {}", citar(tarea));
-        d.comando(linea.clone(), linea);
-    }
-    if !tareas.is_empty() && d.tecnologias.is_empty() {
-        d.tecnologia("Task");
+    if let Some(texto) = leer_primero(dir, &["Taskfile.yml", "Taskfile.yaml"]) {
+        agregar_tareas(d, "task", "Task", tareas_taskfile(&texto));
     }
 }
 
@@ -186,7 +165,7 @@ fn tareas_taskfile(texto: &str) -> Vec<String> {
 pub(super) fn procfile(dir: &Path, d: &mut Deteccion) {
     let mut alguno = false;
     for archivo in ["Procfile.dev", "Procfile"] {
-        let Ok(texto) = fs::read_to_string(dir.join(archivo)) else {
+        let Some(texto) = leer_primero(dir, &[archivo]) else {
             continue;
         };
         for linea in texto.lines().map(str::trim) {
@@ -204,8 +183,8 @@ pub(super) fn procfile(dir: &Path, d: &mut Deteccion) {
             }
         }
     }
-    if alguno && d.tecnologias.is_empty() {
-        d.tecnologia("Procfile");
+    if alguno {
+        d.tecnologia_si_no_hay("Procfile");
     }
 }
 
@@ -220,6 +199,7 @@ mod tests {
     fn compose_y_make_se_suman_como_alternativas() {
         let dir = carpeta(&[
             ("Cargo.toml", "[package]"),
+            ("src/main.rs", ""),
             ("compose.yaml", ""),
             ("Makefile", ".PHONY: dev\ndev:\n\tcargo watch\nlint:\n"),
         ]);
@@ -256,7 +236,11 @@ mod tests {
 
     #[test]
     fn just_no_es_tecnologia_si_ya_hay_otra() {
-        let dir = carpeta(&[("Cargo.toml", "[package]"), ("Justfile", "run:\n  x\n")]);
+        let dir = carpeta(&[
+            ("Cargo.toml", "[package]"),
+            ("src/main.rs", ""),
+            ("Justfile", "run:\n  x\n"),
+        ]);
         let d = detectar(dir.path());
         assert_eq!(d.tecnologias, ["Rust"]);
         assert_eq!(lineas(&d), ["cargo run", "cargo test", "just run"]);

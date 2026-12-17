@@ -12,22 +12,27 @@ pub fn extraer_url(texto: &str) -> Option<String> {
         let fin = resto
             .find(|c: char| c.is_whitespace() || "\"'<>".contains(c))
             .unwrap_or(resto.len());
-        let url = resto[..fin].trim_end_matches(['.', ',', ')', ']', ';']);
-        let Some(host) = url
-            .split_once("://")
-            .and_then(|(_, r)| r.split(['/', '?']).next())
+        let mut url = resto[..fin].trim_end_matches(['.', ',', ')', ';']);
+        // Un `]` final cierra el host IPv6 (`http://[::1]`) o es puntuación.
+        while url.ends_with(']') && url.matches(']').count() > url.matches('[').count() {
+            url = url[..url.len() - 1].trim_end_matches(['.', ',', ')', ';']);
+        }
+        let Some((esquema, tras_esquema)) = url.split_once("://") else {
+            continue;
+        };
+        let host = tras_esquema.split(['/', '?']).next().unwrap_or_default();
+        let Some(local) = LOCALES
+            .iter()
+            .find(|l| host == **l || host.strip_prefix(**l).is_some_and(|p| p.starts_with(':')))
         else {
             continue;
         };
-        let local = LOCALES
-            .iter()
-            .any(|l| host == *l || host.strip_prefix(l).is_some_and(|p| p.starts_with(':')));
-        if local {
-            return Some(
-                url.replacen("0.0.0.0", "localhost", 1)
-                    .replacen("[::]", "localhost", 1),
-            );
-        }
+        // Las direcciones «todas» no se pueden abrir: se cambian por localhost,
+        // solo en el host (no en la ruta ni en la consulta).
+        return Some(match *local {
+            "0.0.0.0" | "[::]" => format!("{esquema}://localhost{}", &tras_esquema[local.len()..]),
+            _ => url.to_string(),
+        });
     }
     None
 }
@@ -101,8 +106,8 @@ pub fn puerto_ocupado(texto: &str) -> Option<Option<u16>> {
             let antes = texto[..inicio].trim_end();
             let tras_marca = antes.ends_with(':')
                 || antes.ends_with(',')
-                || antes.to_lowercase().ends_with("port")
-                || antes.ends_with("puerto");
+                || termina_con(antes, "port")
+                || termina_con(antes, "puerto");
             if tras_marca
                 && (2..=5).contains(&(i - inicio))
                 && let Ok(p) = texto[inicio..i].parse::<u16>()
@@ -115,6 +120,12 @@ pub fn puerto_ocupado(texto: &str) -> Option<Option<u16>> {
         }
     }
     Some(candidato)
+}
+
+/// ¿`texto` termina con `final_` (en ASCII), sin distinguir mayúsculas?
+fn termina_con(texto: &str, final_: &str) -> bool {
+    let (t, f) = (texto.as_bytes(), final_.as_bytes());
+    t.len() >= f.len() && t[t.len() - f.len()..].eq_ignore_ascii_case(f)
 }
 
 #[cfg(test)]
@@ -137,6 +148,14 @@ mod tests {
         );
         assert_eq!(extraer_url("Docs: https://vite.dev/guide"), None);
         assert_eq!(extraer_url("http://localhostfoo.com"), None);
+        assert_eq!(
+            extraer_url("Listening on http://[::1]").as_deref(),
+            Some("http://[::1]")
+        );
+        assert_eq!(
+            extraer_url("(at http://[::]:4000/?ip=0.0.0.0])").as_deref(),
+            Some("http://localhost:4000/?ip=0.0.0.0")
+        );
     }
 
     #[test]
