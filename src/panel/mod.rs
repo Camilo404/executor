@@ -7,12 +7,14 @@
 //! - `ejecucion`: arrancar, detener y medir procesos; reinicio automático.
 //! - `ajustes`: comandos propios y ajustes de cada proyecto.
 //! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
+//! - `paleta`: la paleta de comandos (Ctrl K).
 //! - `vista`: cómo se dibuja todo.
 
 mod acciones;
 mod ajustes;
 mod ejecucion;
 mod modelo;
+mod paleta;
 mod proyectos;
 mod registro;
 mod vista;
@@ -26,7 +28,7 @@ use gpui::{
 
 pub use acciones::registrar_atajos;
 use ejecucion::PREFIJO_NOTIFICACION;
-use modelo::{Aviso, Filtro, Formulario, Proyecto, TipoAviso};
+use modelo::{Aviso, Filtro, Formulario, Paleta, Proyecto, TipoAviso};
 
 use crate::{
     config::{self, Config, Preferencias},
@@ -63,6 +65,14 @@ pub struct Panel {
     campo_alias: Entity<Campo>,
     campo_entorno: Entity<Campo>,
     atajos: bool,
+    paleta: Option<Paleta>,
+    campo_paleta: Entity<Campo>,
+    /// Campo para escribirle al proceso.
+    campo_entrada: Entity<Campo>,
+    /// Qué entrada del historial se está mostrando en el campo de entrada.
+    posicion_historial: Option<usize>,
+    /// Número absoluto de la última línea de error a la que se saltó con F8.
+    salto_error: Option<usize>,
     /// Proyecto al que se le pidió quitar y espera la confirmación.
     confirmar_quitar: Option<usize>,
     _confirmar: Option<Task<()>>,
@@ -94,6 +104,8 @@ impl Panel {
         let campo_linea = campo("Comando, p. ej. npm run dev -- --port 4000", cx);
         let campo_alias = campo("Nombre de la carpeta", cx);
         let campo_entorno = campo("PORT=4000 DEBUG=1", cx);
+        let campo_paleta = campo("Busca un proyecto o una acción…", cx);
+        let campo_entrada = campo("Escribe para el proceso y pulsa Enter", cx);
 
         let suscripciones = vec![
             cx.subscribe_in(&campo_busqueda, window, Self::evento_busqueda),
@@ -101,6 +113,8 @@ impl Panel {
             cx.subscribe_in(&campo_linea, window, Self::evento_formulario),
             cx.subscribe_in(&campo_alias, window, Self::evento_ajustes),
             cx.subscribe_in(&campo_entorno, window, Self::evento_ajustes),
+            cx.subscribe_in(&campo_paleta, window, Self::evento_paleta),
+            cx.subscribe_in(&campo_entrada, window, Self::evento_entrada),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.ventana_activa = window.is_window_active();
                 if this.ventana_activa {
@@ -166,6 +180,11 @@ impl Panel {
             campo_alias,
             campo_entorno,
             atajos: false,
+            paleta: None,
+            campo_paleta,
+            campo_entrada,
+            posicion_historial: None,
+            salto_error: None,
             confirmar_quitar: None,
             _confirmar: None,
             ventana_activa: true,
@@ -250,8 +269,12 @@ impl Panel {
 
     /// Esc cierra lo que esté abierto, de lo más reciente a lo más general.
     fn escapar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.atajos {
+        if self.paleta.is_some() {
+            self.cerrar_paleta(window, cx);
+        } else if self.atajos {
             self.atajos = false;
+        } else if self.campo_entrada.read(cx).enfocado(window) {
+            window.focus(&self.foco, cx);
         } else if self.formulario.is_some() {
             self.formulario = None;
         } else if self.buscando {
@@ -264,5 +287,32 @@ impl Panel {
             self.aviso = None;
         }
         cx.notify();
+    }
+
+    fn evento_entrada(
+        &mut self,
+        _: &Entity<Campo>,
+        evento: &crate::ui::campo::EventoCampo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::ui::campo::EventoCampo;
+        match evento {
+            EventoCampo::Enviar => self.enviar_entrada(window, cx),
+            EventoCampo::Arriba => self.recorrer_historial(-1, cx),
+            EventoCampo::Abajo => self.recorrer_historial(1, cx),
+            EventoCampo::Cancelar => {
+                window.focus(&self.foco, cx);
+                cx.notify();
+            }
+            EventoCampo::Cambio | EventoCampo::EnviarAtras => {}
+        }
+    }
+
+    pub(super) fn enfocar_entrada(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.actual().is_some_and(|p| p.entrada.is_some()) {
+            self.campo_entrada.update(cx, |c, cx| c.enfocar(window, cx));
+            cx.notify();
+        }
     }
 }

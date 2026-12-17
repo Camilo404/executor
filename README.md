@@ -28,6 +28,13 @@ Executor doesn't leave stray processes behind.
 
 ## Features
 
+### Command palette
+- Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>Ctrl</kbd> <kbd>P</kbd>, or click **Buscar o ejecutar…** in the sidebar) to jump to a project or run any action by typing a few letters: `ejap` finds *Ejecutar api-pagos*.
+- Matching ignores case and accents, and prefers letters that start words. Matched letters are highlighted.
+- Besides projects, it lists run, stop and restart for every project, open in the browser, editor, terminal or folder, settings, clear or save the log, jump to the next error, run or stop all, and toggle timestamps and notifications.
+
+![The command palette, listing the projects with their state and the actions for the one in view](assets/palette.png)
+
 ### Projects
 - Add folders with the folder picker (<kbd>Ctrl</kbd> <kbd>O</kbd>) or by dragging them onto the window. You can add several at once.
 - Reorder the list by dragging, or with <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>. Jump to a project with <kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd>.
@@ -47,8 +54,10 @@ Executor doesn't leave stray processes behind.
 ### Processes
 - Each command runs in its own process group through your **login shell**, so it picks up your `PATH` and version managers (mise, nvm, asdf…).
 - **Stop** sends <kbd>Ctrl</kbd> <kbd>C</kbd> (`SIGINT`) and escalates to `SIGTERM` and then `SIGKILL` if the process doesn't exit. When Executor quits, or receives `SIGTERM`, `SIGINT` or `SIGHUP`, it stops everything it started.
-- While a project runs, Executor shows its uptime, CPU, memory, number of processes and listening ports. Click the address to open it in the browser.
+- While a project runs, Executor shows its uptime, CPU, memory, number of processes and listening ports, with a small chart of the last 30 seconds of CPU and memory. Click the address to open it in the browser. The sidebar adds up the memory of everything running.
+- **Write to the process**: the field under the log sends a line to the process's standard input (<kbd>Ctrl</kbd> <kbd>I</kbd> to focus it), so you can press `r` to reload Vite or answer a prompt. <kbd>↑</kbd> / <kbd>↓</kbd> bring back what you sent before.
 - Common problems are flagged in the project header: a port already in use (`EADDRINUSE`) or a program that isn't installed (`command not found`).
+- When a port is taken, Executor tells you which process has it (`node (pid 1234)`, or another project in the list) and offers to **close it and retry**: it stops that process, waits for the port to free up and starts your project again.
 - When something fails out of sight, a desktop notification tells you, with a **Restart** button.
 
 ![A Rust worker that panicked: its exit code, the time of the last run and the error lines highlighted](assets/crashed-project.png)
@@ -56,6 +65,7 @@ Executor doesn't leave stray processes behind.
 ### Logs
 - Highlights log levels, timestamps, URLs, file paths, strings, numbers, HTTP methods and status codes.
 - Filter to warnings or errors only (<kbd>Alt</kbd> <kbd>1</kbd> · <kbd>2</kbd> · <kbd>3</kbd>).
+- Jump from error to error with <kbd>F8</kbd> / <kbd>Shift</kbd> <kbd>F8</kbd> (or **Ir al error**). The error line is selected, ready to copy.
 - Search with <kbd>Ctrl</kbd> <kbd>F</kbd>, with smart case and a match counter. Move between matches with <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd>.
 - Select text as in a terminal: double-click selects a word, triple-click a line, and <kbd>Shift</kbd>-click extends the selection.
 - <kbd>Ctrl</kbd>-click opens URLs in the browser and `file:line:column` paths in your editor.
@@ -155,6 +165,7 @@ Press <kbd>Ctrl</kbd> <kbd>/</kbd> or <kbd>F1</kbd> at any time to see every sho
 | <kbd>Ctrl</kbd> <kbd>R</kbd> | Restart |
 | <kbd>Ctrl</kbd> <kbd>F5</kbd> | Run all |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F5</kbd> | Stop all |
+| <kbd>Ctrl</kbd> <kbd>I</kbd> | Write to the process |
 
 | Projects | |
 | --- | --- |
@@ -172,6 +183,7 @@ Press <kbd>Ctrl</kbd> <kbd>/</kbd> or <kbd>F1</kbd> at any time to see every sho
 | <kbd>Enter</kbd> · <kbd>F3</kbd> | Previous match |
 | <kbd>Shift</kbd> <kbd>Enter</kbd> · <kbd>Shift</kbd> <kbd>F3</kbd> | Next match |
 | <kbd>Alt</kbd> <kbd>1</kbd> · <kbd>2</kbd> · <kbd>3</kbd> | Show all · warnings · errors |
+| <kbd>F8</kbd> · <kbd>Shift</kbd> <kbd>F8</kbd> | Next · previous error |
 | <kbd>Ctrl</kbd> <kbd>C</kbd> | Copy the selection |
 | <kbd>Ctrl</kbd> <kbd>A</kbd> | Select all |
 | <kbd>Ctrl</kbd> <kbd>S</kbd> | Save the log to a file |
@@ -183,6 +195,7 @@ Press <kbd>Ctrl</kbd> <kbd>/</kbd> or <kbd>F1</kbd> at any time to see every sho
 
 | General | |
 | --- | --- |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> · <kbd>Ctrl</kbd> <kbd>P</kbd> | Command palette |
 | <kbd>Ctrl</kbd> <kbd>/</kbd> · <kbd>F1</kbd> | Shortcuts help |
 | <kbd>Esc</kbd> | Close whatever is open |
 
@@ -256,11 +269,15 @@ the file by hand while Executor is closed:
   `go.mod`. It then adds candidate commands. The detectors run in a fixed order, so the
   main stack wins over generic task runners like `make`.
 - **Processes**: `src/proceso.rs` starts `$SHELL -lc "<command>"` in a new process
-  group and reads stdout and stderr on background threads. It strips ANSI codes and
+  group and reads stdout and stderr on background threads. Standard input stays open
+  (written from its own thread), so you can type into the process and watch modes that
+  quit on end of input, like esbuild's, keep running. It strips ANSI codes and
   keeps the last state of lines redrawn with `\r` (progress bars). Signals go to the
   whole group, so child processes such as a dev server started by `npm` stop too.
 - **Metrics**: every second, Executor reads `/proc` to add up CPU time and memory for
-  the group and to find its listening TCP ports.
+  the group and to find its listening TCP ports. To tell you who holds a busy port, it
+  matches the port's socket in `/proc/net/tcp*` against the open file descriptors of
+  your processes.
 - **Rendering**: the log is a virtualized list (`uniform_list`), so 10,000
   highlighted lines scroll smoothly.
 
@@ -276,21 +293,23 @@ src/
 │   ├── proyectos.rs   Add, remove, select and reorder projects
 │   ├── ejecucion.rs   Start, stop and measure processes; restart on crash
 │   ├── ajustes.rs     Custom commands and per-project settings
-│   ├── registro.rs    Filter, search, select, copy and export the log
-│   └── vista/         Drawing: sidebar, project header, commands, settings, log, help
+│   ├── registro.rs    Filter, search, select, copy and export the log; jump between errors
+│   ├── paleta.rs      Command palette: its entries and what each one does
+│   └── vista/         Drawing: sidebar, project header, commands, settings, log, help, palette
 ├── deteccion/         What a folder contains and how to run it
 │   ├── mod.rs         Types, detector order and helpers
 │   ├── node.rs        Node and Deno
 │   ├── python.rs      Python
 │   ├── lenguajes.rs   Rust, Go, .NET, Java, PHP, Ruby, Elixir, Flutter, Zig, Swift, Hugo, Jekyll
 │   └── tareas.rs      Makefile, justfile, Taskfile, Procfile and Docker Compose
-├── proceso.rs         Process groups: start, stop and read output
+├── proceso.rs         Process groups: start, stop, read output and write input
+├── difuso.rs          Fuzzy matching for the command palette
 ├── salida/            Output as text (no UI)
 │   ├── resaltado.rs   Syntax highlighting for log lines
 │   ├── diagnostico.rs Server URL, port in use, missing program
 │   ├── busqueda.rs    Log search
 │   └── seleccion.rs   Text selection in the log
-├── sistema/           Open folder, terminal and editor (`abrir`); CPU, memory, ports (`medidas`)
+├── sistema/           Open folder, terminal and editor (`abrir`); CPU, memory, ports and who holds them (`medidas`)
 ├── config/            Configuration file and environment variables (`entorno`)
 ├── formato.rs         Times, durations, sizes, paths and plurals
 └── ui/                Theme, components, and a single-line text field with IME support

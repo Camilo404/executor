@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use gpui::{Context, SystemNotification, SystemNotificationAction, Task};
+use gpui::{Context, SystemNotification, SystemNotificationAction, Task, Window};
 
 use super::{Panel, modelo::*};
 use crate::{
@@ -91,6 +91,9 @@ impl Panel {
             if let (Some(antes), Some(cuando), Some(uso)) = (m.uso, m.medido, uso) {
                 m.cpu = Some(sistema::cpu(&antes, &uso, ahora - cuando));
             }
+            if let Some(uso) = uso {
+                m.anotar(m.cpu.unwrap_or(0.), uso.memoria);
+            }
             m.uso = uso;
             m.medido = Some(ahora);
             if let Some(puertos) = puertos {
@@ -120,6 +123,7 @@ impl Panel {
         let (entorno, invalidas) = config::leer_entorno(&p.entorno);
         p.url = None;
         p.puerto_ocupado = None;
+        p.dueno_puerto = None;
         p.falta_programa = None;
         p.medidas = Medidas::default();
         let mut cabecera = format!("$ {linea}");
@@ -137,6 +141,7 @@ impl Panel {
         match proceso::iniciar(&p.ruta, &linea, &entorno) {
             Ok(ejecucion) => {
                 p.pgid = Some(ejecucion.pgid);
+                p.entrada = Some(ejecucion.entrada);
                 p.estado = Estado::Ejecutando;
                 p.inicio = Some(Instant::now());
                 let mut eventos = ejecucion.eventos;
@@ -186,6 +191,11 @@ impl Panel {
                     }
                     if p.puerto_ocupado.is_none() {
                         p.puerto_ocupado = diagnostico::puerto_ocupado(&texto);
+                        // Quién lo tiene, si no es el propio proyecto.
+                        if let Some(Some(puerto)) = p.puerto_ocupado {
+                            p.dueno_puerto = sistema::dueno_puerto(puerto)
+                                .filter(|d| d.grupo.is_none() || d.grupo != p.pgid);
+                        }
                     }
                     if error && p.falta_programa.is_none() {
                         p.falta_programa = diagnostico::programa_no_encontrado(&texto);
@@ -239,6 +249,7 @@ impl Panel {
             return;
         };
         p.pgid = None;
+        p.entrada = None;
         p.medidas = Medidas::default();
         let pedido = p.estado == Estado::Deteniendo;
         let duro = p.inicio.take().map(|i| i.elapsed()).unwrap_or_default();
@@ -401,5 +412,139 @@ impl Panel {
         for id in ids {
             self.detener(id, cx);
         }
+    }
+
+    /// Cierra el proceso que tiene ocupado el puerto y, cuando se libera, vuelve
+    /// a arrancar el proyecto. Si el dueño es otro proyecto de Executor, lo detiene.
+    pub(super) fn liberar_puerto(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.proyecto(id) else {
+            return;
+        };
+        let (Some(Some(puerto)), Some(visto)) = (p.puerto_ocupado, p.dueno_puerto.clone()) else {
+            return;
+        };
+        // Se vuelve a mirar: el pid pudo cambiar de dueño desde que se avisó.
+        let Some(dueno) = sistema::dueno_puerto(puerto).filter(|d| d.pid == visto.pid) else {
+            if sistema::puerto_en_uso(puerto) {
+                self.avisar(
+                    format!("Ahora otro proceso tiene el puerto {puerto}"),
+                    TipoAviso::Alerta,
+                    cx,
+                );
+            } else {
+                self.reiniciar(id, cx);
+            }
+            return;
+        };
+        let otro = self
+            .proyectos
+            .iter()
+            .find(|q| q.id != id && q.pgid.is_some() && q.pgid == dueno.grupo)
+            .map(|q| (q.id, q.nombre()));
+        let quien = match &otro {
+            Some((otro, nombre)) => {
+                self.detener(*otro, cx);
+                format!("«{nombre}»")
+            }
+            None => {
+                if let Err(e) = sistema::terminar(dueno.pid) {
+                    self.avisar(e, TipoAviso::Alerta, cx);
+                    return;
+                }
+                format!("{} (pid {})", dueno.nombre, dueno.pid)
+            }
+        };
+        if let Some(p) = self.proyecto_mut(id) {
+            p.dueno_puerto = None;
+            p.registro.agregar(
+                format!("Se cerró {quien} para liberar el puerto {puerto}"),
+                TipoLinea::Sistema,
+            );
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let mut libre = false;
+            for _ in 0..120 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                if !sistema::puerto_en_uso(puerto) {
+                    libre = true;
+                    break;
+                }
+            }
+            this.update(cx, |this, cx| {
+                if libre {
+                    this.reiniciar(id, cx);
+                } else {
+                    this.avisar(
+                        format!("El puerto {puerto} sigue ocupado"),
+                        TipoAviso::Alerta,
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Manda lo escrito en el campo de entrada al proceso del proyecto a la vista.
+    pub(super) fn enviar_entrada(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let texto = self.campo_entrada.read(cx).texto().to_string();
+        let Some(id) = self.seleccionado else {
+            return;
+        };
+        let Some(p) = self.proyecto_mut(id) else {
+            return;
+        };
+        let Some(entrada) = &p.entrada else {
+            self.avisar("El proceso no está en marcha", TipoAviso::Info, cx);
+            return;
+        };
+        if entrada.enviar_linea(&texto) {
+            let eco = if texto.is_empty() { "↵" } else { &texto };
+            p.registro.agregar(format!("› {eco}"), TipoLinea::Sistema);
+            if !texto.trim().is_empty() && p.historial_entrada.last() != Some(&texto) {
+                p.historial_entrada.push(texto);
+                if p.historial_entrada.len() > 50 {
+                    p.historial_entrada.remove(0);
+                }
+            }
+        } else {
+            p.entrada = None;
+            self.avisar("El proceso ya no acepta entrada", TipoAviso::Info, cx);
+        }
+        self.posicion_historial = None;
+        self.campo_entrada.update(cx, |c, cx| c.poner_texto("", cx));
+        self.campo_entrada.update(cx, |c, cx| c.enfocar(window, cx));
+        self.recalcular_busqueda();
+        self.seguir = true;
+        self.bajar_al_final();
+        cx.notify();
+    }
+
+    /// ↑ ↓ en el campo de entrada: recorre lo que ya se envió.
+    pub(super) fn recorrer_historial(&mut self, paso: isize, cx: &mut Context<Self>) {
+        let Some(historial) = self.actual().map(|p| p.historial_entrada.clone()) else {
+            return;
+        };
+        if historial.is_empty() {
+            return;
+        }
+        let ultimo = historial.len() - 1;
+        self.posicion_historial = match (self.posicion_historial, paso < 0) {
+            (None, true) => Some(ultimo),
+            (None, false) => None,
+            (Some(i), true) => Some(i.saturating_sub(1)),
+            (Some(i), false) if i < ultimo => Some(i + 1),
+            (Some(_), false) => None,
+        };
+        let texto = self
+            .posicion_historial
+            .map(|i| historial[i].clone())
+            .unwrap_or_default();
+        self.campo_entrada
+            .update(cx, |c, cx| c.poner_texto(texto, cx));
     }
 }

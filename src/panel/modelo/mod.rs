@@ -6,6 +6,7 @@ mod registro;
 pub(super) use registro::{Filtro, Linea, Registro, TipoLinea};
 
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -15,8 +16,8 @@ use gpui::{SharedString, Task};
 use crate::{
     config::{ComandoPropio, ProyectoGuardado},
     deteccion::Deteccion,
-    proceso::Fin,
-    sistema::Uso,
+    proceso::{Entrada, Fin},
+    sistema::{Dueno, Uso},
     ui::color,
 };
 
@@ -74,6 +75,9 @@ pub(super) struct Ultima {
     pub(super) estado: Estado,
 }
 
+/// Cuántas muestras de CPU y memoria se guardan para las minigráficas (una por segundo).
+pub(super) const MUESTRAS: usize = 32;
+
 /// Lo que se ve de una ejecución en curso: consumo y puertos.
 #[derive(Default)]
 pub(super) struct Medidas {
@@ -81,6 +85,22 @@ pub(super) struct Medidas {
     pub(super) cpu: Option<f32>,
     pub(super) medido: Option<Instant>,
     pub(super) puertos: Vec<u16>,
+    /// Las últimas [`MUESTRAS`] de CPU (%) y memoria (bytes), de la más vieja a la más nueva.
+    pub(super) historial: VecDeque<(f32, u64)>,
+}
+
+impl Medidas {
+    pub(super) fn anotar(&mut self, cpu: f32, memoria: u64) {
+        if self.historial.len() == MUESTRAS {
+            self.historial.pop_front();
+        }
+        self.historial.push_back((cpu, memoria));
+    }
+
+    /// El máximo de memoria del historial, para saber si sube.
+    pub(super) fn pico_memoria(&self) -> Option<u64> {
+        self.historial.iter().map(|(_, m)| *m).max()
+    }
 }
 
 pub(super) struct Proyecto {
@@ -104,7 +124,13 @@ pub(super) struct Proyecto {
     pub(super) puerto_ocupado: Option<Option<u16>>,
     /// El shell no encontró este programa (código 127).
     pub(super) falta_programa: Option<String>,
+    /// Quién tiene el puerto ocupado, si es un proceso de este usuario.
+    pub(super) dueno_puerto: Option<Dueno>,
     pub(super) pgid: Option<i32>,
+    /// Entrada estándar del proceso en marcha.
+    pub(super) entrada: Option<Entrada>,
+    /// Lo que se le escribió al proceso, para recuperarlo con ↑ ↓.
+    pub(super) historial_entrada: Vec<String>,
     pub(super) reiniciar: bool,
     pub(super) inicio: Option<Instant>,
     pub(super) ultima: Option<Ultima>,
@@ -170,6 +196,7 @@ impl Proyecto {
         self.registro.limpiar();
         self.sin_leer = (0, 0);
         self.puerto_ocupado = None;
+        self.dueno_puerto = None;
         self.falta_programa = None;
     }
 
@@ -208,6 +235,46 @@ pub(super) struct Aviso {
     pub(super) tipo: TipoAviso,
 }
 
+/// La paleta de comandos abierta.
+pub(super) struct Paleta {
+    /// Posición elegida en la lista filtrada.
+    pub(super) elegido: usize,
+    pub(super) scroll: gpui::UniformListScrollHandle,
+}
+
+/// Lo que hace una entrada de la paleta.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum AccionPaleta {
+    IrA(usize),
+    Ejecutar(usize),
+    Detener(usize),
+    Reiniciar(usize),
+    LiberarPuerto(usize),
+    Navegador(String),
+    Abrir(Abrir),
+    Agregar,
+    EjecutarTodos,
+    DetenerTodos,
+    Ajustes,
+    Limpiar,
+    Exportar,
+    Horas,
+    Notificaciones,
+    SiguienteError,
+    Atajos,
+}
+
+/// Una fila de la paleta.
+pub(super) struct EntradaPaleta {
+    pub(super) titulo: String,
+    pub(super) detalle: SharedString,
+    pub(super) teclas: Option<&'static str>,
+    /// Proyecto al que se refiere, para dibujar su avatar.
+    pub(super) proyecto: Option<(SharedString, Estado)>,
+    pub(super) icono: &'static str,
+    pub(super) accion: AccionPaleta,
+}
+
 /// El formulario para escribir un comando propio.
 pub(super) struct Formulario {
     pub(super) proyecto: usize,
@@ -222,7 +289,7 @@ pub(super) enum OpcionProyecto {
     AlAbrir,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Abrir {
     Carpeta,
     Terminal,
@@ -255,6 +322,17 @@ pub(super) fn recortar(texto: &str, maximo: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_historial_de_medidas_tiene_tope() {
+        let mut m = Medidas::default();
+        for i in 0..(MUESTRAS as u64 + 5) {
+            m.anotar(i as f32, i * 10);
+        }
+        assert_eq!(m.historial.len(), MUESTRAS);
+        assert_eq!(m.historial.front(), Some(&(5., 50)));
+        assert_eq!(m.pico_memoria(), Some((MUESTRAS as u64 + 4) * 10));
+    }
 
     #[test]
     fn etiquetas_de_comandos_propios() {

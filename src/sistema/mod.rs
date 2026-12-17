@@ -5,4 +5,6 @@ mod abrir;
 mod medidas;
 
 pub use abrir::{abrir_carpeta, abrir_en_editor, abrir_terminal, resolver_ruta, ruta_con_linea};
-pub use medidas::{Uso, cpu, medir, memoria_total, puertos};
+pub use medidas::{
+    Dueno, Uso, cpu, dueno_puerto, medir, memoria_total, puerto_en_uso, puertos, terminar,
+};

@@ -40,6 +40,10 @@ actions!(
         FiltroTodo,
         FiltroAvisos,
         FiltroErrores,
+        AbrirPaleta,
+        SiguienteError,
+        ErrorAnterior,
+        EnfocarEntrada,
         Ir1,
         Ir2,
         Ir3,
@@ -62,6 +66,7 @@ pub(super) const ATAJOS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl R", "Reiniciar"),
             ("Ctrl F5", "Ejecutar todos"),
             ("Ctrl Alt F5", "Detener todos"),
+            ("Ctrl I", "Escribirle al proceso"),
         ],
     ),
     (
@@ -83,6 +88,7 @@ pub(super) const ATAJOS: &[(&str, &[(&str, &str)])] = &[
             ("Enter · F3", "Coincidencia anterior"),
             ("⇧ Enter · ⇧ F3", "Coincidencia siguiente"),
             ("Alt 1 · 2 · 3", "Ver todo · avisos · errores"),
+            ("F8 · ⇧ F8", "Error siguiente · anterior"),
             ("Ctrl C", "Copiar la selección"),
             ("Ctrl A", "Seleccionar todo"),
             ("Ctrl S", "Guardar el registro"),
@@ -95,7 +101,11 @@ pub(super) const ATAJOS: &[(&str, &[(&str, &str)])] = &[
     ),
     (
         "General",
-        &[("Ctrl / · F1", "Esta ayuda"), ("Esc", "Cerrar")],
+        &[
+            ("Ctrl K · Ctrl P", "Paleta de comandos"),
+            ("Ctrl / · F1", "Esta ayuda"),
+            ("Esc", "Cerrar"),
+        ],
     ),
 ];
 
@@ -139,6 +149,11 @@ pub fn registrar_atajos(cx: &mut App) {
         KeyBinding::new("alt-1", FiltroTodo, c),
         KeyBinding::new("alt-2", FiltroAvisos, c),
         KeyBinding::new("alt-3", FiltroErrores, c),
+        KeyBinding::new("ctrl-k", AbrirPaleta, c),
+        KeyBinding::new("ctrl-p", AbrirPaleta, c),
+        KeyBinding::new("f8", SiguienteError, c),
+        KeyBinding::new("shift-f8", ErrorAnterior, c),
+        KeyBinding::new("ctrl-i", EnfocarEntrada, c),
         KeyBinding::new("ctrl-1", Ir1, c),
         KeyBinding::new("ctrl-2", Ir2, c),
         KeyBinding::new("ctrl-3", Ir3, c),
@@ -218,6 +233,12 @@ impl Panel {
         )
         .on_action(
             cx.listener(|this, _: &FiltroErrores, _, cx| this.poner_filtro(Filtro::Errores, cx)),
+        )
+        .on_action(cx.listener(|this, _: &AbrirPaleta, window, cx| this.abrir_paleta(window, cx)))
+        .on_action(cx.listener(|this, _: &SiguienteError, _, cx| this.saltar_error(1, cx)))
+        .on_action(cx.listener(|this, _: &ErrorAnterior, _, cx| this.saltar_error(-1, cx)))
+        .on_action(
+            cx.listener(|this, _: &EnfocarEntrada, window, cx| this.enfocar_entrada(window, cx)),
         )
         .on_action(cx.listener(|this, _: &Ir1, _, cx| this.ir_a(0, cx)))
         .on_action(cx.listener(|this, _: &Ir2, _, cx| this.ir_a(1, cx)))

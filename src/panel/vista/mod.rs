@@ -4,24 +4,32 @@
 //! - `comandos` y `ajustes`: la lista de comandos y el panel de ajustes.
 //! - `registro`: la salida del proceso.
 //! - `ayuda`: la ventana con los atajos.
+//! - `paleta`: la paleta de comandos.
 
 mod ajustes;
 mod ayuda;
 mod comandos;
 mod lateral;
+mod paleta;
 mod proyecto;
 mod registro;
 
+use std::time::Duration;
+
 use gpui::{
-    AnyElement, Context, Entity, ExternalPaths, FontWeight, IntoElement, MouseButton,
-    ParentElement, Render, Styled, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
-    rgb,
+    Animation, AnimationExt, AnyElement, Context, Entity, ExternalPaths, FontWeight, IntoElement,
+    MouseButton, ParentElement, Render, Styled, Window, div, ease_out_quint, linear_color_stop,
+    linear_gradient, prelude::*, px, rgb,
 };
 
 use super::{Panel, acciones::CONTEXTO, modelo::*};
 use crate::ui::{
-    Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, indicador, logo, tecla,
+    Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, indicador, logo, sombra_tarjeta,
+    tecla,
 };
+
+/// Ancho de la barra lateral.
+pub(super) const ANCHO_LATERAL: f32 = 248.;
 
 fn indicador_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> AnyElement {
     indicador(estado.color(), estado.latido(), id)
@@ -36,21 +44,29 @@ impl Panel {
             TipoAviso::Exito => "✓",
             TipoAviso::Alerta => "!",
         };
+        // Cada aviso nuevo vuelve a animarse: el id depende del texto.
+        let clave = aviso
+            .texto
+            .bytes()
+            .fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
         Some(
             div()
                 .id("aviso")
                 .flex()
                 .items_center()
-                .gap_2()
-                .px_4()
+                .gap_2p5()
+                .max_w(px(560.))
+                .pl_3()
+                .pr_4()
                 .py_2p5()
-                .rounded_lg()
-                .bg(alfa(hex, 0.08))
+                .rounded_xl()
+                .bg(rgb(color::ELEVADO))
                 .border_1()
-                .border_color(alfa(hex, 0.25))
-                .text_color(rgb(hex))
+                .border_color(alfa(hex, 0.4))
+                .shadow(sombra_tarjeta())
+                .text_color(rgb(color::TEXTO))
                 .cursor_pointer()
-                .hover(|s| s.bg(alfa(hex, 0.12)))
+                .hover(|s| s.bg(rgb(color::HOVER)))
                 .child(
                     div()
                         .size(px(18.))
@@ -60,6 +76,7 @@ impl Panel {
                         .justify_center()
                         .rounded_full()
                         .bg(alfa(hex, 0.18))
+                        .text_color(rgb(hex))
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .child(icono),
@@ -71,19 +88,23 @@ impl Panel {
                         .text_xs()
                         .child(aviso.texto.clone()),
                 )
-                .child(div().text_color(alfa(hex, 0.7)).child("×"))
+                .child(div().text_color(rgb(color::TENUE)).child("×"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.aviso = None;
                     cx.notify();
                 }))
+                .with_animation(
+                    ("aviso-entra", clave),
+                    Animation::new(Duration::from_millis(260)).with_easing(ease_out_quint()),
+                    |d, t| d.opacity(t).mt(px(14. * (1. - t))),
+                )
                 .into_any_element(),
         )
     }
 
     fn contenido(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let aviso = self.aviso(cx);
         let Some(id) = self.actual().map(|p| p.id) else {
-            return self.bienvenida(aviso, cx).into_any_element();
+            return self.bienvenida(cx).into_any_element();
         };
         let encabezado = self.encabezado(id, window, cx);
         let registro = self.registro(id, window, cx);
@@ -96,16 +117,11 @@ impl Panel {
             .gap_3()
             .p_4()
             .child(encabezado)
-            .children(aviso)
             .child(registro)
             .into_any_element()
     }
 
-    fn bienvenida(
-        &self,
-        aviso: Option<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn bienvenida(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .flex_1()
             .h_full()
@@ -113,7 +129,6 @@ impl Panel {
             .flex_col()
             .gap_3()
             .p_4()
-            .children(aviso)
             .child(
                 div()
                     .flex_1()
@@ -201,6 +216,18 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let contenido = self.contenido(window, cx);
         let ayuda = self.atajos.then(|| self.ayuda(cx));
+        let paleta = self.paleta(window, cx);
+        // El aviso flota abajo, centrado sobre el contenido (no sobre la barra lateral).
+        let aviso = self.aviso(cx).map(|aviso| {
+            div()
+                .absolute()
+                .bottom_5()
+                .left(px(ANCHO_LATERAL))
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(aviso)
+        });
         let raiz = div()
             .id("raiz")
             .key_context(CONTEXTO)
@@ -222,6 +249,8 @@ impl Render for Panel {
             .drag_over::<ExternalPaths>(|estilo, _, _, _| estilo.bg(rgb(color::ARRASTRE)))
             .child(self.barra_lateral(cx))
             .child(contenido)
+            .children(aviso)
             .children(ayuda)
+            .children(paleta)
     }
 }

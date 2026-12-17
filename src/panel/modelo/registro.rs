@@ -222,6 +222,21 @@ impl Registro {
         }
     }
 
+    /// Índice (en `lineas()`) del error más cercano después de `desde`
+    /// (`paso` > 0) o antes (`paso` < 0), sin contar `desde`. Si no hay más en
+    /// esa dirección, da la vuelta. Sin `desde`, empieza por el principio o el final.
+    pub(in crate::panel) fn salto_error(&self, desde: Option<usize>, paso: isize) -> Option<usize> {
+        let es_error = |i: &usize| self.lineas[*i].nivel() == Some(Nivel::Error);
+        let n = self.lineas.len();
+        if paso >= 0 {
+            let inicio = desde.map_or(0, |d| d + 1).min(n);
+            (inicio..n).chain(0..inicio).find(es_error)
+        } else {
+            let fin = desde.unwrap_or(n).min(n);
+            (0..fin).rev().chain((fin..n).rev()).find(es_error)
+        }
+    }
+
     /// La última línea de error, para contar qué falló.
     pub(in crate::panel) fn ultimo_error(&self) -> Option<&Linea> {
         self.lineas
@@ -282,6 +297,21 @@ mod tests {
         let primera = r.linea(descartadas).unwrap();
         assert_eq!(primera.texto.as_ref(), format!("línea {descartadas}"));
         assert_eq!(r.desde(MAX_LINEAS).len(), 1);
+    }
+
+    #[test]
+    fn salta_entre_errores_dando_la_vuelta() {
+        let mut r = Registro::default();
+        for texto in ["a", "error: uno", "b", "error: dos", "c"] {
+            r.agregar(texto.into(), TipoLinea::Normal);
+        }
+        assert_eq!(r.salto_error(None, 1), Some(1));
+        assert_eq!(r.salto_error(Some(1), 1), Some(3));
+        assert_eq!(r.salto_error(Some(3), 1), Some(1));
+        assert_eq!(r.salto_error(None, -1), Some(3));
+        assert_eq!(r.salto_error(Some(3), -1), Some(1));
+        assert_eq!(r.salto_error(Some(1), -1), Some(3));
+        assert_eq!(Registro::default().salto_error(None, 1), None);
     }
 
     #[test]

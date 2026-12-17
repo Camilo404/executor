@@ -81,10 +81,9 @@ pub fn memoria_total() -> Option<u64> {
     Some(kb * 1024)
 }
 
-/// Puertos TCP en escucha del grupo de procesos, leyendo `/proc/net/tcp*` y los
-/// sockets abiertos de cada proceso.
-pub fn puertos(pgid: i32) -> Vec<u16> {
-    let mut inodos: HashMap<u64, u16> = HashMap::new();
+/// Sockets TCP en escucha: inodo → puerto, leídos de `/proc/net/tcp*`.
+fn escuchando() -> HashMap<u64, u16> {
+    let mut inodos = HashMap::new();
     for archivo in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let Ok(texto) = fs::read_to_string(archivo) else {
             continue;
@@ -105,41 +104,53 @@ pub fn puertos(pgid: i32) -> Vec<u16> {
             }
         }
     }
+    inodos
+}
+
+/// Los pid de `/proc` (solo los que se pueden leer).
+fn pids() -> impl Iterator<Item = i32> {
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+}
+
+/// Inodos de los sockets que tiene abiertos un proceso.
+fn sockets(pid: i32) -> impl Iterator<Item = u64> {
+    fs::read_dir(format!("/proc/{pid}/fd"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|fd| {
+            let destino = fs::read_link(fd.path()).ok()?;
+            destino
+                .to_str()?
+                .strip_prefix("socket:[")?
+                .strip_suffix(']')?
+                .parse()
+                .ok()
+        })
+}
+
+fn grupo_de(pid: i32) -> Option<i32> {
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|s| leer_stat(&s))
+        .map(|(g, _, _)| g)
+}
+
+/// Puertos TCP en escucha del grupo de procesos, leyendo `/proc/net/tcp*` y los
+/// sockets abiertos de cada proceso.
+pub fn puertos(pgid: i32) -> Vec<u16> {
+    let inodos = escuchando();
     if inodos.is_empty() {
         return Vec::new();
     }
     let mut puertos = Vec::new();
-    let Ok(entradas) = fs::read_dir("/proc") else {
-        return puertos;
-    };
-    for entrada in entradas.flatten() {
-        let nombre = entrada.file_name();
-        let Some(pid) = nombre
-            .to_str()
-            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
-        else {
-            continue;
-        };
-        let es_del_grupo = fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|s| leer_stat(&s))
-            .is_some_and(|(g, _, _)| g == pgid);
-        if !es_del_grupo {
-            continue;
-        }
-        let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) else {
-            continue;
-        };
-        for fd in fds.flatten() {
-            let Ok(destino) = fs::read_link(fd.path()) else {
-                continue;
-            };
-            let destino = destino.to_string_lossy();
-            if let Some(inodo) = destino
-                .strip_prefix("socket:[")
-                .and_then(|r| r.strip_suffix(']'))
-                .and_then(|i| i.parse::<u64>().ok())
-                && let Some(&p) = inodos.get(&inodo)
+    for pid in pids().filter(|&pid| grupo_de(pid) == Some(pgid)) {
+        for inodo in sockets(pid) {
+            if let Some(&p) = inodos.get(&inodo)
                 && !puertos.contains(&p)
             {
                 puertos.push(p);
@@ -148,6 +159,55 @@ pub fn puertos(pgid: i32) -> Vec<u16> {
     }
     puertos.sort_unstable();
     puertos
+}
+
+/// El proceso que escucha en un puerto.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dueno {
+    pub pid: i32,
+    pub grupo: Option<i32>,
+    /// Nombre corto del programa (`node`, `python3`…).
+    pub nombre: String,
+}
+
+/// Quién escucha en `puerto`. Solo encuentra procesos de este usuario: los de
+/// otros usuarios no dejan ver sus sockets.
+pub fn dueno_puerto(puerto: u16) -> Option<Dueno> {
+    let inodos: Vec<u64> = escuchando()
+        .into_iter()
+        .filter(|&(_, p)| p == puerto)
+        .map(|(i, _)| i)
+        .collect();
+    if inodos.is_empty() {
+        return None;
+    }
+    let pid = pids().find(|&pid| sockets(pid).any(|i| inodos.contains(&i)))?;
+    let nombre = fs::read_to_string(format!("/proc/{pid}/comm"))
+        .map(|n| n.trim().to_string())
+        .unwrap_or_else(|_| format!("pid {pid}"));
+    Some(Dueno {
+        pid,
+        grupo: grupo_de(pid),
+        nombre,
+    })
+}
+
+/// ¿Hay algo escuchando en `puerto`?
+pub fn puerto_en_uso(puerto: u16) -> bool {
+    escuchando().values().any(|&p| p == puerto)
+}
+
+/// Pide a un proceso que termine (SIGTERM).
+pub fn terminar(pid: i32) -> Result<(), String> {
+    // SAFETY: kill solo recibe enteros.
+    if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "No se pudo cerrar el proceso {pid}: {}",
+            std::io::Error::last_os_error()
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +226,18 @@ mod tests {
         let grupo = unsafe { libc::getpgrp() };
         let uso = medir(grupo).expect("el proceso de pruebas existe");
         assert!(uso.memoria > 0 && uso.procesos >= 1);
+    }
+
+    #[test]
+    fn encuentra_quien_escucha_en_un_puerto() {
+        let oyente = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let puerto = oyente.local_addr().unwrap().port();
+        assert!(puerto_en_uso(puerto));
+        let dueno = dueno_puerto(puerto).expect("el puerto es de este proceso");
+        assert_eq!(dueno.pid, std::process::id() as i32);
+        drop(oyente);
+        assert!(!puerto_en_uso(puerto));
+        assert_eq!(dueno_puerto(puerto), None);
     }
 
     #[test]

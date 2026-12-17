@@ -18,6 +18,11 @@ use crate::{
     ui::campo::{Campo, EventoCampo},
 };
 
+/// Alto de una línea del registro para un tamaño de letra.
+pub(super) fn alto_linea(tamano: f32) -> f32 {
+    (tamano * 1.42).round()
+}
+
 impl Panel {
     pub(super) fn bajar_al_final(&self) {
         if !self.seguir || self.seleccion.as_ref().is_some_and(|s| s.arrastrando) {
@@ -56,7 +61,51 @@ impl Panel {
             p.limpiar();
         }
         self.seleccion = None;
+        self.salto_error = None;
         self.recalcular_busqueda();
+        cx.notify();
+    }
+
+    /// F8 / ⇧F8: lleva al error siguiente (`paso` 1) o anterior (−1) y lo selecciona.
+    pub(super) fn saltar_error(&mut self, paso: isize, cx: &mut Context<Self>) {
+        let Some(p) = self.actual() else {
+            return;
+        };
+        let r = &p.registro;
+        let base = r.base();
+        // Desde el último salto; si no hubo, desde lo que se ve arriba del todo
+        // (o desde el final, si se está siguiendo la salida).
+        let desde = self
+            .salto_error
+            .and_then(|l| l.checked_sub(base))
+            .filter(|&i| i < r.len())
+            .or_else(|| {
+                if self.seguir {
+                    return None;
+                }
+                let alto = alto_linea(self.preferencias.tamano_letra);
+                let desplazado = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
+                let arriba = (desplazado.max(0.) / alto) as usize;
+                match &self.visibles {
+                    Some(v) => v.get(arriba).copied(),
+                    None => Some(arriba.min(r.len().saturating_sub(1))),
+                }
+            });
+        let Some(indice) = r.salto_error(desde, paso) else {
+            self.avisar("No hay errores en la salida", TipoAviso::Info, cx);
+            return;
+        };
+        let linea = base + indice;
+        let largo = r.lineas()[indice].texto.len();
+        let visible = r.posicion_visible(indice, self.filtro);
+        let id = p.id;
+        self.salto_error = Some(linea);
+        self.seleccion = Some(Seleccion {
+            arrastrando: false,
+            ..Seleccion::nueva(id, Punto { linea, byte: 0 }, Punto { linea, byte: largo })
+        });
+        self.seguir = false;
+        self.scroll.scroll_to_item(visible, ScrollStrategy::Center);
         cx.notify();
     }
 
