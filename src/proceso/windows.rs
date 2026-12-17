@@ -24,7 +24,7 @@ use std::{
     ptr,
     sync::{
         Arc, Mutex, Once,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -322,9 +322,18 @@ fn enviar(pgid: i32, evento: u32) -> bool {
         // El shell primero; si ya terminó, cualquier otro comparte su consola.
         for pid in iter::once(pgid as u32).chain(otros) {
             if AttachConsole(pid) != 0 {
+                // Unirse a una consola deja solo el manejador por defecto, que
+                // cerraría Executor con el eco: se vuelve a poner el propio.
+                poner_manejador();
                 // El evento llega a todos los de la consola, Executor incluido.
                 ignorar_eventos_un_momento();
+                ECO.store(false, Ordering::SeqCst);
                 enviado = GenerateConsoleCtrlEvent(evento, 0) != 0;
+                // Se espera el eco antes de soltar la consola: si llegara
+                // después, podría encontrar otra vez solo el manejador por defecto.
+                if enviado {
+                    esperar_eco(Duration::from_secs(1));
+                }
                 FreeConsole();
                 break;
             }
@@ -332,7 +341,16 @@ fn enviar(pgid: i32, evento: u32) -> bool {
         if tenia_consola {
             AttachConsole(ATTACH_PARENT_PROCESS);
         }
+        poner_manejador();
         enviado
+    }
+}
+
+/// Espera, como mucho `limite`, a que llegue a Executor el eco del evento.
+fn esperar_eco(limite: Duration) {
+    let hasta = std::time::Instant::now() + limite;
+    while !ECO.load(Ordering::SeqCst) && std::time::Instant::now() < hasta {
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -341,6 +359,9 @@ fn enviar(pgid: i32, evento: u32) -> bool {
 /// Hasta cuándo (ms desde 1970) Executor ignora los Ctrl+C que le llegan:
 /// son los que acaba de mandar a un comando.
 static IGNORAR_HASTA: AtomicU64 = AtomicU64::new(0);
+
+/// Ya llegó el eco del último evento que se mandó.
+static ECO: AtomicBool = AtomicBool::new(false);
 
 fn ahora_ms() -> u64 {
     SystemTime::now()
@@ -359,6 +380,7 @@ fn ignorar_eventos_un_momento() {
 /// como con SIGINT o SIGTERM en Linux.
 unsafe extern "system" fn al_evento(_tipo: u32) -> BOOL {
     if ahora_ms() <= IGNORAR_HASTA.load(Ordering::SeqCst) {
+        ECO.store(true, Ordering::SeqCst);
         return 1;
     }
     super::detener_al_salir();
@@ -369,8 +391,14 @@ unsafe extern "system" fn al_evento(_tipo: u32) -> BOOL {
 /// primer Ctrl+C: sin él, el eco cerraría Executor.
 pub(crate) fn vigilar_consola() {
     static UNA_VEZ: Once = Once::new();
-    UNA_VEZ.call_once(|| {
-        // SAFETY: `al_evento` vive todo el programa.
-        unsafe { SetConsoleCtrlHandler(Some(al_evento), 1) };
-    });
+    UNA_VEZ.call_once(poner_manejador);
+}
+
+/// Deja `al_evento` instalado una sola vez: lo quita (si estaba) y lo pone.
+fn poner_manejador() {
+    // SAFETY: `al_evento` vive todo el programa.
+    unsafe {
+        SetConsoleCtrlHandler(Some(al_evento), 0);
+        SetConsoleCtrlHandler(Some(al_evento), 1);
+    }
 }
