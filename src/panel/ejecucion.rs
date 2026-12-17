@@ -46,6 +46,7 @@ impl Panel {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 vuelta += 1;
                 let Ok((grupos, esperas)) = this.update(cx, |this, _| {
+                    this.refrescar_bandeja();
                     let grupos: Vec<_> = this
                         .proyectos
                         .iter()

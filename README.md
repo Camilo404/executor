@@ -19,6 +19,8 @@ behind.
 - **Groups**: start several projects in order with one click, each one when the previous one is ready (`db → migrations → api → web`). A task that exits with code 0, like migrations, counts as done. Drag to reorder them, and stop them all together.
 - **Metrics**: uptime, time to ready, CPU, memory, processes and listening ports, with a 30-second chart. Click the address to open it in the browser.
 - **Problems**: flags a port already in use (and offers to close whoever holds it and retry) or a program that isn't installed. A desktop notification tells you when something fails out of sight.
+- **Tray** (Linux): closing the window keeps Executor and its processes running in the system tray (Waybar, quickshell, KDE…); its menu starts or stops each project and group, opens the window again or quits. Opening Executor again brings back the window instead of starting a second copy.
+- **Several commands from one folder**: run another of its commands alongside (Vite and Tailwind, an API and its worker) in an entry of its own, with its own log, status and history.
 - **Restart on save**: optionally restarts a project when a file in its folder changes (ignoring `node_modules`, `target`, build output, logs and local databases), or starts it again if it had crashed.
 - **Git**: the branch of each project and, for the one in view, how many files have uncommitted changes.
 - **Per project**: display name, environment variables (`PORT=4000 DEBUG=1`), its `.env` files (`.env`, `.env.local`, `.env.development`… one click each, applied in Vite's order and under the variables you type), restart on crash (with a growing delay) and run when Executor opens.

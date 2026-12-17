@@ -22,6 +22,8 @@ use crate::{idioma::t, tr};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "orden", rename_all = "snake_case")]
 pub enum Orden {
+    /// Trae al frente la ventana (o la vuelve a abrir, si está en la bandeja).
+    Mostrar,
     Estado,
     Ejecutar {
         nombre: String,

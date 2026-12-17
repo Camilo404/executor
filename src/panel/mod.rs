@@ -14,6 +14,7 @@
 mod acciones;
 mod actualizar;
 mod ajustes;
+mod bandeja;
 mod control;
 mod ejecucion;
 mod grupos;
@@ -107,6 +108,11 @@ pub struct Panel {
     /// Las órdenes que llegan desde la terminal (`executor status`…).
     _terminal: Option<Task<()>>,
     _suscripciones: Vec<Subscription>,
+    /// Las que dependen de la ventana: se rehacen cada vez que se abre.
+    _ventana: Vec<Subscription>,
+    /// El icono de la bandeja, si el escritorio tiene una.
+    bandeja: Option<crate::bandeja::Bandeja>,
+    _bandeja: Option<Task<()>>,
 }
 
 /// Textos de ejemplo de los campos, en el idioma actual.
@@ -159,7 +165,6 @@ fn colores_campo() -> (Hsla, Hsla, Hsla) {
 impl Panel {
     pub fn new(config: Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let foco = cx.focus_handle();
-        window.focus(&foco, cx);
         let m = Marcadores::actuales();
         let campo = |marcador: &'static str, cx: &mut Context<Self>| {
             cx.new(|cx| Campo::new(marcador, colores_campo(), cx))
@@ -175,38 +180,8 @@ impl Panel {
         let campo_entrada = campo(m.entrada, cx);
 
         let suscripciones = vec![
-            cx.subscribe_in(&campo_busqueda, window, Self::evento_busqueda),
-            cx.subscribe_in(&campo_etiqueta, window, Self::evento_formulario),
-            cx.subscribe_in(&campo_linea, window, Self::evento_formulario),
-            cx.subscribe_in(&campo_alias, window, Self::evento_ajustes),
-            cx.subscribe_in(&campo_entorno, window, Self::evento_ajustes),
-            cx.subscribe_in(&campo_listo, window, Self::evento_ajustes),
-            cx.subscribe_in(&campo_grupo, window, Self::evento_grupo),
-            cx.subscribe_in(&campo_paleta, window, Self::evento_paleta),
-            cx.subscribe_in(&campo_entrada, window, Self::evento_entrada),
             // Al cerrar, el registro de lo que corrió en esta sesión queda en disco.
-            cx.on_release(|this: &mut Self, _| {
-                for p in this.proyectos.iter().filter(|p| p.corrio_en_esta_sesion()) {
-                    let _ =
-                        crate::historial::guardar(&p.ruta, p.clave.as_deref(), &p.para_historial());
-                }
-            }),
-            cx.observe_window_activation(window, |this, window, cx| {
-                this.ventana_activa = window.is_window_active();
-                if this.ventana_activa {
-                    this.marcar_leido();
-                }
-                cx.notify();
-            }),
-            cx.observe_window_bounds(window, |this, window, cx| {
-                if let gpui::WindowBounds::Windowed(b) = window.window_bounds() {
-                    let tamano = (f32::from(b.size.width), f32::from(b.size.height));
-                    if this.preferencias.ventana != Some(tamano) {
-                        this.preferencias.ventana = Some(tamano);
-                        this.guardar_luego(cx);
-                    }
-                }
-            }),
+            cx.on_release(|this: &mut Self, _| this.guardar_historiales()),
         ];
 
         let panel = cx.entity().downgrade();
@@ -227,7 +202,7 @@ impl Panel {
                     }
                 })
                 .ok();
-            cx.activate(true);
+            crate::ventana::mostrar(cx);
         });
 
         let mut panel = Self {
@@ -281,7 +256,12 @@ impl Panel {
             _git: Self::vigilar_git(cx),
             _terminal: Self::escuchar_terminal(cx),
             _suscripciones: suscripciones,
+            _ventana: Vec::new(),
+            bandeja: None,
+            _bandeja: None,
         };
+        panel.conectar_ventana(window, cx);
+        panel.empezar_bandeja(cx);
         let mut al_abrir = Vec::new();
         for guardado in config.proyectos {
             let arrancar = guardado.al_abrir;
@@ -304,6 +284,53 @@ impl Panel {
             .detach();
         }
         panel
+    }
+
+    /// Engancha el panel a una ventana (la primera o una que se vuelve a abrir
+    /// desde la bandeja): el foco, los campos de texto, la activación y el tamaño.
+    pub fn conectar_ventana(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.foco, cx);
+        self._ventana = vec![
+            cx.subscribe_in(&self.campo_busqueda, window, Self::evento_busqueda),
+            cx.subscribe_in(&self.campo_etiqueta, window, Self::evento_formulario),
+            cx.subscribe_in(&self.campo_linea, window, Self::evento_formulario),
+            cx.subscribe_in(&self.campo_alias, window, Self::evento_ajustes),
+            cx.subscribe_in(&self.campo_entorno, window, Self::evento_ajustes),
+            cx.subscribe_in(&self.campo_listo, window, Self::evento_ajustes),
+            cx.subscribe_in(&self.campo_grupo, window, Self::evento_grupo),
+            cx.subscribe_in(&self.campo_paleta, window, Self::evento_paleta),
+            cx.subscribe_in(&self.campo_entrada, window, Self::evento_entrada),
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.ventana_activa = window.is_window_active();
+                if this.ventana_activa {
+                    this.marcar_leido();
+                }
+                cx.notify();
+            }),
+            cx.observe_window_bounds(window, |this, window, cx| {
+                if let gpui::WindowBounds::Windowed(b) = window.window_bounds() {
+                    let tamano = (f32::from(b.size.width), f32::from(b.size.height));
+                    if this.preferencias.ventana != Some(tamano) {
+                        this.preferencias.ventana = Some(tamano);
+                        this.guardar_luego(cx);
+                    }
+                }
+            }),
+        ];
+        self.ventana_activa = true;
+        cx.notify();
+    }
+
+    /// Al salir: el registro de lo que corrió en esta sesión queda en disco.
+    pub fn guardar_historiales(&self) {
+        for p in self.proyectos.iter().filter(|p| p.corrio_en_esta_sesion()) {
+            let _ = crate::historial::guardar(&p.ruta, p.clave.as_deref(), &p.para_historial());
+        }
+    }
+
+    /// ¿Cerrar la ventana la esconde en la bandeja (en vez de salir)?
+    pub fn tiene_bandeja(&self) -> bool {
+        self.bandeja.is_some()
     }
 
     fn proyecto(&self, id: usize) -> Option<&Proyecto> {

@@ -56,6 +56,10 @@ impl Panel {
 
     fn atender(&mut self, orden: Orden, cx: &mut Context<Self>) -> Respuesta {
         match orden {
+            Orden::Mostrar => {
+                cx.defer(crate::ventana::mostrar);
+                Respuesta::bien("")
+            }
             Orden::Estado => Respuesta::bien(self.estado_para_terminal()),
             Orden::Ejecutar { nombre } => self.con_objetivo(
                 &nombre,

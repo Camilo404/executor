@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actualizacion;
+mod bandeja;
 mod config;
 mod control;
 mod deteccion;
@@ -16,9 +17,10 @@ mod proceso;
 mod salida;
 mod sistema;
 mod ui;
+mod ventana;
 mod vigia;
 
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::App;
 use gpui_platform::application;
 
 fn main() {
@@ -36,6 +38,11 @@ fn main() {
             std::process::exit(codigo);
         }
     }
+    // Si ya hay una ventana de Executor (quizá escondida en la bandeja), se
+    // trae al frente en vez de abrir otra instancia con sus propios procesos.
+    if control::pedir(control::Orden::Mostrar).is_ok_and(|r| r.ok) {
+        return;
+    }
     vigilar_senales();
     actualizacion::limpiar_restos();
     // Lo que dejó abierto una sesión anterior que terminó sin poder cerrarlo.
@@ -51,45 +58,28 @@ fn main() {
                 .idioma
                 .unwrap_or_else(idioma::del_sistema),
         );
-        let (ancho, alto) = config
-            .preferencias
-            .ventana
-            .filter(|(an, al)| *an >= 720. && *al >= 420.)
-            .unwrap_or((1180., 760.));
-        let bounds = Bounds::centered(None, size(px(ancho), px(alto)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Executor".into()),
-                    ..Default::default()
-                }),
-                app_id: Some("executor".into()),
-                window_min_size: Some(size(px(720.), px(420.))),
-                ..Default::default()
-            },
-            move |window, cx| {
-                cx.new(|cx| {
-                    let mut panel = panel::Panel::new(config, window, cx);
-                    panel.avisar_huerfanos(huerfanos, cx);
-                    if let Some(ruta) = config_apartada {
-                        panel.avisar_config_apartada(&ruta, cx);
-                    }
-                    panel
-                })
-            },
-        )
-        .detach_and_log_err(cx);
-        // La limpieza se registra en la app y no en el panel: al cerrar la
-        // ventana el panel se destruye antes de que GPUI avise del cierre.
+        let tamano = config.preferencias.ventana.unwrap_or((1180., 760.));
+        ventana::abrir(tamano, cx, move |window, cx| {
+            let mut panel = panel::Panel::new(config, window, cx);
+            panel.avisar_huerfanos(huerfanos, cx);
+            if let Some(ruta) = config_apartada {
+                panel.avisar_config_apartada(&ruta, cx);
+            }
+            panel
+        });
+        // Con bandeja, cerrar la ventana solo la esconde: los procesos siguen y
+        // se sale desde el menú del icono. Sin bandeja, cerrar es salir.
         cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                detener_procesos();
+            let en_bandeja = ventana::panel(cx).is_some_and(|p| p.read(cx).tiene_bandeja());
+            if cx.windows().is_empty() && !en_bandeja {
                 cx.quit();
             }
         })
         .detach();
-        cx.on_app_quit(|_| {
+        cx.on_app_quit(|cx| {
+            if let Some(panel) = ventana::panel(cx) {
+                panel.read(cx).guardar_historiales();
+            }
             detener_procesos();
             async {}
         })
