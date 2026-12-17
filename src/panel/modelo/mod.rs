@@ -183,6 +183,8 @@ pub(super) struct Proyecto {
     pub(super) listo_en: Option<Duration>,
     /// Cuándo llegó la última línea de salida.
     pub(super) ultima_salida: Option<Instant>,
+    /// La salida dijo que empezó a compilar y todavía no que terminó.
+    pub(super) compilando: bool,
     pub(super) ultima: Option<Ultima>,
     /// Cuándo y cómo terminó en la sesión anterior de Executor, si se guardó.
     pub(super) anterior: Option<(std::time::SystemTime, String)>,

@@ -14,7 +14,7 @@ use crate::{
     proceso::{self, Evento, Fin},
     salida::{
         diagnostico,
-        listo::{Motivo, Senal},
+        listo::{self, Motivo, Senal},
         resaltado::Nivel,
     },
     sistema::{self, Dueno, Uso},
@@ -214,9 +214,12 @@ impl Panel {
                     .iter()
                     .find(|(id, _)| *id == p.id)
                     .map(|&(_, n)| (p.id, Some(Motivo::Puerto(n)))),
+                // Mientras compila, ni el puerto ni el silencio dicen que esté listo
+                // (el servidor de Angular abre el puerto antes de compilar).
                 Senal::Auto => match p.medidas.puertos.first() {
-                    Some(&puerto) => Some((p.id, Some(Motivo::Puerto(puerto)))),
-                    None => sin_senal(p.inicio, p.ultima_salida, ahora).then_some((p.id, None)),
+                    Some(&puerto) if !p.compilando => Some((p.id, Some(Motivo::Puerto(puerto)))),
+                    _ => sin_senal(p.inicio, p.ultima_salida, p.compilando, ahora)
+                        .then_some((p.id, None)),
                 },
                 Senal::Texto(_) => None,
             })
@@ -281,6 +284,7 @@ impl Panel {
         p.medidas = Medidas::default();
         p.listo_en = None;
         p.ultima_salida = None;
+        p.compilando = false;
         let mut cabecera = format!("$ {linea}");
         // De dónde sale el entorno: los archivos (en su orden) y las claves escritas a mano.
         let mut archivos = archivos;
@@ -481,6 +485,11 @@ impl Panel {
                     }
                     if error && p.falta_programa.is_none() {
                         p.falta_programa = diagnostico::programa_no_encontrado(&texto);
+                    }
+                    if senal.is_some()
+                        && let Some(fase) = listo::fase(&texto)
+                    {
+                        p.compilando = fase == listo::Fase::Compilando;
                     }
                     if listo.is_none()
                         && let Some(senal) = &senal
@@ -1024,11 +1033,16 @@ fn dar_por_listo(p: &mut Proyecto, motivo: Option<Motivo>) -> Option<String> {
 
 /// ¿Lleva [`ESPERA_SIN_SENAL`] en marcha y [`SILENCIO`] sin escribir, o ya
 /// [`TOPE_SIN_SENAL`]?
-fn sin_senal(inicio: Option<Instant>, ultima_salida: Option<Instant>, ahora: Instant) -> bool {
+fn sin_senal(
+    inicio: Option<Instant>,
+    ultima_salida: Option<Instant>,
+    compilando: bool,
+    ahora: Instant,
+) -> bool {
     let Some(en_marcha) = inicio.map(|i| ahora - i) else {
         return false;
     };
-    let callado = ultima_salida.is_none_or(|u| ahora - u >= SILENCIO);
+    let callado = !compilando && ultima_salida.is_none_or(|u| ahora - u >= SILENCIO);
     en_marcha >= TOPE_SIN_SENAL || (en_marcha >= ESPERA_SIN_SENAL && callado)
 }
 
@@ -1036,19 +1050,31 @@ fn sin_senal(inicio: Option<Instant>, ultima_salida: Option<Instant>, ahora: Ins
 mod tests {
     use super::*;
 
+    fn sin_senal_t(inicio: Option<Instant>, ultima: Option<Instant>, ahora: Instant) -> bool {
+        sin_senal(inicio, ultima, false, ahora)
+    }
+
+    #[test]
+    fn compilando_solo_cuenta_el_tope() {
+        let ahora = Instant::now() + Duration::from_secs(60);
+        let hace = |s| Some(ahora - Duration::from_secs(s));
+        assert!(!sin_senal(hace(20), hace(10), true, ahora));
+        assert!(sin_senal(hace(31), hace(10), true, ahora));
+    }
+
     #[test]
     fn sin_senal_espera_silencio_o_el_tope() {
         let ahora = Instant::now() + Duration::from_secs(60);
         let hace = |s| Some(ahora - Duration::from_secs(s));
         // Recién arrancado: todavía no.
-        assert!(!sin_senal(hace(5), None, ahora));
+        assert!(!sin_senal_t(hace(5), None, ahora));
         // Pasada la espera y callado (o sin haber escrito nunca): sí.
-        assert!(sin_senal(hace(12), hace(4), ahora));
-        assert!(sin_senal(hace(12), None, ahora));
+        assert!(sin_senal_t(hace(12), hace(4), ahora));
+        assert!(sin_senal_t(hace(12), None, ahora));
         // Pasada la espera, pero sigue escribiendo: aún no…
-        assert!(!sin_senal(hace(12), hace(1), ahora));
+        assert!(!sin_senal_t(hace(12), hace(1), ahora));
         // …salvo que llegue al tope.
-        assert!(sin_senal(hace(31), hace(1), ahora));
-        assert!(!sin_senal(None, None, ahora));
+        assert!(sin_senal_t(hace(31), hace(1), ahora));
+        assert!(!sin_senal_t(None, None, ahora));
     }
 }

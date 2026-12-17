@@ -47,6 +47,7 @@ impl Panel {
             inicio: None,
             listo_en: None,
             ultima_salida: None,
+            compilando: false,
             ultima: None,
             anterior: None,
             rama,

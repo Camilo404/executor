@@ -78,6 +78,60 @@ const FRASES: &[&str] = &[
     "metro waiting on",
 ];
 
+/// En qué punto de una compilación está el proceso, según una línea.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fase {
+    Compilando,
+    Compilado,
+}
+
+/// Lo que dicen las herramientas al empezar a compilar…
+const COMPILANDO: &[&str] = &[
+    "generating browser application bundles",
+    "building...",
+    "building…",
+    "compiling...",
+    "compiling…",
+    "wait  - compiling",
+    "webpack: compiling",
+    "webpack compiling",
+    "bundling",
+    "rebuilding",
+    "starting compilation",
+];
+
+/// …y al terminar, bien o mal.
+const COMPILADO: &[&str] = &[
+    "bundle generation complete",
+    "compiled successfully",
+    "compiled with warnings",
+    "compiled client and server",
+    "failed to compile",
+    "compilation complete",
+    "build at:",
+    "built in",
+    "webpack compiled",
+    "finished `",
+    "found 0 errors",
+];
+
+/// Si la línea dice que empieza o termina una compilación. Los servidores
+/// como el de Angular (webpack) abren su puerto antes de compilar: mientras
+/// compilan, escuchar en el puerto no quiere decir que estén listos.
+pub fn fase(linea: &str) -> Option<Fase> {
+    let l = linea.to_lowercase();
+    if COMPILADO.iter().any(|f| l.contains(f)) {
+        Some(Fase::Compilado)
+    } else if COMPILANDO.iter().any(|f| l.contains(f))
+        // `Compiling serde v1.0` de cargo también cuenta.
+        || l.trim_start().starts_with("compiling ")
+    {
+        Some(Fase::Compilando)
+    } else {
+        None
+    }
+}
+
 /// ¿La línea tiene una de las frases de [`FRASES`] o, como Spring Boot,
 /// «Started App in 2.3 seconds»?
 pub fn frase_de_listo(linea: &str) -> bool {
@@ -126,6 +180,35 @@ mod tests {
             "GET /api 200 12ms",
         ] {
             assert_eq!(Senal::Auto.en_linea(linea), None, "{linea}");
+        }
+    }
+
+    #[test]
+    fn sigue_las_compilaciones() {
+        // El log de `ng serve` con webpack: abre el puerto en plena compilación.
+        let angular = [
+            (
+                "- Generating browser application bundles (phase: setup)...",
+                Some(Fase::Compilando),
+            ),
+            (
+                "✔ Browser application bundle generation complete.",
+                Some(Fase::Compilado),
+            ),
+            (
+                "Build at: 2026-12-17T21:57:14.396Z - Hash: 03bff1c - Time: 15094ms",
+                Some(Fase::Compilado),
+            ),
+            ("main.js | main | 5.16 MB | 1.32 MB", None),
+            ("   Compiling serde v1.0.200", Some(Fase::Compilando)),
+            (
+                "    Finished `dev` profile [unoptimized] target(s) in 4.2s",
+                Some(Fase::Compilado),
+            ),
+            ("Failed to compile.", Some(Fase::Compilado)),
+        ];
+        for (linea, esperado) in angular {
+            assert_eq!(fase(linea), esperado, "{linea}");
         }
     }
 
