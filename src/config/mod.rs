@@ -63,6 +63,9 @@ pub struct ProyectoGuardado {
     /// Arranca el proceso al abrir la app.
     #[serde(default, skip_serializing_if = "no")]
     pub al_abrir: bool,
+    /// Lo reinicia cuando cambia un archivo de la carpeta.
+    #[serde(default, skip_serializing_if = "no")]
+    pub al_guardar: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

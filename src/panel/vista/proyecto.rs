@@ -469,6 +469,19 @@ impl Panel {
                         .child(t("+ entorno", "+ env")),
                 )
             })
+            .when(p.al_guardar, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(10.))
+                        .text_color(rgb(if p._vigia.is_some() {
+                            color::ACENTO_SUAVE
+                        } else {
+                            color::TENUE
+                        }))
+                        .child(t("◎ al guardar", "◎ on save")),
+                )
+            })
             .when(p.reinicio_automatico, |d| {
                 d.child(
                     div()

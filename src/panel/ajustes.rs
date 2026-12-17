@@ -233,6 +233,14 @@ impl Panel {
                     }
                 }
                 OpcionProyecto::AlAbrir => p.al_abrir = !p.al_abrir,
+                OpcionProyecto::AlGuardar => {
+                    p.al_guardar = !p.al_guardar;
+                    if !p.al_guardar {
+                        p._vigia = None;
+                    } else if p.corriendo() {
+                        self.vigilar_carpeta(id, cx);
+                    }
+                }
             }
         }
         self.guardar(cx);

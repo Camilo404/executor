@@ -334,7 +334,91 @@ impl Panel {
             self.seguir = true;
             self.recalcular_busqueda();
         }
+        self.vigilar_carpeta(id, cx);
         self.bajar_al_final();
+        cx.notify();
+    }
+
+    /// Si el proyecto se reinicia al guardar y está en marcha, empieza a vigilar
+    /// su carpeta (si no lo hacía ya). Los cambios que llegan juntos (un
+    /// formateador que toca varios archivos) se esperan 400 ms y cuentan como uno.
+    pub(super) fn vigilar_carpeta(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.proyecto_mut(id) else {
+            return;
+        };
+        if !p.al_guardar || p._vigia.is_some() || !p.corriendo() {
+            return;
+        }
+        let (vigia, mut cambios) = match crate::vigia::vigilar(&p.ruta) {
+            Ok(v) => v,
+            Err(e) => {
+                p.al_guardar = false;
+                self.avisar(
+                    tr!(
+                        "No se puede vigilar la carpeta: {e}",
+                        "Can't watch the folder: {e}"
+                    ),
+                    TipoAviso::Alerta,
+                    cx,
+                );
+                return;
+            }
+        };
+        let tarea = cx.spawn(async move |this, cx| {
+            while let Some(primera) = cambios.next().await {
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                let mut rutas = vec![primera];
+                while let Ok(ruta) = cambios.try_recv() {
+                    if !rutas.contains(&ruta) {
+                        rutas.push(ruta);
+                    }
+                }
+                if this
+                    .update(cx, |this, cx| this.al_cambiar_archivos(id, rutas, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        p._vigia = Some((vigia, tarea));
+    }
+
+    /// Cambiaron archivos de la carpeta: reinicia el proceso, o lo vuelve a
+    /// arrancar si se había caído (al arreglar un error de compilación, por ejemplo).
+    fn al_cambiar_archivos(
+        &mut self,
+        id: usize,
+        rutas: Vec<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self.proyecto(id) else {
+            return;
+        };
+        let caido = matches!(p.estado, Estado::Termino(_) | Estado::Error(_));
+        if !p.al_guardar || !(p.corriendo() || caido) || p.estado == Estado::Deteniendo {
+            return;
+        }
+        let corriendo = p.corriendo();
+        let primera = rutas[0].display().to_string();
+        let cuales = match rutas.len() {
+            1 => primera,
+            n => tr!("{primera} y {} más", "{primera} and {} more", n - 1),
+        };
+        self.linea_de_sistema(
+            id,
+            tr!(
+                "↻ Cambió {cuales}: se reinicia",
+                "↻ {cuales} changed: restarting"
+            ),
+        );
+        if corriendo {
+            self.reiniciar(id, cx);
+        } else {
+            self.ejecutar(id, cx);
+        }
         cx.notify();
     }
 
@@ -646,6 +730,10 @@ impl Panel {
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
+        // Detenerlo a mano (no para reiniciar) deja de vigilar su carpeta.
+        if !p.reiniciar {
+            p._vigia = None;
+        }
         if p.esperando() {
             self.cancelar_reintento(id);
         } else if let Some(pgid) = p.pgid {

@@ -14,6 +14,7 @@ mod proceso;
 mod salida;
 mod sistema;
 mod ui;
+mod vigia;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_platform::application;

@@ -156,6 +156,10 @@ pub(super) struct Proyecto {
     pub(super) listo: String,
     pub(super) reinicio_automatico: bool,
     pub(super) al_abrir: bool,
+    pub(super) al_guardar: bool,
+    /// Vigila la carpeta mientras `al_guardar` y el proceso está en marcha (o
+    /// se cayó solo): la tarea recibe los cambios y lo reinicia.
+    pub(super) _vigia: Option<(crate::vigia::Vigia, Task<()>)>,
     pub(super) estado: Estado,
     pub(super) registro: Registro,
     /// Errores y avisos que llegaron sin que nadie mirara.
@@ -281,6 +285,7 @@ impl Proyecto {
             listo: self.listo.trim().to_string(),
             reinicio_automatico: self.reinicio_automatico,
             al_abrir: self.al_abrir,
+            al_guardar: self.al_guardar,
         }
     }
 }
@@ -440,6 +445,7 @@ pub(super) struct Formulario {
 pub(super) enum OpcionProyecto {
     Reinicio,
     AlAbrir,
+    AlGuardar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

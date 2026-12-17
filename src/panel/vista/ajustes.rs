@@ -131,6 +131,20 @@ impl Panel {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.alternar_opcion(id, OpcionProyecto::AlAbrir, cx)
                         })),
+                    )
+                    .child(
+                        opcion(
+                            ("op-al-guardar", id),
+                            p.al_guardar,
+                            t("Reiniciar al guardar", "Restart on save"),
+                            t(
+                                "Cuando cambia un archivo (sin node_modules, target…)",
+                                "When a file changes (not node_modules, target…)",
+                            ),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.alternar_opcion(id, OpcionProyecto::AlGuardar, cx)
+                        })),
                     ),
             )
             .into_any_element()

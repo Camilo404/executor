@@ -31,6 +31,8 @@ impl Panel {
             listo: guardado.listo,
             reinicio_automatico: guardado.reinicio_automatico,
             al_abrir: guardado.al_abrir,
+            al_guardar: guardado.al_guardar,
+            _vigia: None,
             estado: Estado::Detenido,
             registro: Registro::default(),
             sin_leer: (0, 0),
