@@ -7,10 +7,22 @@ use gpui::SharedString;
 
 use crate::{
     formato,
-    salida::resaltado::{self, Nivel, Resaltado},
+    salida::resaltado::{self, Nivel, Resaltado, Traza},
 };
 
 const MAX_LINEAS: usize = 10_000;
+/// De una traza larga se ven los primeros marcos (los que más dicen) y el
+/// resto se pliega, si son al menos [`MIN_PLEGADAS`].
+const VISIBLES_DE_TRAZA: usize = 2;
+const MIN_PLEGADAS: usize = 2;
+
+/// Líneas de una traza que se esconden hasta que se abren: de `inicio` a `fin`
+/// (sin incluirla), en números absolutos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pliegue {
+    inicio: usize,
+    fin: usize,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::panel) enum TipoLinea {
@@ -102,6 +114,14 @@ impl Indice {
         self.mas_larga = 0;
         self.largo = 0;
     }
+
+    /// Quita la línea `numero` (porque acaba de quedar dentro de un pliegue).
+    fn quitar(&mut self, numero: usize) {
+        if let Ok(i) = self.numeros.binary_search(&numero) {
+            self.numeros.remove(i);
+            self.mas_larga = self.mas_larga.min(self.numeros.len().saturating_sub(1));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -117,6 +137,16 @@ pub(in crate::panel) struct Registro {
     /// Lo que dejan ver `Filtro::Avisos` y `Filtro::Errores`.
     con_avisos: Indice,
     con_errores: Indice,
+    /// Lo que deja ver `Filtro::Todo`: todo menos lo plegado.
+    todo: Indice,
+    pliegues: Vec<Pliegue>,
+    /// Inicio de los pliegues que se abrieron a mano.
+    abiertos: std::collections::HashSet<usize>,
+    /// La traza que está llegando: número de su primera línea, cuántas lleva y
+    /// si va al revés (Python: «most recent call last», lo útil está al final).
+    traza: Option<(usize, usize, bool)>,
+    /// Si la última línea anunciaba una traza al revés.
+    cabecera_al_reves: bool,
 }
 
 impl Registro {
@@ -160,6 +190,117 @@ impl Registro {
             self.mas_larga = indice;
             self.largo_max = largo;
         }
+        self.todo.agregar(numero, largo);
+        self.seguir_traza(numero, linea);
+    }
+
+    /// Lleva la cuenta de la traza en curso y pliega lo que pasa de los
+    /// marcos que se dejan ver: los primeros o, si va al revés, los últimos.
+    /// Las líneas se pliegan cuando ya son [`MIN_PLEGADAS`]: hasta entonces se
+    /// ven, y al plegarse salen del índice de `Todo`.
+    fn seguir_traza(&mut self, numero: usize, linea: &Linea) {
+        let al_reves_si_empieza = self.cabecera_al_reves;
+        self.cabecera_al_reves = linea.texto.contains("most recent call last");
+        let traza = match (linea.tipo, linea.resaltado.traza, self.traza) {
+            (TipoLinea::Sistema, ..) | (_, Traza::No, _) => None,
+            (_, Traza::Marco | Traza::Sangria, Some((desde, n, al_reves)))
+                if desde + n == numero =>
+            {
+                Some((desde, n + 1, al_reves))
+            }
+            (_, Traza::Marco, _) => Some((numero, 1, al_reves_si_empieza)),
+            (_, Traza::Sangria, _) => None,
+        };
+        self.traza = traza;
+        let Some((desde, n, al_reves)) = traza else {
+            return;
+        };
+        let ocultas = n.saturating_sub(VISIBLES_DE_TRAZA);
+        if ocultas < MIN_PLEGADAS {
+            return;
+        }
+        // Al derecho se esconde la línea que llega; al revés, la que deja de
+        // estar entre las últimas.
+        let (inicio, fin, nueva_oculta) = if al_reves {
+            (desde, desde + ocultas, desde + ocultas - 1)
+        } else {
+            let inicio = desde + VISIBLES_DE_TRAZA;
+            (inicio, numero + 1, numero)
+        };
+        let abierto = self.abiertos.contains(&inicio);
+        match self.pliegues.last_mut() {
+            Some(p) if p.inicio == inicio => {
+                p.fin = fin;
+                if !abierto {
+                    self.todo.quitar(nueva_oculta);
+                }
+            }
+            _ => {
+                self.pliegues.push(Pliegue { inicio, fin });
+                if !abierto {
+                    for oculta in inicio..fin {
+                        self.todo.quitar(oculta);
+                    }
+                }
+            }
+        }
+    }
+
+    /// El pliegue que empieza justo después de la línea `numero`: su inicio,
+    /// cuántas líneas tiene y si está abierto.
+    pub(in crate::panel) fn pliegue_tras(&self, numero: usize) -> Option<(usize, usize, bool)> {
+        let i = self
+            .pliegues
+            .binary_search_by_key(&(numero + 1), |p| p.inicio)
+            .ok()?;
+        let p = self.pliegues[i];
+        Some((
+            p.inicio,
+            p.fin - p.inicio,
+            self.abiertos.contains(&p.inicio),
+        ))
+    }
+
+    /// Abre o cierra el pliegue que empieza en `inicio`.
+    pub(in crate::panel) fn alternar_pliegue(&mut self, inicio: usize) {
+        if !self.abiertos.remove(&inicio) {
+            self.abiertos.insert(inicio);
+        }
+        self.rehacer_todo();
+    }
+
+    /// Si la línea `numero` está escondida en un pliegue, lo abre. Devuelve si
+    /// hizo falta.
+    pub(in crate::panel) fn mostrar(&mut self, numero: usize) -> bool {
+        let Some(p) = self
+            .pliegues
+            .iter()
+            .find(|p| p.inicio <= numero && numero < p.fin)
+        else {
+            return false;
+        };
+        if !self.abiertos.insert(p.inicio) {
+            return false;
+        }
+        self.rehacer_todo();
+        true
+    }
+
+    fn rehacer_todo(&mut self) {
+        self.todo.vaciar();
+        let mut pliegues = self.pliegues.iter().peekable();
+        for (i, l) in self.lineas.iter().enumerate() {
+            let numero = self.base + i;
+            while pliegues.peek().is_some_and(|p| p.fin <= numero) {
+                pliegues.next();
+            }
+            let oculta = pliegues
+                .peek()
+                .is_some_and(|p| p.inicio <= numero && !self.abiertos.contains(&p.inicio));
+            if !oculta {
+                self.todo.agregar(numero, l.texto.len());
+            }
+        }
     }
 
     fn recontar(&mut self) {
@@ -178,6 +319,10 @@ impl Registro {
         self.avisos = 0;
         self.con_avisos.vaciar();
         self.con_errores.vaciar();
+        self.todo.vaciar();
+        self.pliegues.clear();
+        self.traza = None;
+        self.cabecera_al_reves = false;
     }
 
     /// Vacía el registro; los números absolutos siguen contando desde donde iban.
@@ -185,6 +330,7 @@ impl Registro {
         self.base += self.lineas.len();
         self.lineas.clear();
         self.vaciar_cuentas();
+        self.abiertos.clear();
     }
 
     pub(in crate::panel) fn lineas(&self) -> &[Linea] {
@@ -233,7 +379,9 @@ impl Registro {
 
     fn indice(&self, filtro: Filtro) -> Option<&Indice> {
         match filtro {
-            Filtro::Todo => None,
+            // Sin nada plegado, todas las líneas en orden: no hace falta el índice.
+            Filtro::Todo if self.todo.numeros.len() == self.lineas.len() => None,
+            Filtro::Todo => Some(&self.todo),
             Filtro::Avisos => Some(&self.con_avisos),
             Filtro::Errores => Some(&self.con_errores),
         }
@@ -304,6 +452,66 @@ mod tests {
 
     fn linea(texto: &str, tipo: TipoLinea) -> Linea {
         Linea::nueva(texto.to_string(), tipo)
+    }
+
+    #[test]
+    fn pliega_las_trazas_largas() {
+        let mut r = Registro::default();
+        r.agregar("TypeError: boom".into(), TipoLinea::Error); // 0
+        for i in 1..=6 {
+            r.agregar(format!("    at f{i} (/app/x.js:{i}:1)"), TipoLinea::Error);
+        }
+        r.agregar("siguiente".into(), TipoLinea::Normal); // 7
+        // Se ven el error, dos marcos y lo que sigue: las 3..=6 se pliegan.
+        assert_eq!(r.cantidad(Filtro::Todo), 4);
+        assert_eq!(r.pliegue_tras(2), Some((3, 4, false)));
+        assert_eq!(r.indice_visible(Filtro::Todo, 3), Some(7));
+        assert_eq!(r.posicion_visible(7, Filtro::Todo), 3);
+        r.alternar_pliegue(3);
+        assert_eq!(r.cantidad(Filtro::Todo), 8);
+        assert_eq!(r.pliegue_tras(2), Some((3, 4, true)));
+        r.alternar_pliegue(3);
+        // Buscar algo escondido lo despliega.
+        assert!(r.mostrar(5));
+        assert!(!r.mostrar(5));
+        assert_eq!(r.cantidad(Filtro::Todo), 8);
+    }
+
+    #[test]
+    fn trazas_cortas_y_de_python() {
+        let mut r = Registro::default();
+        r.agregar("Error".into(), TipoLinea::Error);
+        for i in 0..3 {
+            r.agregar(format!("    at f{i} (x.js:1:1)"), TipoLinea::Error);
+        }
+        // Tres marcos: solo uno quedaría plegado, y no vale la pena.
+        assert_eq!(r.cantidad(Filtro::Todo), 4);
+
+        let mut r = Registro::default();
+        r.agregar(
+            "Traceback (most recent call last):".into(),
+            TipoLinea::Error,
+        );
+        for i in 0..3 {
+            r.agregar(
+                format!("  File \"/app/m{i}.py\", line {i}, in f"),
+                TipoLinea::Error,
+            );
+            r.agregar(format!("    f{i}()"), TipoLinea::Error);
+        }
+        r.agregar("ValueError: x".into(), TipoLinea::Error);
+        // Marco y código de Python cuentan como una sola traza de 6 líneas, y
+        // como va al revés se pliega el principio: quedan el último marco y su código.
+        assert_eq!(r.pliegue_tras(0), Some((1, 4, false)));
+        assert_eq!(r.cantidad(Filtro::Todo), 4);
+        assert_eq!(r.indice_visible(Filtro::Todo, 1), Some(5));
+        // Una línea con sangría suelta no es una traza.
+        let mut r = Registro::default();
+        r.agregar("{".into(), TipoLinea::Normal);
+        for _ in 0..6 {
+            r.agregar("    \"a\": 1,".into(), TipoLinea::Normal);
+        }
+        assert_eq!(r.cantidad(Filtro::Todo), 7);
     }
 
     #[test]

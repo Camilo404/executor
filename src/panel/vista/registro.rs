@@ -510,8 +510,14 @@ impl Panel {
                 let (fila, layout) =
                     fila_registro(linea + 1, l, elegido, &coincidencias, actual, medida);
                 let layout_mov = layout.clone();
+                // Tras el último marco visible de una traza larga, el botón que la despliega.
+                let pliegue = (filtro == Filtro::Todo)
+                    .then(|| p.registro.pliegue_tras(linea))
+                    .flatten()
+                    .map(|(inicio, n, abierto)| boton_pliegue(inicio, n, abierto, cx));
                 Some(
-                    fila.cursor_text()
+                    fila.children(pliegue)
+                        .cursor_text()
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -683,6 +689,38 @@ fn estilo_clase(clase: Clase) -> HighlightStyle {
         }),
         ..Default::default()
     }
+}
+
+/// `▸ 12 líneas más` tras una traza plegada (o `▾ ocultar 12` si está abierta).
+fn boton_pliegue(inicio: usize, n: usize, abierto: bool, cx: &mut Context<Panel>) -> Stateful<Div> {
+    let texto = if abierto {
+        tr!("▾ ocultar {n}", "▾ hide {n}")
+    } else {
+        format!(
+            "▸ {}",
+            crate::formato::plural(
+                n,
+                t("línea más", "more line"),
+                t("líneas más", "more lines")
+            )
+        )
+    };
+    div()
+        .id(("pliegue", inicio))
+        .flex_none()
+        .ml_3()
+        .px_1p5()
+        .rounded(px(4.))
+        .bg(alfa(color::ACENTO, 0.10))
+        .border_1()
+        .border_color(alfa(color::ACENTO, 0.22))
+        .text_color(rgb(color::ACENTO_SUAVE))
+        .cursor_pointer()
+        .hover(|s| s.bg(alfa(color::ACENTO, 0.2)))
+        // Que el clic no empiece una selección en la fila.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, _, cx| this.alternar_pliegue(inicio, cx)))
+        .child(texto)
 }
 
 /// Aparece al subir: vuelve al final y sigue otra vez la salida.

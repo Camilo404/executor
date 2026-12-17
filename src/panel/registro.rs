@@ -87,10 +87,8 @@ impl Panel {
                 let alto = alto_linea(self.preferencias.tamano_letra);
                 let desplazado = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
                 let arriba = (desplazado.max(0.) / alto) as usize;
-                match self.filtro {
-                    Filtro::Todo => Some(arriba.min(r.len().saturating_sub(1))),
-                    f => r.indice_visible(f, arriba),
-                }
+                r.indice_visible(self.filtro, arriba)
+                    .or(r.len().checked_sub(1))
             });
         let Some(indice) = r.salto_error(desde, paso) else {
             self.avisar(
@@ -111,6 +109,17 @@ impl Panel {
         });
         self.seguir = false;
         self.scroll.scroll_to_item(visible, ScrollStrategy::Center);
+        cx.notify();
+    }
+
+    /// Abre o cierra una traza plegada del proyecto a la vista.
+    pub(super) fn alternar_pliegue(&mut self, inicio: usize, cx: &mut Context<Self>) {
+        if let Some(id) = self.seleccionado
+            && let Some(p) = self.proyecto_mut(id)
+        {
+            p.registro.alternar_pliegue(inicio);
+        }
+        self.seguir = false;
         cx.notify();
     }
 
@@ -298,6 +307,12 @@ impl Panel {
             cx.notify();
             return;
         };
+        // Si la coincidencia está en una traza plegada, se despliega.
+        if let Some(id) = self.seleccionado
+            && let Some(p) = self.proyecto_mut(id)
+        {
+            p.registro.mostrar(linea);
+        }
         let Some(p) = self
             .seleccionado
             .and_then(|id| self.proyectos.iter().find(|p| p.id == id))

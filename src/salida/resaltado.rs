@@ -35,9 +35,52 @@ pub enum Nivel {
     Aviso,
 }
 
+/// Si la línea es parte de una pila de llamadas (stack trace).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Traza {
+    #[default]
+    No,
+    /// Un marco de la pila: `at f (x.js:1:2)`, `File "x.py", line 3`…
+    Marco,
+    /// Una línea con sangría: cuenta solo si sigue a otra de la traza (el
+    /// código que Python muestra bajo cada marco, por ejemplo).
+    Sangria,
+}
+
+/// ¿Es parte de una traza? Los errores del compilador de Rust (`-->`, `|`) no:
+/// su fragmento de código es lo más útil y no se pliega.
+pub fn traza(texto: &str) -> Traza {
+    let t = texto.trim_start();
+    let sangria = texto.len() - t.len();
+    let empieza = |p: &str| t.starts_with(p);
+    // `#0 /x.php(12)`, o `12: std::rt::lang_start` (backtrace de Rust).
+    let numerado = |separador: char| {
+        let cifras = t.bytes().take_while(u8::is_ascii_digit).count();
+        cifras > 0 && t[cifras..].starts_with(separador)
+    };
+    if (sangria > 0
+        && (empieza("at ")
+            || empieza("File \"")
+            || empieza("from ")
+            || (empieza("... ") && t.ends_with(" more"))
+            || (empieza("(") && t.contains(") ")) // Elixir: `(app 0.1.0) lib/x.ex:1: f/1`
+            || numerado(':')))
+        || (empieza("#")
+            && t[1..].bytes().next().is_some_and(|b| b.is_ascii_digit())
+            && t.contains(' '))
+    {
+        Traza::Marco
+    } else if sangria >= 2 && !empieza("-->") && !empieza("|") {
+        Traza::Sangria
+    } else {
+        Traza::No
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Resaltado {
     pub nivel: Nivel,
+    pub traza: Traza,
     /// Tramos ordenados y sin solaparse, en bytes del texto.
     pub tramos: Vec<(Range<usize>, Clase)>,
 }
@@ -112,7 +155,11 @@ pub fn analizar(texto: &str) -> Resaltado {
     } else {
         Nivel::Normal
     };
-    Resaltado { nivel, tramos }
+    Resaltado {
+        nivel,
+        traza: traza(texto),
+        tramos,
+    }
 }
 
 /// Junta el realce con los colores del programa (`estilos`, ordenados y sin
@@ -148,6 +195,7 @@ pub fn con_colores(r: Resaltado, estilos: Vec<(Range<usize>, Estilo)>) -> Resalt
     tramos.sort_by_key(|(r, _)| r.start);
     Resaltado {
         nivel: r.nivel,
+        traza: r.traza,
         tramos,
     }
 }
@@ -458,6 +506,32 @@ fn es_numero(p: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn reconoce_las_trazas() {
+        use Traza::*;
+        for (linea, esperado) in [
+            ("    at Object.<anonymous> (/app/x.js:1:7)", Marco),
+            (
+                "\tat com.x.Y.z(Y.java:12)".replace('\t', "    ").as_str(),
+                Marco,
+            ),
+            ("   at Foo.Bar() in /x.cs:line 12", Marco),
+            ("  File \"/app/x.py\", line 3, in <module>", Marco),
+            ("    from /x.rb:12:in `block'", Marco),
+            ("#0 /var/www/x.php(12): foo()", Marco),
+            ("    (elixir 1.15) lib/x.ex:12: Foo.bar/1", Marco),
+            ("   12: std::rt::lang_start", Marco),
+            ("        ... 12 more", Marco),
+            ("    foo()", Sangria),
+            ("  --> src/main.rs:4:18", No),
+            ("   |", No),
+            ("Error: boom", No),
+            ("#todo hacer algo", No),
+        ] {
+            assert_eq!(traza(linea), esperado, "{linea}");
+        }
+    }
 
     #[test]
     fn los_colores_del_programa_mandan_salvo_en_los_enlaces() {
