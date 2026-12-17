@@ -1,0 +1,82 @@
+mod busqueda;
+mod campo;
+mod config;
+mod deteccion;
+mod panel;
+mod proceso;
+mod resaltado;
+mod seleccion;
+mod sistema;
+mod ui;
+
+use std::{thread, time::Duration};
+
+use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui_platform::application;
+
+fn main() {
+    vigilar_senales();
+    application().run(|cx: &mut App| {
+        cx.set_app_identity("executor", "Executor");
+        campo::registrar_atajos(cx);
+        panel::registrar_atajos(cx);
+        let config = config::cargar();
+        let (ancho, alto) = config
+            .preferencias
+            .ventana
+            .filter(|(an, al)| *an >= 720. && *al >= 420.)
+            .unwrap_or((1180., 760.));
+        let bounds = Bounds::centered(None, size(px(ancho), px(alto)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Executor".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("executor".into()),
+                window_min_size: Some(size(px(720.), px(420.))),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| panel::Panel::new(config, window, cx)),
+        )
+        .detach_and_log_err(cx);
+        // La limpieza se registra en la app y no en el panel: al cerrar la
+        // ventana el panel se destruye antes de que GPUI avise del cierre.
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                detener_procesos();
+                cx.quit();
+            }
+        })
+        .detach();
+        cx.on_app_quit(|_| {
+            detener_procesos();
+            async {}
+        })
+        .detach();
+        cx.activate(true);
+    });
+}
+
+/// Si la app recibe SIGTERM, SIGINT o SIGHUP (cerrar sesión, `kill`, Ctrl+C en la
+/// terminal), detiene los procesos que lanzó antes de salir, para no dejar huérfanos.
+fn vigilar_senales() {
+    use signal_hook::{
+        consts::{SIGHUP, SIGINT, SIGTERM},
+        iterator::Signals,
+    };
+    let Ok(mut senales) = Signals::new([SIGTERM, SIGINT, SIGHUP]) else {
+        return;
+    };
+    thread::spawn(move || {
+        if let Some(senal) = senales.forever().next() {
+            detener_procesos();
+            std::process::exit(128 + senal);
+        }
+    });
+}
+
+fn detener_procesos() {
+    proceso::detener_todos(&proceso::activos(), Duration::from_secs(5));
+}
