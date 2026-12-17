@@ -1,0 +1,38 @@
+#!/bin/sh
+# Saca una versión: `bin/release 0.2.0`. Sube la versión en Cargo.toml, hace
+# el commit y la etiqueta `v0.2.0`, y los sube. GitHub Actions compila el
+# paquete y publica la release; Executor la ofrece como actualización.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+
+version="${1:-}"
+case "$version" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) echo "Uso: bin/release <mayor.menor.parche>, por ejemplo bin/release 0.2.0" >&2; exit 1 ;;
+esac
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Hay cambios sin commit: súbelos o guárdalos antes de sacar una versión." >&2
+  exit 1
+fi
+if [ "$(git branch --show-current)" != main ]; then
+  echo "Las versiones salen de main." >&2
+  exit 1
+fi
+if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+  echo "La etiqueta v$version ya existe." >&2
+  exit 1
+fi
+
+actual=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+echo "Versión $actual → $version"
+sed -i "0,/^version = \".*\"/s//version = \"$version\"/" Cargo.toml
+# Actualiza Cargo.lock y comprueba que compila antes de etiquetar.
+cargo test --quiet
+git add Cargo.toml Cargo.lock
+git commit -q -m "Versión $version"
+git tag -a "v$version" -m "Executor $version"
+git push origin main "v$version"
+echo "Listo: GitHub Actions publica la release en unos minutos."
+echo "https://github.com/Camilo404/executor/actions"

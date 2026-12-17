@@ -74,7 +74,7 @@ pub fn abrir_terminal(dir: &Path) -> Result<(), String> {
 }
 
 /// Ejecuta `programa args` dentro de una terminal nueva.
-fn en_terminal(dir: &Path, comando: &[String]) -> Result<(), String> {
+pub fn en_terminal(dir: &Path, comando: &[String]) -> Result<(), String> {
     let partes = terminal().ok_or(crate::idioma::t(
         "No se encontró ninguna terminal",
         "No terminal found",

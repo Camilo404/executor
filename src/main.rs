@@ -1,3 +1,4 @@
+mod actualizacion;
 mod config;
 mod deteccion;
 mod difuso;
@@ -10,7 +11,7 @@ mod salida;
 mod sistema;
 mod ui;
 
-use std::{thread, time::Duration};
+use std::thread;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_platform::application;
@@ -93,6 +94,5 @@ fn vigilar_senales() {
 }
 
 fn detener_procesos() {
-    proceso::detener_todos(&proceso::activos(), Duration::from_secs(5));
-    proceso::olvidar_terminados();
+    proceso::detener_al_salir();
 }

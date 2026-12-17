@@ -268,6 +268,26 @@ pub(super) enum AccionPaleta {
     Atajos,
     /// Cambia el idioma; `None` vuelve al del sistema.
     Idioma(Option<crate::idioma::Idioma>),
+    BuscarActualizaciones,
+    Actualizar,
+    ReiniciarApp,
+}
+
+/// Una versión nueva de Executor y en qué punto está su instalación.
+pub(super) struct Actualizacion {
+    pub(super) release: crate::actualizacion::Release,
+    pub(super) estado: EstadoActualizacion,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) enum EstadoActualizacion {
+    Disponible,
+    Descargando,
+    /// La terminal está abierta con `sudo pacman -U` para este paquete.
+    Instalando(std::path::PathBuf),
+    /// Ya está instalada: falta reiniciar.
+    Instalada,
+    Error(String),
 }
 
 /// Una fila de la paleta.

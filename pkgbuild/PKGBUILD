@@ -1,0 +1,46 @@
+# Compila el árbol de trabajo de este repositorio. En local lo usa
+# `bin/install`, con el Rust del usuario (rustup), por eso `cargo` no figura
+# en makedepends; en GitHub lo usa el workflow de releases.
+pkgname=executor
+pkgver=0.1.0.r10.g9c0491b
+pkgrel=1
+pkgdesc='Desktop launcher for development projects'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Camilo404/executor'
+license=('MIT')
+# Enlazadas (libxcb, libxkbcommon) y cargadas al arrancar (Vulkan, Wayland, EGL).
+# curl: buscar y descargar actualizaciones.
+depends=('glibc' 'libgcc' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11'
+         'wayland' 'vulkan-icd-loader' 'libglvnd' 'curl')
+optdepends=('xdg-utils: open project folders and URLs'
+            'sudo: install updates from the app')
+# El `lto` de makepkg mete -flto en los CFLAGS de las dependencias en C, que
+# no enlazan con Rust; el LTO de Rust ya viene del perfil release.
+options=('!lto' '!debug')
+
+pkgver() {
+  cd "$startdir/.."
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+  # En la etiqueta de una release la versión va sola; en otro commit lleva
+  # cuántos commits hay y cuál es, para saber qué se instaló.
+  if git describe --tags --exact-match --match "v$version" >/dev/null 2>&1; then
+    printf '%s' "$version"
+  else
+    printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  fi
+}
+
+build() {
+  cd "$startdir/.."
+  cargo build --release --locked
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 target/release/executor "$pkgdir/usr/bin/executor"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$startdir/executor.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/executor.svg"
+  install -Dm644 "$startdir/executor.desktop" "$pkgdir/usr/share/applications/executor.desktop"
+}

@@ -245,6 +245,46 @@ impl Panel {
             ),
         ]);
 
+        match &self.actualizacion {
+            Some(a) if a.estado == EstadoActualizacion::Instalada => v.push(entrada(
+                t("Reiniciar Executor", "Restart Executor").into(),
+                &tr!(
+                    "Para usar la versión {}",
+                    "To use version {}",
+                    a.release.version
+                ),
+                None,
+                "↻",
+                AccionPaleta::ReiniciarApp,
+            )),
+            Some(a) => v.push(entrada(
+                tr!(
+                    "Actualizar Executor a la {}",
+                    "Update Executor to {}",
+                    a.release.version
+                ),
+                t(
+                    "Descarga el paquete y lo instala en una terminal",
+                    "Downloads the package and installs it in a terminal",
+                ),
+                None,
+                "↑",
+                AccionPaleta::Actualizar,
+            )),
+            None => {}
+        }
+        v.push(entrada(
+            t("Buscar actualizaciones", "Check for updates").into(),
+            &tr!(
+                "Tienes la versión {}",
+                "You have version {}",
+                crate::actualizacion::VERSION
+            ),
+            None,
+            "↑",
+            AccionPaleta::BuscarActualizaciones,
+        ));
+
         // Los dos idiomas en el título, para encontrarlo aunque no se entienda el actual.
         let otro = idioma::actual().otro();
         v.push(entrada(
@@ -429,6 +469,12 @@ impl Panel {
             AccionPaleta::Notificaciones => self.alternar_notificaciones(cx),
             AccionPaleta::SiguienteError => self.saltar_error(1, cx),
             AccionPaleta::Idioma(elegido) => self.elegir_idioma(elegido, cx),
+            AccionPaleta::BuscarActualizaciones => self.buscar_actualizaciones(cx),
+            AccionPaleta::Actualizar => {
+                self.actualizacion_oculta = None;
+                self.actualizar(cx);
+            }
+            AccionPaleta::ReiniciarApp => self.reiniciar_app(cx),
             AccionPaleta::Atajos => {
                 self.atajos = true;
                 cx.notify();

@@ -1,0 +1,55 @@
+# Al subir una etiqueta `v<versión>` (con `bin/release`), compila el paquete de
+# Arch y lo publica en una release de GitHub. Executor busca ahí sus
+# actualizaciones.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  paquete:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Instalar herramientas y bibliotecas
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rustup github-cli curl \
+            libxcb libxkbcommon libxkbcommon-x11 wayland vulkan-icd-loader libglvnd \
+            fontconfig freetype2
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Comprobar que la etiqueta coincide con Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con la versión de Cargo.toml ($version)"
+            exit 1
+          fi
+
+      # makepkg no corre como root.
+      - name: Compilar el paquete
+        run: |
+          useradd -m constructor
+          chown -R constructor "$GITHUB_WORKSPACE"
+          su constructor -c "rustup default stable && cd '$GITHUB_WORKSPACE/pkgbuild' && makepkg -f --noconfirm"
+
+      - name: Publicar la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd pkgbuild
+          paquete=$(ls executor-*.pkg.tar.zst)
+          sha256sum "$paquete" > "$paquete.sha256"
+          gh release create "$GITHUB_REF_NAME" "$paquete" "$paquete.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Executor $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

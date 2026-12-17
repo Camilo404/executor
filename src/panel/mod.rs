@@ -11,6 +11,7 @@
 //! - `vista`: cómo se dibuja todo.
 
 mod acciones;
+mod actualizar;
 mod ajustes;
 mod ejecucion;
 mod modelo;
@@ -28,7 +29,7 @@ use gpui::{
 
 pub use acciones::registrar_atajos;
 use ejecucion::PREFIJO_NOTIFICACION;
-use modelo::{Aviso, Filtro, Formulario, Paleta, Proyecto, TipoAviso};
+use modelo::{Actualizacion, Aviso, Filtro, Formulario, Paleta, Proyecto, TipoAviso};
 
 use crate::{
     config::{self, Config, Preferencias},
@@ -77,6 +78,15 @@ pub struct Panel {
     _confirmar: Option<Task<()>>,
     ventana_activa: bool,
     memoria_total: Option<u64>,
+    /// Una versión nueva, si la hay, y en qué va su instalación.
+    actualizacion: Option<Actualizacion>,
+    /// Versión que se escondió con «×»: no se vuelve a mostrar hasta que haya otra.
+    actualizacion_oculta: Option<String>,
+    /// El reinicio pide un segundo clic si hay proyectos en marcha.
+    confirmar_reinicio: bool,
+    _confirmar_reinicio: Option<Task<()>>,
+    _actualizacion: Option<Task<()>>,
+    _buscar_actualizaciones: Task<()>,
     _guardar: Option<Task<()>>,
     _pulso: Task<()>,
     _suscripciones: Vec<Subscription>,
@@ -222,6 +232,12 @@ impl Panel {
             _confirmar: None,
             ventana_activa: true,
             memoria_total: sistema::memoria_total(),
+            actualizacion: None,
+            actualizacion_oculta: None,
+            confirmar_reinicio: false,
+            _confirmar_reinicio: None,
+            _actualizacion: None,
+            _buscar_actualizaciones: Self::buscar_actualizaciones_de_vez_en_cuando(cx),
             _guardar: None,
             _pulso: Self::pulso(cx),
             _suscripciones: suscripciones,

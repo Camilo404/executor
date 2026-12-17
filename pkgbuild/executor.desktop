@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Executor
+GenericName=Project Launcher
+GenericName[es]=Lanzador de proyectos
+Comment=Run your development projects and follow their output
+Comment[es]=Ejecuta tus proyectos de desarrollo y sigue su salida
+Exec=executor
+Icon=executor
+Terminal=false
+Categories=Development;
+Keywords=dev;server;run;launcher;logs;npm;pnpm;cargo;docker;
+Keywords[es]=desarrollo;servidor;ejecutar;lanzador;registro;logs;
+StartupWMClass=executor

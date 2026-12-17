@@ -10,9 +10,6 @@ Executor doesn't leave stray processes behind.
 
 ![Executor running a Vite + React project, with a FastAPI service and a crashed Rust worker in the sidebar](assets/screenshot.png)
 
-> [!NOTE]
-> The interface is in Spanish for now.
-
 ## Contents
 
 - [Features](#features)
@@ -34,6 +31,11 @@ Executor doesn't leave stray processes behind.
 - Besides projects, it lists run, stop and restart for every project, open in the browser, editor, terminal or folder, settings, clear or save the log, jump to the next error, run or stop all, toggle timestamps and notifications, and switch the language.
 
 ![The command palette, listing the projects with their state and the actions for the one in view](assets/palette.png)
+
+### Updates
+- Installed from the package, Executor checks the [GitHub releases](https://github.com/Camilo404/executor/releases) a few seconds after it opens and every six hours. When there's a new version, a card at the bottom of the sidebar says so, with a link to what's new.
+- **Update** downloads the package, checks its SHA-256 against the release and opens a terminal with `sudo pacman -U`, where you type your password and confirm. Then **Restart Executor** opens the new version. It stops your running projects first, so it asks for a second click if any are running.
+- Check by hand from the command palette (*Check for updates*), or hide the card with **×** until the next version.
 
 ### Language
 - The interface is in English and Spanish. On first launch Executor follows the system locale (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, then `LANG`): Spanish for any `es_*` locale, English otherwise.
@@ -129,25 +131,37 @@ cd executor
 cargo run --release
 ```
 
+### Install on Arch Linux (and Omarchy)
+
+`bin/install` builds an Arch package from your checkout and installs it with
+`pacman`, so Executor shows up in your app launcher with its icon, like any
+other app:
+
+```sh
+bin/install
+```
+
+It asks for your `sudo` password. Run it again after pulling changes to update.
+The package (`pkgbuild/`) installs the binary in `/usr/bin`, the launcher entry
+and the icon; remove it with `sudo pacman -R executor`. It builds with your own
+Rust toolchain, so install Rust with rustup first.
+
+Once installed, Executor offers new releases itself (see [Updates](#updates)),
+so you don't need to build it again.
+
+### Other distributions
+
 To install the binary in `~/.cargo/bin`:
 
 ```sh
 cargo install --path .
 ```
 
-To show Executor in your app launcher, create
-`~/.local/share/applications/executor.desktop`:
+To show Executor in your app launcher, copy the launcher entry and the icon:
 
-```ini
-[Desktop Entry]
-Type=Application
-Name=Executor
-Comment=Run your development projects
-Exec=executor
-Icon=utilities-terminal
-Terminal=false
-Categories=Development;
-StartupWMClass=executor
+```sh
+install -Dm644 pkgbuild/executor.desktop ~/.local/share/applications/executor.desktop
+install -Dm644 pkgbuild/executor.svg ~/.local/share/icons/hicolor/scalable/apps/executor.svg
 ```
 
 ## Usage
@@ -291,6 +305,10 @@ the file by hand while Executor is closed:
 ## Project structure
 
 ```
+bin/install            Builds the Arch package and installs it
+bin/release            Publishes a version: bumps it, tags it and pushes
+.github/workflows/     Builds the package and publishes the GitHub release
+pkgbuild/              PKGBUILD, launcher entry and icon
 src/
 ├── main.rs            Startup, window and cleanup on exit
 ├── panel/             The main window (GPUI)
@@ -302,6 +320,7 @@ src/
 │   ├── ajustes.rs     Custom commands and per-project settings
 │   ├── registro.rs    Filter, search, select, copy and export the log; jump between errors
 │   ├── paleta.rs      Command palette: its entries and what each one does
+│   ├── actualizar.rs  Updates: check, download, install in a terminal and restart
 │   └── vista/         Drawing: sidebar, project header, commands, settings, log, help, palette
 ├── deteccion/         What a folder contains and how to run it
 │   ├── mod.rs         Types, detector order and helpers
@@ -311,6 +330,7 @@ src/
 │   └── tareas.rs      Makefile, justfile, Taskfile, Procfile and Docker Compose
 ├── proceso.rs         Process groups: start, stop, read output and write input
 ├── huerfanos.rs       Notes the running groups on disk and closes leftovers on startup
+├── actualizacion.rs   GitHub releases: newer version, package download and install command
 ├── difuso.rs          Fuzzy matching for the command palette
 ├── salida/            Output as text (no UI)
 │   ├── resaltado.rs   Syntax highlighting for log lines
@@ -342,6 +362,24 @@ configuration file:
 ```sh
 EXECUTOR_CONFIG=/tmp/executor-test.json cargo run
 ```
+
+To try the update card, point Executor at a release of your own, written like
+GitHub's API answer (`tag_name`, `html_url`, `assets`):
+
+```sh
+EXECUTOR_RELEASES=file:///tmp/release.json cargo run
+```
+
+### Releasing a version
+
+```sh
+bin/release 0.2.0
+```
+
+It bumps the version in `Cargo.toml`, runs the tests, commits, tags `v0.2.0` and
+pushes. The [Release workflow](.github/workflows/release.yml) then builds the
+Arch package in an Arch Linux container and publishes it, with its SHA-256, as a
+GitHub release. Installed copies of Executor pick it up on their next check.
 
 ## License
 

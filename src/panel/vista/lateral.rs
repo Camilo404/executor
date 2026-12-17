@@ -11,7 +11,7 @@ use crate::{
     formato::{self, sin_esquema},
     idioma::{self, t},
     tr,
-    ui::{Tono, alfa, avatar, boton_icono, color, insignia, logo, sombra_tarjeta, tecla},
+    ui::{Tono, alfa, avatar, boton, boton_icono, color, insignia, logo, sombra_tarjeta, tecla},
 };
 
 /// Lo que se arrastra al reordenar la lista.
@@ -218,6 +218,7 @@ impl Panel {
                         )
                     }),
             )
+            .children(self.tarjeta_actualizacion(cx))
             // Pie: agregar, preferencias y atajos
             .child(
                 div()
@@ -293,6 +294,205 @@ impl Panel {
                             .child(t("atajos", "shortcuts")),
                     ),
             )
+    }
+
+    /// La versión nueva y el paso en que va su instalación, sobre el pie de la barra.
+    fn tarjeta_actualizacion(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let a = self.actualizacion.as_ref()?;
+        let version = a.release.version.clone();
+        if a.estado == EstadoActualizacion::Disponible
+            && self.actualizacion_oculta.as_deref() == Some(version.as_str())
+        {
+            return None;
+        }
+        let en_marcha = self.en_marcha();
+        let (icono, hex, titulo, detalle): (&str, u32, String, String) = match &a.estado {
+            EstadoActualizacion::Disponible => (
+                "↑",
+                color::ACENTO,
+                tr!("Executor {version} disponible", "Executor {version} is out"),
+                tr!("Tienes la {}", "You have {}", crate::actualizacion::VERSION),
+            ),
+            EstadoActualizacion::Descargando => (
+                "↓",
+                color::ACENTO,
+                tr!("Descargando {version}…", "Downloading {version}…"),
+                t(
+                    "Después se instala en una terminal",
+                    "Then it installs in a terminal",
+                )
+                .into(),
+            ),
+            EstadoActualizacion::Instalando(_) => (
+                ">_",
+                color::AMARILLO,
+                t("Termina en la terminal", "Finish in the terminal").into(),
+                t(
+                    "Escribe tu contraseña y confirma la instalación",
+                    "Type your password and confirm the install",
+                )
+                .into(),
+            ),
+            EstadoActualizacion::Instalada => (
+                "✓",
+                color::VERDE,
+                tr!("{version} instalada", "{version} installed"),
+                if en_marcha > 0 {
+                    tr!(
+                        "Reiniciar detiene {}",
+                        "Restarting stops {}",
+                        formato::plural(
+                            en_marcha,
+                            t("proyecto en marcha", "running project"),
+                            t("proyectos en marcha", "running projects")
+                        )
+                    )
+                } else {
+                    t("Reinicia para usarla", "Restart to use it").into()
+                },
+            ),
+            EstadoActualizacion::Error(e) => (
+                "!",
+                color::ROJO,
+                t("No se pudo actualizar", "Couldn't update").into(),
+                e.clone(),
+            ),
+        };
+        let pagina = a.release.pagina.clone();
+        let novedades = boton(
+            "novedades",
+            t("Novedades ↗", "What's new ↗"),
+            Tono::Fantasma,
+        )
+        .on_click(move |_, _, cx| cx.open_url(&pagina));
+        let acciones = match &a.estado {
+            EstadoActualizacion::Disponible => div()
+                .child(
+                    boton("actualizar", t("Actualizar", "Update"), Tono::Primario)
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| this.actualizar(cx))),
+                )
+                .child(novedades),
+            EstadoActualizacion::Descargando => div().child(novedades),
+            EstadoActualizacion::Instalando(_) => div()
+                .child(
+                    boton(
+                        "otra-terminal",
+                        t("Abrir la terminal", "Open the terminal"),
+                        Tono::Neutro,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| this.actualizar(cx))),
+                )
+                .child(
+                    boton(
+                        "cancelar-actualizacion",
+                        t("Cancelar", "Cancel"),
+                        Tono::Fantasma,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.cancelar_actualizacion(cx))),
+                ),
+            EstadoActualizacion::Instalada => div().child(
+                boton(
+                    "reiniciar-app",
+                    if self.confirmar_reinicio {
+                        t("Pulsa otra vez para reiniciar", "Press again to restart")
+                    } else {
+                        t("Reiniciar Executor", "Restart Executor")
+                    },
+                    if self.confirmar_reinicio {
+                        Tono::Peligro
+                    } else {
+                        Tono::Primario
+                    },
+                )
+                .flex_1()
+                .on_click(cx.listener(|this, _, _, cx| this.reiniciar_app(cx))),
+            ),
+            EstadoActualizacion::Error(_) => div()
+                .child(
+                    boton("reintentar", t("Reintentar", "Try again"), Tono::Neutro)
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| this.actualizar(cx))),
+                )
+                .child(novedades),
+        };
+        let se_puede_ocultar = matches!(
+            a.estado,
+            EstadoActualizacion::Disponible | EstadoActualizacion::Error(_)
+        );
+        Some(
+            div()
+                .mx_3()
+                .mb_3()
+                .p_2p5()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(alfa(hex, 0.35))
+                .bg(alfa(hex, 0.08))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            div()
+                                .size(px(20.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_md()
+                                .bg(alfa(hex, 0.18))
+                                .text_color(rgb(hex))
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::BOLD)
+                                .font_family(self.fuente_mono.clone())
+                                .child(icono),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(titulo),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(rgb(color::TENUE))
+                                        .child(detalle),
+                                ),
+                        )
+                        .when(se_puede_ocultar, |d| {
+                            d.child(
+                                div()
+                                    .id("ocultar-actualizacion")
+                                    .flex_none()
+                                    .px_1()
+                                    .text_color(rgb(color::TENUE))
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(rgb(color::TEXTO)))
+                                    .child("×")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| {
+                                            this.ocultar_actualizacion(cx)
+                                        }),
+                                    ),
+                            )
+                        }),
+                )
+                .child(acciones.flex().items_center().gap_1())
+                .into_any_element(),
+        )
     }
 
     /// Botón con el código del idioma actual; un clic cambia al otro.

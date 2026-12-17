@@ -40,9 +40,10 @@ fn cambiar_activos(cambio: impl FnOnce(&mut Vec<Grupo>)) {
     }
 }
 
-/// Al salir, tras detenerlos: deja anotados solo los grupos que sigan vivos
-/// (normalmente ninguno, y el archivo se borra).
-pub fn olvidar_terminados() {
+/// Al salir: detiene todo lo que está en marcha (espera como mucho 5 s) y deja
+/// anotados solo los grupos que sigan vivos (normalmente ninguno, y el archivo se borra).
+pub fn detener_al_salir() {
+    detener_todos(&activos(), Duration::from_secs(5));
     cambiar_activos(|activos| activos.retain(|g| vivo(g.pgid)));
 }
 
