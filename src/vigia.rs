@@ -88,7 +88,9 @@ pub fn ignorado(relativa: &Path) -> bool {
         return true;
     };
     let carpetas = &partes[..partes.len() - 1];
-    carpetas.iter().any(|c| CARPETAS_IGNORADAS.contains(c))
+    // También el nombre final: en Windows, un cambio dentro de `node_modules`
+    // llega además como un cambio de la carpeta `node_modules` misma.
+    partes.iter().any(|c| CARPETAS_IGNORADAS.contains(c))
         || carpetas
             .windows(2)
             .any(|w| CARPETAS_IGNORADAS.contains(&format!("{}/{}", w[0], w[1]).as_str()))
@@ -155,6 +157,8 @@ mod tests {
     #[test]
     fn ignora_lo_que_generan_las_herramientas() {
         for no in [
+            "node_modules",
+            "target",
             "node_modules/react/index.js",
             "target/debug/app",
             "apps/web/.next/server.js",
@@ -190,14 +194,20 @@ mod tests {
         let (_vigia, mut rx) = vigilar(dir.path()).unwrap();
         std::fs::write(dir.path().join("node_modules/x/a.js"), "1").unwrap();
         std::fs::write(dir.path().join("src/bin/otra.rs"), "fn main() {}").unwrap();
-        let mut primera = None;
-        for _ in 0..50 {
+        // Junta lo que llegue en un par de segundos: según el sistema, el
+        // archivo puede venir acompañado de avisos de sus carpetas.
+        let mut rutas = Vec::new();
+        for _ in 0..20 {
             std::thread::sleep(std::time::Duration::from_millis(100));
-            if let Ok(ruta) = rx.try_recv() {
-                primera = Some(ruta);
-                break;
+            while let Ok(ruta) = rx.try_recv() {
+                rutas.push(ruta);
             }
         }
-        assert_eq!(primera, Some(PathBuf::from("src/bin/otra.rs")));
+        let otra = PathBuf::from("src").join("bin").join("otra.rs");
+        assert!(rutas.contains(&otra), "{rutas:?}");
+        assert!(
+            !rutas.iter().any(|r| r.starts_with("node_modules")),
+            "{rutas:?}"
+        );
     }
 }
