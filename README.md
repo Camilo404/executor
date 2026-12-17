@@ -1,102 +1,315 @@
 # Executor
 
-Lanzador de proyectos de desarrollo para el escritorio, hecho en Rust con GPUI.
-Agregas carpetas, Executor detecta cómo se ejecutan y las arrancas con un clic
-o con F5. Cada proyecto tiene su propio registro de salida, resaltado y con búsqueda.
+**A desktop launcher for your development projects, written in Rust with [GPUI](https://www.gpui.rs/).**
+
+Add a folder, and Executor works out how to run it (`pnpm run dev`, `cargo run`,
+`uv run python -m uvicorn …`, `docker compose up`, and many more). Start it with
+one click or <kbd>F5</kbd>, and follow each project in its own highlighted,
+searchable log. You don't need a terminal tab for every dev server, and closing
+Executor doesn't leave stray processes behind.
+
+![Executor running a Vite + React project, with a FastAPI service and a crashed Rust worker in the sidebar](assets/screenshot.png)
+
+> [!NOTE]
+> The interface is in Spanish for now.
+
+## Contents
+
+- [Features](#features)
+- [Supported stacks](#supported-stacks)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Configuration](#configuration)
+- [How it works](#how-it-works)
+- [Project structure](#project-structure)
+- [Development](#development)
+
+## Features
+
+### Projects
+- Add folders with the folder picker (<kbd>Ctrl</kbd> <kbd>O</kbd>) or by dragging them onto the window. You can add several at once.
+- Reorder the list by dragging, or with <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>Alt</kbd> <kbd>↓</kbd>. Jump to a project with <kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd>.
+- Badges count the errors and warnings that arrived while you were looking at something else.
+- Open the project folder, a terminal (<kbd>Ctrl</kbd> <kbd>T</kbd>) or your editor (<kbd>Ctrl</kbd> <kbd>E</kbd>) in it.
+- Run or stop every project at once from the sidebar.
+- Removing a project takes a second click to confirm.
+
+### Commands and per-project settings
+- Pick one of the detected commands, or write your own (**+ comando**). You can edit and delete the ones you write.
+- Project settings (<kbd>Ctrl</kbd> <kbd>,</kbd>):
+  - a display name;
+  - environment variables, written as in a shell: `PORT=4000 DEBUG=1 MSG="hello world"`;
+  - **restart on crash**, which restarts it with a growing delay (1 s, 2 s, 4 s … up to 16 s) and gives up after 8 crashes in a row. A run that stays up for 30 s resets the count;
+  - **run when Executor opens**.
+
+### Processes
+- Each command runs in its own process group through your **login shell**, so it picks up your `PATH` and version managers (mise, nvm, asdf…).
+- **Stop** sends <kbd>Ctrl</kbd> <kbd>C</kbd> (`SIGINT`) and escalates to `SIGTERM` and then `SIGKILL` if the process doesn't exit. When Executor quits, or receives `SIGTERM`, `SIGINT` or `SIGHUP`, it stops everything it started.
+- While a project runs, Executor shows its uptime, CPU, memory, number of processes and listening ports. Click the address to open it in the browser.
+- Common problems are flagged in the project header: a port already in use (`EADDRINUSE`) or a program that isn't installed (`command not found`).
+- When something fails out of sight, a desktop notification tells you, with a **Restart** button.
+
+![A Rust worker that panicked: its exit code, the time of the last run and the error lines highlighted](assets/crashed-project.png)
+
+### Logs
+- Highlights log levels, timestamps, URLs, file paths, strings, numbers, HTTP methods and status codes.
+- Filter to warnings or errors only (<kbd>Alt</kbd> <kbd>1</kbd> · <kbd>2</kbd> · <kbd>3</kbd>).
+- Search with <kbd>Ctrl</kbd> <kbd>F</kbd>, with smart case and a match counter. Move between matches with <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd>.
+- Select text as in a terminal: double-click selects a word, triple-click a line, and <kbd>Shift</kbd>-click extends the selection.
+- <kbd>Ctrl</kbd>-click opens URLs in the browser and `file:line:column` paths in your editor.
+- Follows the output as it arrives. Scroll up and it stops following, and **Ir al final** (go to end) appears.
+- Arrival timestamps (<kbd>Ctrl</kbd> <kbd>H</kbd>), font size (<kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>), copy, clear (<kbd>Ctrl</kbd> <kbd>L</kbd>) and save to a file (<kbd>Ctrl</kbd> <kbd>S</kbd>).
+- Each project keeps the last 10,000 lines.
+
+## Supported stacks
+
+Executor reads the files in a folder and suggests the commands to run it.
+The first suggestion is the one you're most likely to want.
+
+| Ecosystem | What it detects |
+| --- | --- |
+| **Node.js** | npm, pnpm, yarn and bun (from the lockfile or `packageManager`, including in monorepos). Next.js, Nuxt, Angular, Remix, SvelteKit, Astro, NestJS, Expo, Electron, Tauri, React, Vue, Svelte, Vite, Express, Fastify and Hono. If `node_modules` is missing, it installs dependencies before starting. |
+| **Deno** | Tasks from `deno.json` / `deno.jsonc`, or `main.ts` |
+| **Python** | Django, FastAPI, Flask, Streamlit, `pyproject` scripts and pytest. Uses `uv`, `poetry` or the virtual environment (`.venv`, `venv`, `env`) |
+| **Rust** | `cargo run` and `cargo test`, `trunk serve` for Trunk apps (only `cargo test` for workspaces) |
+| **Go** | `air`, `go run`, one command per binary under `cmd/`, and `go test` |
+| **.NET** | `dotnet watch run` / `dotnet run`, preferring the web project |
+| **Java** | Maven and Gradle, including Spring Boot |
+| **PHP** | Laravel (`artisan serve`) and the built-in server |
+| **Ruby** | Rails (`bin/dev`, `rails server`) and Rack |
+| **Elixir** | Mix and Phoenix |
+| **Dart** | Flutter and plain Dart |
+| **Zig, Swift** | `zig build run`, `swift run` and their tests |
+| **Static sites** | Hugo and Jekyll, or a plain `index.html` (served with Python) |
+| **Task runners** | Makefile, justfile, Taskfile, Procfile and Docker Compose |
+
+## Installation
+
+Executor runs on **Linux** (Wayland or X11). It uses process groups, `/proc` and
+the login shell, so it doesn't support macOS or Windows yet.
+
+### Requirements
+
+- A recent stable Rust toolchain (the crate uses edition 2024). Install it with [rustup](https://rustup.rs/).
+- The system libraries GPUI needs: a Vulkan driver, `fontconfig` and `freetype`, `libxkbcommon`, `wayland`, and `libxcb` for X11. Package names vary by distribution. For example:
+
+  ```sh
+  # Arch
+  sudo pacman -S vulkan-icd-loader fontconfig freetype2 libxkbcommon-x11 wayland libxcb
+  # Debian / Ubuntu
+  sudo apt install libvulkan1 libfontconfig-dev libfreetype-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev
+  # Fedora
+  sudo dnf install vulkan-loader fontconfig-devel freetype-devel libxkbcommon-x11-devel wayland-devel libxcb-devel
+  ```
+
+- Optional: `xdg-open` (to open folders and URLs), a notification daemon (for desktop notifications), and any editor or terminal from the [Configuration](#configuration) section.
+
+### Build and run
 
 ```sh
+git clone https://github.com/Camilo404/executor.git
+cd executor
 cargo run --release
 ```
 
-## Qué hace
+To install the binary in `~/.cargo/bin`:
 
-**Proyectos**
-- Agrega carpetas con el selector (Ctrl O) o arrastrándolas a la ventana.
-- Reordena la lista arrastrando, o con Alt ↑ / Alt ↓. Salta a uno con Ctrl 1…9.
-- Insignias con los errores y avisos que llegaron mientras no mirabas.
-- Abre la carpeta, una terminal (Ctrl T) o tu editor (Ctrl E) en el proyecto.
-- «Quitar» pide confirmación con un segundo clic.
+```sh
+cargo install --path .
+```
 
-**Detección**: Node (npm, pnpm, yarn, bun; Next, Nuxt, Angular, Remix, SvelteKit,
-Astro, NestJS, Expo, Electron, Tauri, React, Vue, Svelte, Vite…), Deno, Rust,
-Go, Python (Django, FastAPI, Flask, Streamlit, scripts de `pyproject`, pytest;
-usa `uv`, `poetry` o el entorno virtual), .NET, Java (Maven, Gradle, Spring Boot),
-PHP / Laravel, Ruby / Rails, Elixir / Phoenix, Dart / Flutter, Zig, Swift, Hugo,
-Jekyll, Makefile, justfile, Taskfile, Procfile y Docker Compose. Si falta
-`node_modules`, instala antes de arrancar (también en monorepos).
+To show Executor in your app launcher, create
+`~/.local/share/applications/executor.desktop`:
 
-**Comandos y ajustes por proyecto**
-- Elige entre los comandos detectados o escribe los tuyos («+ comando»); se pueden editar y borrar.
-- Ajustes (Ctrl ,): nombre para mostrar, variables de entorno (`PORT=4000 DEBUG=1`,
-  con comillas para valores con espacios) y dos interruptores:
-  - **Reiniciar si se cae**: vuelve a arrancarlo con espera creciente (1 s, 2 s, 4 s…),
-    y se rinde tras 8 caídas seguidas.
-  - **Ejecutar al abrir Executor**.
+```ini
+[Desktop Entry]
+Type=Application
+Name=Executor
+Comment=Run your development projects
+Exec=executor
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;
+StartupWMClass=executor
+```
 
-**Procesos**
-- Cada proceso corre en su grupo, con tu shell de inicio de sesión (respeta mise, nvm…).
-  Detener manda Ctrl C y escala a SIGTERM y SIGKILL; al cerrar la app no quedan huérfanos.
-- Mientras corre: tiempo en marcha, CPU, memoria, número de procesos y puertos en
-  escucha (clic para abrirlos en el navegador).
-- Avisos útiles: puerto ocupado (`EADDRINUSE`) y programa que no está instalado.
-- Notificación del escritorio cuando algo falla fuera de tu vista (con botón «Reiniciar»).
-- Ejecutar o detener todos a la vez desde la barra lateral.
+## Usage
 
-**Registro**
-- Resalta niveles, horas, URLs, rutas, cadenas, números y peticiones HTTP.
-- Filtra por avisos o errores (Alt 1 · 2 · 3).
-- Busca con Ctrl F: mayúsculas inteligentes, contador y saltos con Enter / Shift Enter.
-- Selección como en una terminal (doble clic: palabra; triple: línea; Shift clic: extender).
-- Ctrl clic abre enlaces en el navegador y rutas `archivo:línea:columna` en el editor.
-- Sigue la salida; al subir con la rueda deja de seguir y aparece «Ir al final».
-- Horas de llegada (Ctrl H), tamaño de letra (Ctrl + / − / 0), copiar, limpiar (Ctrl L)
-  y guardar a un archivo (Ctrl S).
+1. **Add a project**: press <kbd>Ctrl</kbd> <kbd>O</kbd>, or drop a folder onto the window.
+2. **Check the command**: Executor shows the commands it found under **COMANDO**. Pick another one, or add your own with **+ comando**.
+3. **Run it**: press <kbd>F5</kbd> or click **Ejecutar**. Stop it with <kbd>Shift</kbd> <kbd>F5</kbd> and restart it with <kbd>Ctrl</kbd> <kbd>R</kbd>.
+4. **Read the output**: search it, filter it, <kbd>Ctrl</kbd>-click a `src/app.ts:12:5` path to jump to it in your editor, or save the log.
 
-Todos los atajos: Ctrl / o F1 dentro de la app.
+Press <kbd>Ctrl</kbd> <kbd>/</kbd> or <kbd>F1</kbd> at any time to see every shortcut.
 
-## Configuración
+![The keyboard shortcuts overlay](assets/shortcuts.png)
 
-Se guarda en `~/.config/executor/config.json`; otra ruta con `EXECUTOR_CONFIG`.
-El editor se elige con `EXECUTOR_EDITOR` (si no, VS Code, Cursor, Zed o Sublime
-si están instalados, o `$VISUAL` / `$EDITOR` en una terminal). La terminal, con
-`$TERMINAL` o `xdg-terminal-exec`.
+## Keyboard shortcuts
 
-## Código
+| Processes | |
+| --- | --- |
+| <kbd>F5</kbd> | Run the project |
+| <kbd>Shift</kbd> <kbd>F5</kbd> | Stop |
+| <kbd>Ctrl</kbd> <kbd>R</kbd> | Restart |
+| <kbd>Ctrl</kbd> <kbd>F5</kbd> | Run all |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F5</kbd> | Stop all |
+
+| Projects | |
+| --- | --- |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Move through the list |
+| <kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd> | Go to project *n* |
+| <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Reorder |
+| <kbd>Ctrl</kbd> <kbd>O</kbd> | Add a folder |
+| <kbd>Ctrl</kbd> <kbd>,</kbd> | Project settings |
+| <kbd>Ctrl</kbd> <kbd>E</kbd> | Open in the editor |
+| <kbd>Ctrl</kbd> <kbd>T</kbd> | Open a terminal |
+
+| Logs | |
+| --- | --- |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Search |
+| <kbd>Enter</kbd> · <kbd>F3</kbd> | Previous match |
+| <kbd>Shift</kbd> <kbd>Enter</kbd> · <kbd>Shift</kbd> <kbd>F3</kbd> | Next match |
+| <kbd>Alt</kbd> <kbd>1</kbd> · <kbd>2</kbd> · <kbd>3</kbd> | Show all · warnings · errors |
+| <kbd>Ctrl</kbd> <kbd>C</kbd> | Copy the selection |
+| <kbd>Ctrl</kbd> <kbd>A</kbd> | Select all |
+| <kbd>Ctrl</kbd> <kbd>S</kbd> | Save the log to a file |
+| <kbd>Ctrl</kbd> <kbd>L</kbd> | Clear |
+| <kbd>Ctrl</kbd> <kbd>H</kbd> | Show timestamps |
+| <kbd>Ctrl</kbd> <kbd>+</kbd> · <kbd>−</kbd> · <kbd>0</kbd> | Font size |
+| <kbd>Ctrl</kbd> <kbd>End</kbd> | Go to the end and follow |
+| <kbd>Ctrl</kbd>-click | Open a link or file |
+
+| General | |
+| --- | --- |
+| <kbd>Ctrl</kbd> <kbd>/</kbd> · <kbd>F1</kbd> | Shortcuts help |
+| <kbd>Esc</kbd> | Close whatever is open |
+
+## Configuration
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `EXECUTOR_CONFIG` | Path of the configuration file. Default: `~/.config/executor/config.json` |
+| `EXECUTOR_EDITOR` | Editor to open files with, e.g. `code`, `zed` or `nvim` (terminal editors open in a terminal). If it isn't set, Executor uses the first one installed among VS Code, Cursor, VSCodium, Zed and Sublime Text, then `$VISUAL` / `$EDITOR` |
+| `TERMINAL` | Terminal to open. If it isn't set, Executor uses the first one installed among `xdg-terminal-exec`, Ghostty, Alacritty, kitty, foot, WezTerm, GNOME Terminal, Konsole, Xfce Terminal and xterm |
+| `SHELL` | The login shell that runs commands (`$SHELL -lc "<command>"`). Default: `/bin/sh` |
+
+Executor also sets `NO_COLOR=1`, `FORCE_COLOR=0`, `BROWSER=none` and
+`PYTHONUNBUFFERED=1` for the commands it runs, so the output arrives as plain
+text right away and dev servers don't open browser tabs on their own.
+
+### Configuration file
+
+Executor saves its configuration whenever something changes. You can also edit
+the file by hand while Executor is closed:
+
+```json
+{
+  "proyectos": [
+    {
+      "ruta": "/home/me/code/shop-web",
+      "comando": "pnpm run dev",
+      "al_abrir": true
+    },
+    {
+      "ruta": "/home/me/code/payments-api",
+      "alias": "Payments API",
+      "entorno": "PORT=8000 LOG_LEVEL=debug",
+      "reinicio_automatico": true,
+      "propios": [
+        { "etiqueta": "worker", "linea": "uv run python -m app.worker" }
+      ]
+    }
+  ],
+  "preferencias": {
+    "tamano_letra": 12.0,
+    "horas": false,
+    "notificaciones": true
+  }
+}
+```
+
+| Project field | Meaning |
+| --- | --- |
+| `ruta` | Folder of the project |
+| `comando` | The command you picked. If it's missing, Executor uses the first detected one |
+| `alias` | Display name |
+| `propios` | Your own commands: `etiqueta` (label) and `linea` (the shell command) |
+| `entorno` | Environment variables, `KEY=value` separated by spaces; quote values that contain spaces |
+| `reinicio_automatico` | Restart on crash |
+| `al_abrir` | Run when Executor opens |
+
+| Preference | Meaning |
+| --- | --- |
+| `tamano_letra` | Log font size, 9–20 px (default 12) |
+| `horas` | Show arrival timestamps |
+| `notificaciones` | Desktop notification when a process fails out of sight |
+| `ventana` | Window size from the last session |
+
+## How it works
+
+- **Detection**: each detector (`src/deteccion/`) looks for files it recognizes, such as
+  `package.json` and its lockfile, `Cargo.toml`, `pyproject.toml` with `uv.lock`, or
+  `go.mod`. It then adds candidate commands. The detectors run in a fixed order, so the
+  main stack wins over generic task runners like `make`.
+- **Processes**: `src/proceso.rs` starts `$SHELL -lc "<command>"` in a new process
+  group and reads stdout and stderr on background threads. It strips ANSI codes and
+  keeps the last state of lines redrawn with `\r` (progress bars). Signals go to the
+  whole group, so child processes such as a dev server started by `npm` stop too.
+- **Metrics**: every second, Executor reads `/proc` to add up CPU time and memory for
+  the group and to find its listening TCP ports.
+- **Rendering**: the log is a virtualized list (`uniform_list`), so 10,000
+  highlighted lines scroll smoothly.
+
+## Project structure
 
 ```
 src/
-├── main.rs            Arranque, ventana y limpieza al salir
-├── panel/             La ventana principal
-│   ├── mod.rs         Estado (`Panel`) y su creación
-│   ├── modelo/        Proyecto y su estado; el registro de salida (`registro.rs`)
-│   ├── acciones.rs    Acciones, atajos de teclado y a qué método llama cada una
-│   ├── proyectos.rs   Agregar, quitar, elegir y ordenar proyectos
-│   ├── ejecucion.rs   Arrancar, detener y medir procesos; reinicio automático
-│   ├── ajustes.rs     Comandos propios y ajustes de cada proyecto
-│   ├── registro.rs    Filtrar, buscar, seleccionar, copiar y exportar la salida
-│   └── vista/         Cómo se dibuja: lateral, proyecto, comandos, ajustes, registro, ayuda
-├── deteccion/         Qué hay en una carpeta y cómo se ejecuta
-│   ├── mod.rs         Tipos, orden de los detectores y utilidades
-│   ├── node.rs        Node y Deno
+├── main.rs            Startup, window and cleanup on exit
+├── panel/             The main window (GPUI)
+│   ├── mod.rs         State (`Panel`) and its setup
+│   ├── modelo/        Project, its state, and the output log (`registro.rs`)
+│   ├── acciones.rs    Actions, key bindings and what each one calls
+│   ├── proyectos.rs   Add, remove, select and reorder projects
+│   ├── ejecucion.rs   Start, stop and measure processes; restart on crash
+│   ├── ajustes.rs     Custom commands and per-project settings
+│   ├── registro.rs    Filter, search, select, copy and export the log
+│   └── vista/         Drawing: sidebar, project header, commands, settings, log, help
+├── deteccion/         What a folder contains and how to run it
+│   ├── mod.rs         Types, detector order and helpers
+│   ├── node.rs        Node and Deno
 │   ├── python.rs      Python
 │   ├── lenguajes.rs   Rust, Go, .NET, Java, PHP, Ruby, Elixir, Flutter, Zig, Swift, Hugo, Jekyll
-│   └── tareas.rs      Makefile, justfile, Taskfile, Procfile y Docker Compose
-├── proceso.rs         Arranca y detiene grupos de procesos; lee su salida
-├── salida/            La salida como texto (sin interfaz)
-│   ├── resaltado.rs   Realce de las líneas del registro
-│   ├── diagnostico.rs URL del servidor, puerto ocupado, programa que falta
-│   ├── busqueda.rs    Búsqueda en el registro
-│   └── seleccion.rs   Selección de texto en el registro
-├── sistema/           Abrir carpeta/terminal/editor (`abrir`); CPU, memoria y puertos (`medidas`)
-├── config/            Configuración en disco y variables de entorno (`entorno`)
-├── formato.rs         Horas, duraciones, tamaños, rutas y plurales
-└── ui/                Tema, componentes y el campo de texto de una línea (con IME)
+│   └── tareas.rs      Makefile, justfile, Taskfile, Procfile and Docker Compose
+├── proceso.rs         Process groups: start, stop and read output
+├── salida/            Output as text (no UI)
+│   ├── resaltado.rs   Syntax highlighting for log lines
+│   ├── diagnostico.rs Server URL, port in use, missing program
+│   ├── busqueda.rs    Log search
+│   └── seleccion.rs   Text selection in the log
+├── sistema/           Open folder, terminal and editor (`abrir`); CPU, memory, ports (`medidas`)
+├── config/            Configuration file and environment variables (`entorno`)
+├── formato.rs         Times, durations, sizes, paths and plurals
+└── ui/                Theme, components, and a single-line text field with IME support
 ```
 
-Las capas de abajo (`deteccion`, `proceso`, `salida`, `sistema`, `config`,
-`formato`) no dependen de GPUI; solo `ui` y `panel` dibujan.
+The lower layers (`deteccion`, `proceso`, `salida`, `sistema`, `config`,
+`formato`) don't depend on GPUI, so you can test them without a window. Only
+`ui` and `panel` draw. Identifiers and comments in the code are in Spanish.
+
+## Development
 
 ```sh
-cargo test
-cargo clippy --all-targets
+cargo test                   # unit tests (detection, highlighting, search, processes…)
+cargo clippy --all-targets   # lints
+cargo fmt                    # formatting
+```
+
+To try Executor without touching your own project list, point it at another
+configuration file:
+
+```sh
+EXECUTOR_CONFIG=/tmp/executor-test.json cargo run
 ```
