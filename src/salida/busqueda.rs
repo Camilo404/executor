@@ -15,6 +15,9 @@ pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
             .map(|(i, m)| i..i + m.len())
             .collect();
     }
+    if consulta.is_ascii() && texto.is_ascii() {
+        return coincidencias_ascii(texto.as_bytes(), consulta.as_bytes());
+    }
     let buscada: Vec<char> = consulta.chars().flat_map(char::to_lowercase).collect();
     let letras: Vec<(usize, char)> = texto.char_indices().collect();
     let mut resultado = Vec::new();
@@ -46,6 +49,26 @@ pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
         let fin = letras.get(j).map_or(texto.len(), |(b, _)| *b);
         resultado.push(inicio..fin);
         i = j.max(i + 1);
+    }
+    resultado
+}
+
+/// Lo mismo que [`coincidencias`] sin distinguir mayúsculas, para texto ASCII:
+/// sin pasar por `char` ni pedir memoria más que para el resultado.
+fn coincidencias_ascii(texto: &[u8], consulta: &[u8]) -> Vec<Range<usize>> {
+    let mut resultado = Vec::new();
+    let (n, m) = (texto.len(), consulta.len());
+    let primera = consulta[0].to_ascii_lowercase();
+    let mut i = 0;
+    while i + m <= n {
+        if texto[i].to_ascii_lowercase() == primera
+            && texto[i..i + m].eq_ignore_ascii_case(consulta)
+        {
+            resultado.push(i..i + m);
+            i += m;
+        } else {
+            i += 1;
+        }
     }
     resultado
 }
@@ -155,6 +178,31 @@ mod tests {
         assert_eq!(coincidencias("SEÑAL señal", "señal"), vec![0..6, 7..13]);
         assert_eq!(coincidencias("aaaa", "aa"), vec![0..2, 2..4]);
         assert!(coincidencias("ab", "abc").is_empty());
+    }
+
+    #[test]
+    fn el_camino_ascii_coincide_con_el_general() {
+        let lineas = [
+            "GET /api/users 200 12ms",
+            "Error: error ERROR errOR",
+            "aaaaa",
+            "",
+            "abc",
+        ];
+        for consulta in ["error", "a", "aa", "users 2", "abcd", "c"] {
+            for texto in lineas {
+                // Un carácter no ASCII al final obliga a tomar el camino general.
+                let general: Vec<_> = coincidencias(&format!("{texto}ñ"), consulta)
+                    .into_iter()
+                    .filter(|r| r.end <= texto.len())
+                    .collect();
+                assert_eq!(
+                    coincidencias(texto, consulta),
+                    general,
+                    "{texto:?} {consulta:?}"
+                );
+            }
+        }
     }
 
     #[test]

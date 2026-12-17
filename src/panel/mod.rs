@@ -54,8 +54,6 @@ pub struct Panel {
     copiado: bool,
     _copiado: Option<Task<()>>,
     filtro: Filtro,
-    /// Índices de `lineas` que pasan el filtro (todas si es `None`); se calcula al dibujar.
-    visibles: Option<Vec<usize>>,
     buscando: bool,
     busqueda: Busqueda,
     campo_busqueda: Entity<Campo>,
@@ -205,7 +203,6 @@ impl Panel {
             copiado: false,
             _copiado: None,
             filtro: Filtro::Todo,
-            visibles: None,
             buscando: false,
             busqueda: Busqueda::default(),
             campo_busqueda,
@@ -373,6 +370,26 @@ impl Panel {
             }
             EventoCampo::Cambio | EventoCampo::EnviarAtras => {}
         }
+    }
+
+    /// Avisa de que al abrir se cerraron procesos de una sesión anterior.
+    pub fn avisar_huerfanos(&mut self, procesos: usize, cx: &mut Context<Self>) {
+        if procesos == 0 {
+            return;
+        }
+        let cuantos = crate::formato::plural(
+            procesos,
+            t("proceso", "process"),
+            t("procesos", "processes"),
+        );
+        self.avisar(
+            crate::tr!(
+                "Se cerraron {cuantos} que quedaron abiertos de una sesión anterior",
+                "Closed {cuantos} left running by a previous session"
+            ),
+            TipoAviso::Info,
+            cx,
+        );
     }
 
     pub(super) fn enfocar_entrada(&mut self, window: &mut Window, cx: &mut Context<Self>) {

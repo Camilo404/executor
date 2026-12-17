@@ -58,6 +58,7 @@ Executor doesn't leave stray processes behind.
 ### Processes
 - Each command runs in its own process group through your **login shell**, so it picks up your `PATH` and version managers (mise, nvm, asdf…).
 - **Stop** sends <kbd>Ctrl</kbd> <kbd>C</kbd> (`SIGINT`) and escalates to `SIGTERM` and then `SIGKILL` if the process doesn't exit. When Executor quits, or receives `SIGTERM`, `SIGINT` or `SIGHUP`, it stops everything it started.
+- If Executor ends without that chance (it crashed, or was killed with `kill -9`), it closes what was left running the next time it opens, and tells you how many processes it closed. Each instance notes its running process groups in `$XDG_RUNTIME_DIR/executor/`, so it never touches another Executor that is still open, nor a process that later got a recycled id.
 - While a project runs, Executor shows its uptime, CPU, memory, number of processes and listening ports, with a small chart of the last 30 seconds of CPU and memory. Click the address to open it in the browser. The sidebar adds up the memory of everything running.
 - **Write to the process**: the field under the log sends a line to the process's standard input (<kbd>Ctrl</kbd> <kbd>I</kbd> to focus it), so you can press `r` to reload Vite or answer a prompt. <kbd>↑</kbd> / <kbd>↓</kbd> bring back what you sent before.
 - Common problems are flagged in the project header: a port already in use (`EADDRINUSE`) or a program that isn't installed (`command not found`).
@@ -309,6 +310,7 @@ src/
 │   ├── lenguajes.rs   Rust, Go, .NET, Java, PHP, Ruby, Elixir, Flutter, Zig, Swift, Hugo, Jekyll
 │   └── tareas.rs      Makefile, justfile, Taskfile, Procfile and Docker Compose
 ├── proceso.rs         Process groups: start, stop, read output and write input
+├── huerfanos.rs       Notes the running groups on disk and closes leftovers on startup
 ├── difuso.rs          Fuzzy matching for the command palette
 ├── salida/            Output as text (no UI)
 │   ├── resaltado.rs   Syntax highlighting for log lines

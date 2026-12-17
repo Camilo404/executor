@@ -6,5 +6,6 @@ mod medidas;
 
 pub use abrir::{abrir_carpeta, abrir_en_editor, abrir_terminal, resolver_ruta, ruta_con_linea};
 pub use medidas::{
-    Dueno, Uso, cpu, dueno_puerto, medir, memoria_total, puerto_en_uso, puertos, terminar,
+    Dueno, Uso, cpu, dueno_puerto, grupo_e_inicio, medir_grupos, memoria_total, procesos_de_grupo,
+    puerto_en_uso, terminar,
 };

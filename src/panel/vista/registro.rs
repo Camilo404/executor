@@ -40,13 +40,12 @@ impl Panel {
         };
         // Qué líneas pasan el filtro, y cuál de ellas es la más larga.
         let r = &p.registro;
-        let (visibles, mas_larga) = r.visibles(self.filtro);
-        let total = visibles.as_ref().map_or(r.len(), Vec::len);
+        let total = r.cantidad(self.filtro);
+        let mas_larga = r.mas_larga(self.filtro);
         let (errores, avisos, lineas) = (r.errores(), r.avisos(), r.len());
         let vacio_del_todo = r.is_empty();
         let con_entrada = p.entrada.is_some();
         let ultimo_numero = r.fin();
-        self.visibles = visibles;
 
         let tamano = self.preferencias.tamano_letra;
         let ancho_caracter = tamano * 0.62;
@@ -491,18 +490,12 @@ impl Panel {
         let Some(p) = self.proyecto(id) else {
             return Vec::new();
         };
-        let indices: Vec<usize> = match &self.visibles {
-            None => {
-                let total = p.registro.len();
-                (rango.start.min(total)..rango.end.min(total)).collect()
-            }
-            Some(v) => v[rango.start.min(v.len())..rango.end.min(v.len())].to_vec(),
-        };
+        let filtro = self.filtro;
         let seleccion = self.seleccion_visible();
         let elegida = self.busqueda.elegida();
-        indices
-            .into_iter()
-            .filter_map(|i| {
+        rango
+            .filter_map(|posicion| {
+                let i = p.registro.indice_visible(filtro, posicion)?;
                 let l = p.registro.lineas().get(i)?;
                 let linea = p.registro.base() + i;
                 let largo = l.texto.len();

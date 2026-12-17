@@ -54,6 +54,14 @@ pub fn programa_no_encontrado(texto: &str) -> Option<String> {
 /// Si la línea avisa de que un puerto ya está en uso, devuelve `Some` con el
 /// puerto, si se puede saber cuál.
 pub fn puerto_ocupado(texto: &str) -> Option<Option<u16>> {
+    // Todos los avisos dicen «use»: sin eso no hace falta pasar a minúsculas.
+    let con_use = texto
+        .as_bytes()
+        .windows(3)
+        .any(|w| w.eq_ignore_ascii_case(b"use"));
+    if !con_use {
+        return None;
+    }
     let minusculas = texto.to_lowercase();
     let ocupado = [
         "eaddrinuse",

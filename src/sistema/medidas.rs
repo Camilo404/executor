@@ -1,6 +1,6 @@
 //! Cuánta CPU y memoria usa un grupo de procesos y en qué puertos escucha.
 
-use std::{collections::HashMap, fs, time::Duration};
+use std::{collections::HashMap, fs, io::Read, os::unix::fs::MetadataExt, time::Duration};
 
 /// Consumo de un grupo de procesos en un momento dado.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -13,41 +13,60 @@ pub struct Uso {
 }
 
 /// Suma lo que usan todos los procesos cuyo grupo es `pgid`.
+#[cfg(test)]
 pub fn medir(pgid: i32) -> Option<Uso> {
+    medir_grupos(&[pgid], false).pop()?.0
+}
+
+/// Mide varios grupos de procesos de una sola pasada por `/proc`: para cada
+/// grupo de `pgids`, en el mismo orden, su consumo y, con `con_puertos`, los
+/// puertos TCP en los que escucha.
+pub fn medir_grupos(pgids: &[i32], con_puertos: bool) -> Vec<(Option<Uso>, Option<Vec<u16>>)> {
     let pagina = pagina();
-    let mut uso = Uso::default();
-    for entrada in fs::read_dir("/proc").ok()?.flatten() {
-        let nombre = entrada.file_name();
-        let Some(pid) = nombre
-            .to_str()
-            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
-        else {
+    let mut usos = vec![Uso::default(); pgids.len()];
+    let mut miembros: Vec<Vec<i32>> = vec![Vec::new(); pgids.len()];
+    let mut stat = String::with_capacity(512);
+    for pid in pids() {
+        stat.clear();
+        let leido = fs::File::open(format!("/proc/{pid}/stat"))
+            .and_then(|mut f| f.read_to_string(&mut stat));
+        let Some((grupo, ticks, rss)) = leido.ok().and_then(|_| leer_stat(&stat)) else {
             continue;
         };
-        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        let Some(k) = pgids.iter().position(|&g| g == grupo) else {
             continue;
         };
-        if let Some((grupo, ticks, rss)) = leer_stat(&stat)
-            && grupo == pgid
-        {
-            uso.ticks += ticks;
-            uso.memoria += rss * pagina;
-            uso.procesos += 1;
+        let uso = &mut usos[k];
+        uso.ticks += ticks;
+        uso.memoria += rss * pagina;
+        uso.procesos += 1;
+        if con_puertos {
+            miembros[k].push(pid);
         }
     }
-    (uso.procesos > 0).then_some(uso)
+    let inodos = if con_puertos {
+        escuchando()
+    } else {
+        HashMap::new()
+    };
+    usos.into_iter()
+        .zip(miembros)
+        .map(|(uso, pids)| {
+            let puertos = con_puertos.then(|| puertos_de(&pids, &inodos));
+            ((uso.procesos > 0).then_some(uso), puertos)
+        })
+        .collect()
 }
 
 /// De `/proc/<pid>/stat` saca (grupo, utime + stime, rss en páginas). El nombre
 /// del proceso va entre paréntesis y puede tener espacios, así que se corta en el último `)`.
 fn leer_stat(stat: &str) -> Option<(i32, u64, u64)> {
-    let resto = &stat[stat.rfind(')')? + 2..];
-    let campos: Vec<&str> = resto.split_whitespace().collect();
+    let mut campos = stat[stat.rfind(')')? + 2..].split_ascii_whitespace();
     // Tras el nombre: estado(0) ppid(1) pgrp(2) … utime(11) stime(12) … rss(21).
-    let grupo = campos.get(2)?.parse().ok()?;
-    let utime: u64 = campos.get(11)?.parse().ok()?;
-    let stime: u64 = campos.get(12)?.parse().ok()?;
-    let rss = campos.get(21)?.parse().ok()?;
+    let grupo = campos.nth(2)?.parse().ok()?;
+    let utime: u64 = campos.nth(8)?.parse().ok()?;
+    let stime: u64 = campos.next()?.parse().ok()?;
+    let rss = campos.nth(8)?.parse().ok()?;
     Some((grupo, utime + stime, rss))
 }
 
@@ -133,6 +152,30 @@ fn sockets(pid: i32) -> impl Iterator<Item = u64> {
         })
 }
 
+/// Grupo de un proceso y cuándo arrancó (en ticks desde que arrancó el sistema):
+/// el pid y el momento juntos lo identifican aunque el pid se recicle.
+pub fn grupo_e_inicio(pid: i32) -> Option<(i32, u64)> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut campos = stat[stat.rfind(')')? + 2..].split_ascii_whitespace();
+    // Tras el nombre: … pgrp(2) … starttime(19).
+    let grupo = campos.nth(2)?.parse().ok()?;
+    let inicio = campos.nth(16)?.parse().ok()?;
+    Some((grupo, inicio))
+}
+
+/// Los procesos de este usuario en el grupo `pgid`, con su momento de arranque.
+pub fn procesos_de_grupo(pgid: i32) -> Vec<(i32, u64)> {
+    // SAFETY: getuid no tiene efectos.
+    let uid = unsafe { libc::getuid() };
+    pids()
+        .filter_map(|pid| {
+            let (grupo, inicio) = grupo_e_inicio(pid)?;
+            let mio = fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == uid);
+            (grupo == pgid && mio).then_some((pid, inicio))
+        })
+        .collect()
+}
+
 fn grupo_de(pid: i32) -> Option<i32> {
     fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
@@ -140,15 +183,14 @@ fn grupo_de(pid: i32) -> Option<i32> {
         .map(|(g, _, _)| g)
 }
 
-/// Puertos TCP en escucha del grupo de procesos, leyendo `/proc/net/tcp*` y los
-/// sockets abiertos de cada proceso.
-pub fn puertos(pgid: i32) -> Vec<u16> {
-    let inodos = escuchando();
+/// Puertos TCP en escucha de estos procesos, según los sockets que tienen
+/// abiertos y los que están en escucha (`inodos`, de [`escuchando`]).
+fn puertos_de(pids: &[i32], inodos: &HashMap<u64, u16>) -> Vec<u16> {
     if inodos.is_empty() {
         return Vec::new();
     }
     let mut puertos = Vec::new();
-    for pid in pids().filter(|&pid| grupo_de(pid) == Some(pgid)) {
+    for &pid in pids {
         for inodo in sockets(pid) {
             if let Some(&p) = inodos.get(&inodo)
                 && !puertos.contains(&p)
@@ -239,6 +281,24 @@ mod tests {
         drop(oyente);
         assert!(!puerto_en_uso(puerto));
         assert_eq!(dueno_puerto(puerto), None);
+    }
+
+    #[test]
+    fn grupo_e_inicio_de_un_hijo() {
+        use std::os::unix::process::CommandExt;
+        let mut hijo = std::process::Command::new("sleep")
+            .arg("5")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = hijo.id() as i32;
+        let (grupo, inicio) = grupo_e_inicio(pid).unwrap();
+        assert_eq!(grupo, pid);
+        assert!(inicio > 0);
+        assert_eq!(procesos_de_grupo(pid), vec![(pid, inicio)]);
+        hijo.kill().unwrap();
+        hijo.wait().unwrap();
+        assert!(procesos_de_grupo(pid).is_empty());
     }
 
     #[test]

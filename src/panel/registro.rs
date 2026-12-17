@@ -87,9 +87,9 @@ impl Panel {
                 let alto = alto_linea(self.preferencias.tamano_letra);
                 let desplazado = -f32::from(self.scroll.0.borrow().base_handle.offset().y);
                 let arriba = (desplazado.max(0.) / alto) as usize;
-                match &self.visibles {
-                    Some(v) => v.get(arriba).copied(),
-                    None => Some(arriba.min(r.len().saturating_sub(1))),
+                match self.filtro {
+                    Filtro::Todo => Some(arriba.min(r.len().saturating_sub(1))),
+                    f => r.indice_visible(f, arriba),
                 }
             });
         let Some(indice) = r.salto_error(desde, paso) else {

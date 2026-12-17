@@ -3,8 +3,6 @@
 //! más viejas, y cada línea conserva su número absoluto (el de la primera que
 //! queda es [`Registro::base`]).
 
-use std::time::SystemTime;
-
 use gpui::SharedString;
 
 use crate::{
@@ -35,11 +33,21 @@ impl Linea {
             TipoLinea::Sistema => Resaltado::default(),
             _ => resaltado::analizar(&texto),
         };
+        Self::analizada(texto, tipo, resaltado, formato::hora_actual())
+    }
+
+    /// Una línea con su realce y su hora ya calculados.
+    pub(in crate::panel) fn analizada(
+        texto: String,
+        tipo: TipoLinea,
+        resaltado: Resaltado,
+        hora: SharedString,
+    ) -> Self {
         Linea {
             texto: texto.into(),
             tipo,
             resaltado,
-            hora: formato::hora_local(SystemTime::now()).into(),
+            hora,
         }
     }
 
@@ -69,21 +77,58 @@ impl Filtro {
     }
 }
 
+/// Las líneas que deja ver un filtro, al día con cada línea que llega para no
+/// recorrer el registro entero en cada dibujo.
+#[derive(Default)]
+struct Indice {
+    /// Números absolutos, en orden.
+    numeros: Vec<usize>,
+    /// Posición en `numeros` de la más larga, y su largo.
+    mas_larga: usize,
+    largo: usize,
+}
+
+impl Indice {
+    fn agregar(&mut self, numero: usize, largo: usize) {
+        if self.numeros.is_empty() || largo > self.largo {
+            self.mas_larga = self.numeros.len();
+            self.largo = largo;
+        }
+        self.numeros.push(numero);
+    }
+
+    fn vaciar(&mut self) {
+        self.numeros.clear();
+        self.mas_larga = 0;
+        self.largo = 0;
+    }
+}
+
 #[derive(Default)]
 pub(in crate::panel) struct Registro {
     lineas: Vec<Linea>,
     /// Número absoluto de `lineas[0]`: cuántas se descartaron o limpiaron antes.
     base: usize,
-    /// Índice de la línea más larga, para medir el ancho del registro.
+    /// Índice de la línea más larga, para medir el ancho del registro, y su largo.
     mas_larga: usize,
+    largo_max: usize,
     errores: usize,
     avisos: usize,
+    /// Lo que dejan ver `Filtro::Avisos` y `Filtro::Errores`.
+    con_avisos: Indice,
+    con_errores: Indice,
 }
 
 impl Registro {
-    /// Agrega una línea al final. Devuelve cuántas se descartaron del principio
-    /// por el tope.
+    /// Agrega una línea al final y la analiza aquí mismo. Devuelve cuántas se
+    /// descartaron del principio por el tope.
     pub(in crate::panel) fn agregar(&mut self, texto: String, tipo: TipoLinea) -> usize {
+        self.agregar_linea(Linea::nueva(texto, tipo))
+    }
+
+    /// Agrega una línea ya analizada (la salida de los procesos se analiza en
+    /// el hilo que la lee). Devuelve cuántas se descartaron del principio.
+    pub(in crate::panel) fn agregar_linea(&mut self, linea: Linea) -> usize {
         let mut descartadas = 0;
         if self.lineas.len() >= MAX_LINEAS {
             descartadas = MAX_LINEAS / 10;
@@ -91,49 +136,55 @@ impl Registro {
             self.base += descartadas;
             self.recontar();
         }
-        let linea = Linea::nueva(texto, tipo);
+        self.anotar(self.lineas.len(), &linea);
+        self.lineas.push(linea);
+        descartadas
+    }
+
+    /// Cuenta la línea que va a quedar en `lineas[indice]`.
+    fn anotar(&mut self, indice: usize, linea: &Linea) {
+        let numero = self.base + indice;
+        let largo = linea.texto.len();
         match linea.nivel() {
             Some(Nivel::Error) => self.errores += 1,
             Some(Nivel::Aviso) => self.avisos += 1,
             _ => {}
         }
-        let largo = linea.texto.len();
-        self.lineas.push(linea);
-        if self
-            .lineas
-            .get(self.mas_larga)
-            .is_none_or(|l| largo > l.texto.len())
-        {
-            self.mas_larga = self.lineas.len() - 1;
+        if Filtro::Avisos.deja(linea) {
+            self.con_avisos.agregar(numero, largo);
         }
-        descartadas
+        if Filtro::Errores.deja(linea) {
+            self.con_errores.agregar(numero, largo);
+        }
+        if indice == 0 || largo > self.largo_max {
+            self.mas_larga = indice;
+            self.largo_max = largo;
+        }
     }
 
     fn recontar(&mut self) {
-        self.mas_larga = self
-            .lineas
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, l)| l.texto.len())
-            .map_or(0, |(i, _)| i);
+        let lineas = std::mem::take(&mut self.lineas);
+        self.vaciar_cuentas();
+        for (i, l) in lineas.iter().enumerate() {
+            self.anotar(i, l);
+        }
+        self.lineas = lineas;
+    }
+
+    fn vaciar_cuentas(&mut self) {
+        self.mas_larga = 0;
+        self.largo_max = 0;
         self.errores = 0;
         self.avisos = 0;
-        for l in &self.lineas {
-            match l.nivel() {
-                Some(Nivel::Error) => self.errores += 1,
-                Some(Nivel::Aviso) => self.avisos += 1,
-                _ => {}
-            }
-        }
+        self.con_avisos.vaciar();
+        self.con_errores.vaciar();
     }
 
     /// Vacía el registro; los números absolutos siguen contando desde donde iban.
     pub(in crate::panel) fn limpiar(&mut self) {
         self.base += self.lineas.len();
         self.lineas.clear();
-        self.mas_larga = 0;
-        self.errores = 0;
-        self.avisos = 0;
+        self.vaciar_cuentas();
     }
 
     pub(in crate::panel) fn lineas(&self) -> &[Linea] {
@@ -180,45 +231,46 @@ impl Registro {
         self.avisos
     }
 
-    /// Cuántas líneas deja ver el filtro.
-    pub(in crate::panel) fn cantidad(&self, filtro: Filtro) -> usize {
+    fn indice(&self, filtro: Filtro) -> Option<&Indice> {
         match filtro {
-            Filtro::Todo => self.lineas.len(),
-            f => self.lineas.iter().filter(|l| f.deja(l)).count(),
+            Filtro::Todo => None,
+            Filtro::Avisos => Some(&self.con_avisos),
+            Filtro::Errores => Some(&self.con_errores),
         }
     }
 
-    /// Índices (en `lineas()`) que deja ver el filtro, o `None` si se ven todas,
-    /// y la posición entre las visibles de la más larga.
-    pub(in crate::panel) fn visibles(&self, filtro: Filtro) -> (Option<Vec<usize>>, usize) {
-        match filtro {
-            Filtro::Todo => (None, self.mas_larga),
-            f => {
-                let v: Vec<usize> = self
-                    .lineas
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| f.deja(l))
-                    .map(|(i, _)| i)
-                    .collect();
-                let larga = v
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(_, i)| self.lineas[**i].texto.len())
-                    .map_or(0, |(k, _)| k);
-                (Some(v), larga)
-            }
+    /// Cuántas líneas deja ver el filtro.
+    pub(in crate::panel) fn cantidad(&self, filtro: Filtro) -> usize {
+        self.indice(filtro)
+            .map_or(self.lineas.len(), |ix| ix.numeros.len())
+    }
+
+    /// Posición entre las visibles de la más larga.
+    pub(in crate::panel) fn mas_larga(&self, filtro: Filtro) -> usize {
+        self.indice(filtro)
+            .map_or(self.mas_larga, |ix| ix.mas_larga)
+    }
+
+    /// Índice (en `lineas()`) de la que ocupa `posicion` entre las visibles.
+    pub(in crate::panel) fn indice_visible(
+        &self,
+        filtro: Filtro,
+        posicion: usize,
+    ) -> Option<usize> {
+        match self.indice(filtro) {
+            None => (posicion < self.lineas.len()).then_some(posicion),
+            Some(ix) => ix.numeros.get(posicion).map(|n| n - self.base),
         }
     }
 
     /// Posición entre las visibles de la línea con índice `indice` en `lineas()`.
     pub(in crate::panel) fn posicion_visible(&self, indice: usize, filtro: Filtro) -> usize {
-        match filtro {
-            Filtro::Todo => indice,
-            f => self.lineas[..indice.min(self.lineas.len())]
-                .iter()
-                .filter(|l| f.deja(l))
-                .count(),
+        match self.indice(filtro) {
+            None => indice,
+            Some(ix) => {
+                let numero = self.base + indice.min(self.lineas.len());
+                ix.numeros.partition_point(|&n| n < numero)
+            }
         }
     }
 
@@ -299,6 +351,50 @@ mod tests {
         assert_eq!(r.desde(MAX_LINEAS).len(), 1);
     }
 
+    /// Los índices que se llevan al día dan lo mismo que recorrer todo, también
+    /// después de que el tope descarte líneas.
+    #[test]
+    fn los_indices_de_los_filtros_siguen_al_registro() {
+        let mut r = Registro::default();
+        let muestras = [
+            "todo bien",
+            "error: boom",
+            "warning: hmm",
+            "una línea normal y larga",
+        ];
+        for i in 0..MAX_LINEAS + 2_345 {
+            let tipo = if i % 7 == 0 {
+                TipoLinea::Sistema
+            } else {
+                TipoLinea::Normal
+            };
+            r.agregar(format!("{} {}", muestras[i % 4], "x".repeat(i % 13)), tipo);
+        }
+        for filtro in [Filtro::Todo, Filtro::Avisos, Filtro::Errores] {
+            let esperadas: Vec<usize> = (0..r.len())
+                .filter(|&i| filtro.deja(&r.lineas()[i]))
+                .collect();
+            assert_eq!(r.cantidad(filtro), esperadas.len());
+            for (pos, &i) in esperadas.iter().enumerate() {
+                assert_eq!(r.indice_visible(filtro, pos), Some(i));
+                assert_eq!(r.posicion_visible(i, filtro), pos);
+            }
+            let larga = r.indice_visible(filtro, r.mas_larga(filtro)).unwrap();
+            let maximo = esperadas
+                .iter()
+                .map(|&i| r.lineas()[i].texto.len())
+                .max()
+                .unwrap();
+            assert_eq!(r.lineas()[larga].texto.len(), maximo);
+        }
+        let (errores, avisos) = r.lineas().iter().fold((0, 0), |(e, a), l| match l.nivel() {
+            Some(Nivel::Error) => (e + 1, a),
+            Some(Nivel::Aviso) => (e, a + 1),
+            _ => (e, a),
+        });
+        assert_eq!((r.errores(), r.avisos()), (errores, avisos));
+    }
+
     #[test]
     fn salta_entre_errores_dando_la_vuelta() {
         let mut r = Registro::default();
@@ -319,13 +415,16 @@ mod tests {
         let mut r = Registro::default();
         r.agregar("corta".into(), TipoLinea::Normal);
         r.agregar("una bastante más larga".into(), TipoLinea::Normal);
-        assert_eq!(r.visibles(Filtro::Todo), (None, 1));
+        assert_eq!(r.mas_larga(Filtro::Todo), 1);
         r.limpiar();
         assert!(r.is_empty());
         assert_eq!((r.base(), r.fin()), (2, 2));
         r.agregar("warning: otra".into(), TipoLinea::Normal);
         assert_eq!(r.linea(2).map(|l| l.texto.as_ref()), Some("warning: otra"));
-        assert_eq!(r.visibles(Filtro::Avisos), (Some(vec![0]), 0));
+        assert_eq!(r.cantidad(Filtro::Avisos), 1);
+        assert_eq!(r.indice_visible(Filtro::Avisos, 0), Some(0));
+        assert_eq!(r.indice_visible(Filtro::Avisos, 1), None);
+        assert_eq!(r.mas_larga(Filtro::Avisos), 0);
         assert_eq!(r.posicion_visible(1, Filtro::Avisos), 1);
     }
 }

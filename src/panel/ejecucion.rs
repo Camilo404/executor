@@ -19,6 +19,9 @@ use crate::{
 /// Si un proceso aguantó esto en marcha, el siguiente fallo no cuenta como seguido.
 const VIDA_ESTABLE: Duration = Duration::from_secs(30);
 const MAX_REINTENTOS: u32 = 8;
+/// Entre un lote de salida y el siguiente: lo que llegue mientras tanto se
+/// junta, así un proceso que escribe sin parar no redibuja más de una vez por cuadro.
+const PAUSA_ENTRE_LOTES: Duration = Duration::from_millis(16);
 pub(super) const PREFIJO_NOTIFICACION: &str = "executor-";
 
 impl Panel {
@@ -54,15 +57,12 @@ impl Panel {
                 let medidas = cx
                     .background_executor()
                     .spawn(async move {
+                        let pgids: Vec<i32> = grupos.iter().map(|&(_, g)| g).collect();
+                        let medidas = sistema::medir_grupos(&pgids, con_puertos);
                         grupos
                             .into_iter()
-                            .map(|(id, g)| {
-                                (
-                                    id,
-                                    sistema::medir(g),
-                                    con_puertos.then(|| sistema::puertos(g)),
-                                )
-                            })
+                            .zip(medidas)
+                            .map(|((id, _), (uso, puertos))| (id, uso, puertos))
                             .collect::<Vec<_>>()
                     })
                     .await;
@@ -164,6 +164,7 @@ impl Panel {
                         {
                             break;
                         }
+                        cx.background_executor().timer(PAUSA_ENTRE_LOTES).await;
                     }
                 }));
             }
@@ -189,20 +190,34 @@ impl Panel {
             return;
         };
         let primera_nueva = p.registro.fin();
+        // Lo que se ve de un proyecto aunque no esté elegido (la barra lateral y la paleta).
+        let resumen = |p: &Proyecto| {
+            (
+                p.sin_leer,
+                p.url.is_some(),
+                p.puerto_ocupado.is_some(),
+                p.dueno_puerto.is_some(),
+            )
+        };
+        let antes = resumen(p);
+        let mut buscar_dueno = None;
         let mut descartadas = 0;
         let mut termino = None;
         for evento in lote {
             match evento {
-                Evento::Salida { texto, error } => {
+                Evento::Salida {
+                    texto,
+                    error,
+                    resaltado,
+                    hora,
+                } => {
                     if p.url.is_none() {
                         p.url = diagnostico::extraer_url(&texto);
                     }
                     if p.puerto_ocupado.is_none() {
                         p.puerto_ocupado = diagnostico::puerto_ocupado(&texto);
-                        // Quién lo tiene, si no es el propio proyecto.
                         if let Some(Some(puerto)) = p.puerto_ocupado {
-                            p.dueno_puerto = sistema::dueno_puerto(puerto)
-                                .filter(|d| d.grupo.is_none() || d.grupo != p.pgid);
+                            buscar_dueno = Some(puerto);
                         }
                     }
                     if error && p.falta_programa.is_none() {
@@ -213,7 +228,9 @@ impl Panel {
                     } else {
                         TipoLinea::Normal
                     };
-                    descartadas += p.registro.agregar(texto, tipo);
+                    descartadas += p
+                        .registro
+                        .agregar_linea(Linea::analizada(texto, tipo, resaltado, hora));
                     if !visto {
                         match p.registro.lineas().last().and_then(Linea::nivel) {
                             Some(Nivel::Error) => p.sin_leer.0 += 1,
@@ -224,6 +241,10 @@ impl Panel {
                 }
                 Evento::Termino(fin) => termino = Some(fin),
             }
+        }
+        let cambio_visible = resumen(p) != antes || termino.is_some();
+        if let Some(puerto) = buscar_dueno {
+            self.buscar_dueno_puerto(id, puerto, cx);
         }
         if let Some(fin) = termino {
             self.al_terminar(id, fin, cx);
@@ -246,8 +267,35 @@ impl Panel {
                 }
             }
             self.bajar_al_final();
+        } else if !cambio_visible && self.paleta.is_none() {
+            // Salida de un proyecto que no está a la vista: no hay nada que redibujar.
+            return;
         }
         cx.notify();
+    }
+
+    /// Busca en segundo plano quién tiene el puerto (recorre los descriptores de
+    /// todos los procesos) y lo anota si no es el propio proyecto.
+    fn buscar_dueno_puerto(&mut self, id: usize, puerto: u16, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let dueno = cx
+                .background_executor()
+                .spawn(async move { sistema::dueno_puerto(puerto) })
+                .await;
+            this.update(cx, |this, cx| {
+                let Some(p) = this.proyecto_mut(id) else {
+                    return;
+                };
+                // Si mientras tanto se volvió a ejecutar, el aviso ya no vale.
+                if p.puerto_ocupado != Some(Some(puerto)) {
+                    return;
+                }
+                p.dueno_puerto = dueno.filter(|d| d.grupo.is_none() || d.grupo != p.pgid);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn al_terminar(&mut self, id: usize, fin: Fin, cx: &mut Context<Self>) {

@@ -2,6 +2,7 @@ mod config;
 mod deteccion;
 mod difuso;
 mod formato;
+mod huerfanos;
 mod idioma;
 mod panel;
 mod proceso;
@@ -16,7 +17,9 @@ use gpui_platform::application;
 
 fn main() {
     vigilar_senales();
-    application().run(|cx: &mut App| {
+    // Lo que dejó abierto una sesión anterior que terminó sin poder cerrarlo.
+    let huerfanos = huerfanos::cerrar_los_que_quedaron();
+    application().run(move |cx: &mut App| {
         cx.set_app_identity("executor", "Executor");
         ui::campo::registrar_atajos(cx);
         panel::registrar_atajos(cx);
@@ -44,7 +47,13 @@ fn main() {
                 window_min_size: Some(size(px(720.), px(420.))),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| panel::Panel::new(config, window, cx)),
+            move |window, cx| {
+                cx.new(|cx| {
+                    let mut panel = panel::Panel::new(config, window, cx);
+                    panel.avisar_huerfanos(huerfanos, cx);
+                    panel
+                })
+            },
         )
         .detach_and_log_err(cx);
         // La limpieza se registra en la app y no en el panel: al cerrar la
@@ -85,4 +94,5 @@ fn vigilar_senales() {
 
 fn detener_procesos() {
     proceso::detener_todos(&proceso::activos(), Duration::from_secs(5));
+    proceso::olvidar_terminados();
 }

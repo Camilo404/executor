@@ -12,12 +12,38 @@ use std::{
 };
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui::SharedString;
 
-/// Grupos de procesos en marcha, para poder detenerlos todos al salir.
-static ACTIVOS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+use crate::{
+    formato,
+    huerfanos::{self, Grupo},
+    salida::resaltado::{self, Resaltado},
+};
+
+/// Grupos de procesos en marcha, para poder detenerlos todos al salir. Se
+/// anotan también en disco, por si Executor termina sin poder cerrarlos.
+static ACTIVOS: Mutex<Vec<Grupo>> = Mutex::new(Vec::new());
 
 pub fn activos() -> Vec<i32> {
-    ACTIVOS.lock().map(|a| a.clone()).unwrap_or_default()
+    ACTIVOS
+        .lock()
+        .map(|a| a.iter().map(|g| g.pgid).collect())
+        .unwrap_or_default()
+}
+
+/// Cambia la lista de grupos activos y la anota en disco (con la lista
+/// bloqueada, para que las escrituras queden en orden).
+fn cambiar_activos(cambio: impl FnOnce(&mut Vec<Grupo>)) {
+    if let Ok(mut activos) = ACTIVOS.lock() {
+        cambio(&mut activos);
+        huerfanos::anotar(&activos);
+    }
+}
+
+/// Al salir, tras detenerlos: deja anotados solo los grupos que sigan vivos
+/// (normalmente ninguno, y el archivo se borra).
+pub fn olvidar_terminados() {
+    cambiar_activos(|activos| activos.retain(|g| vivo(g.pgid)));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +53,14 @@ pub enum Fin {
 }
 
 pub enum Evento {
-    Salida { texto: String, error: bool },
+    /// Una línea ya limpia, con su realce y la hora en que llegó: se preparan en
+    /// el hilo que lee, para que la ventana solo tenga que guardarla.
+    Salida {
+        texto: String,
+        error: bool,
+        resaltado: Resaltado,
+        hora: SharedString,
+    },
     Termino(Fin),
 }
 
@@ -87,8 +120,9 @@ pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Res
         .process_group(0)
         .spawn()?;
     let pgid = hijo.id() as i32;
-    if let Ok(mut activos) = ACTIVOS.lock() {
-        activos.push(pgid);
+    // El shell todavía no se recogió con `wait`, así que su `/proc` existe.
+    if let Some(grupo) = Grupo::de(pgid) {
+        cambiar_activos(|activos| activos.push(grupo));
     }
     let entrada = Entrada::nueva(hijo.stdin.take().expect("stdin"));
     let (tx, rx) = unbounded();
@@ -109,9 +143,7 @@ pub fn iniciar(dir: &Path, linea: &str, entorno: &[(String, String)]) -> io::Res
         for lector in lectores {
             let _ = lector.join();
         }
-        if let Ok(mut activos) = ACTIVOS.lock() {
-            activos.retain(|&p| p != pgid);
-        }
+        cambiar_activos(|activos| activos.retain(|g| g.pgid != pgid));
         let _ = tx.unbounded_send(Evento::Termino(fin));
     });
     Ok(Ejecucion {
@@ -135,7 +167,13 @@ fn leer(
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     let texto = limpiar(&String::from_utf8_lossy(&buf));
-                    if tx.unbounded_send(Evento::Salida { texto, error }).is_err() {
+                    let evento = Evento::Salida {
+                        resaltado: resaltado::analizar(&texto),
+                        hora: formato::hora_actual(),
+                        texto,
+                        error,
+                    };
+                    if tx.unbounded_send(evento).is_err() {
                         break;
                     }
                 }
@@ -155,6 +193,21 @@ pub fn detener(pgid: i32) {
         if !esperar(&[pgid], Duration::from_secs(3)) {
             senal(pgid, libc::SIGKILL);
         }
+    });
+}
+
+/// Cierra un grupo que dejó una sesión anterior de Executor: SIGTERM, y SIGKILL
+/// si a los 3 s sigue vivo. Mientras tanto cuenta como activo, así también se
+/// cierra si Executor se cierra antes, y sigue anotado si vuelve a caerse.
+pub fn cerrar_huerfano(grupo: Grupo) {
+    cambiar_activos(|activos| activos.push(grupo));
+    senal(grupo.pgid, libc::SIGTERM);
+    thread::spawn(move || {
+        if !esperar(&[grupo.pgid], Duration::from_secs(3)) {
+            senal(grupo.pgid, libc::SIGKILL);
+            esperar(&[grupo.pgid], Duration::from_secs(1));
+        }
+        cambiar_activos(|activos| activos.retain(|g| *g != grupo));
     });
 }
 
@@ -259,7 +312,7 @@ mod tests {
         let mut salidas: Vec<(String, bool)> = eventos
             .iter()
             .filter_map(|e| match e {
-                Evento::Salida { texto, error } => Some((texto.clone(), *error)),
+                Evento::Salida { texto, error, .. } => Some((texto.clone(), *error)),
                 _ => None,
             })
             .collect();
@@ -297,6 +350,25 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, Evento::Salida { texto, .. } if texto == "hola mundo"))
         );
+    }
+
+    #[test]
+    fn cierra_un_grupo_huerfano_aunque_ignore_ctrl_c() {
+        use std::os::unix::process::CommandExt;
+        // Como el shell de un proyecto: un hijo en segundo plano ignora SIGINT.
+        let mut hijo = Command::new("sh")
+            .args(["-c", "trap '' INT; sleep 60 & wait"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        thread::sleep(Duration::from_millis(200));
+        let grupo = Grupo::de(hijo.id() as i32).unwrap();
+        cerrar_huerfano(grupo);
+        assert!(activos().contains(&grupo.pgid));
+        let _ = hijo.wait();
+        assert!(esperar(&[grupo.pgid], Duration::from_secs(2)));
+        thread::sleep(Duration::from_millis(200));
+        assert!(!activos().contains(&grupo.pgid));
     }
 
     #[test]

@@ -5,6 +5,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use gpui::SharedString;
+
 use crate::{idioma::t, tr};
 
 /// `HH:MM:SS` en la hora local.
@@ -19,6 +21,25 @@ pub fn hora_local(momento: SystemTime) -> String {
         return "--:--:--".into();
     }
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+}
+
+/// La hora local de ahora, `HH:MM:SS`. Se calcula una vez por segundo y por
+/// hilo: las líneas que llegan en el mismo segundo comparten el texto.
+pub fn hora_actual() -> SharedString {
+    use std::cell::RefCell;
+    thread_local! {
+        static ULTIMA: RefCell<Option<(u64, SharedString)>> = const { RefCell::new(None) };
+    }
+    let ahora = SystemTime::now();
+    let segundo = ahora.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    ULTIMA.with_borrow_mut(|ultima| match ultima {
+        Some((s, hora)) if *s == segundo => hora.clone(),
+        _ => {
+            let hora: SharedString = hora_local(ahora).into();
+            *ultima = Some((segundo, hora.clone()));
+            hora
+        }
+    })
 }
 
 /// `20261217-103015`, para nombres de archivo.
@@ -115,6 +136,7 @@ mod tests {
         assert_eq!(bytes(84 * 1024 * 1024), "84 MB");
         assert_eq!(bytes(1288490188), "1.2 GB");
         assert_eq!(hora_local(SystemTime::now()).len(), 8);
+        assert_eq!(hora_actual().len(), 8);
         assert_eq!(marca_archivo(SystemTime::now()).len(), 15);
     }
 }

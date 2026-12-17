@@ -37,42 +37,6 @@ pub struct Resaltado {
     pub tramos: Vec<(Range<usize>, Clase)>,
 }
 
-const ERRORES: &[&str] = &[
-    "error",
-    "errors",
-    "err",
-    "fatal",
-    "panic",
-    "panicked",
-    "failed",
-    "failure",
-    "fail",
-    "exception",
-    "uncaught",
-    "critical",
-    "crit",
-    "✗",
-    "✘",
-    "⨯",
-];
-const AVISOS: &[&str] = &["warn", "warning", "warnings", "deprecated", "⚠"];
-const INFOS: &[&str] = &["info", "notice", "➜", "→", "▶", "›"];
-const DEPURACION: &[&str] = &["debug", "trace", "verbose", "dbg"];
-const EXITOS: &[&str] = &[
-    "ok",
-    "success",
-    "successful",
-    "successfully",
-    "ready",
-    "done",
-    "passed",
-    "compiled",
-    "listening",
-    "started",
-    "✓",
-    "✔",
-    "√",
-];
 /// Verbos con los que cargo, go y compañía anuncian su progreso.
 const PROGRESO: &[&str] = &[
     "Compiling",
@@ -148,6 +112,10 @@ pub fn analizar(texto: &str) -> Resaltado {
 
 fn urls(m: &mut Marcas) {
     let texto = m.texto;
+    // Casi ninguna línea trae una URL: se descarta con una sola pasada.
+    if !texto.contains("://") {
+        return;
+    }
     let mut desde = 0;
     while let Some(pos) = buscar_url(&texto[desde..]) {
         let inicio = desde + pos;
@@ -343,41 +311,44 @@ fn palabras(m: &mut Marcas) {
 
 /// Fichas separadas por espacios, con su posición en bytes.
 fn fichas(texto: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut inicio = None;
-    let mut fichas = Vec::new();
-    for (i, c) in texto.char_indices() {
-        match (c.is_whitespace(), inicio) {
-            (true, Some(desde)) => {
-                fichas.push((desde, &texto[desde..i]));
-                inicio = None;
-            }
-            (false, None) => inicio = Some(i),
-            _ => {}
-        }
-    }
-    if let Some(desde) = inicio {
-        fichas.push((desde, &texto[desde..]));
-    }
-    fichas.into_iter()
+    let inicio = texto.as_ptr() as usize;
+    texto
+        .split(char::is_whitespace)
+        .filter(|f| !f.is_empty())
+        .map(move |f| (f.as_ptr() as usize - inicio, f))
 }
 
+/// Bytes de la palabra clave más larga (`successfully`): si se agrega una más
+/// larga a [`clase_de_palabra`], hay que subirlo.
+const MAX_CLAVE: usize = 12;
+
 fn clase_de_palabra(palabra: &str) -> Option<Clase> {
-    let p = palabra.trim_end_matches(':').to_lowercase();
-    let p = p.as_str();
+    let p = palabra.trim_end_matches(':');
     // `error[E0308]` de rustc.
     let p = p.split_once('[').map_or(p, |(a, _)| a);
-    if ERRORES.contains(&p) {
-        Some(Clase::Error)
-    } else if AVISOS.contains(&p) {
-        Some(Clase::Aviso)
-    } else if INFOS.contains(&p) {
-        Some(Clase::Info)
-    } else if DEPURACION.contains(&p) {
-        Some(Clase::Tenue)
-    } else if EXITOS.contains(&p) {
-        Some(Clase::Exito)
-    } else {
-        None
+    if p.is_empty() || p.len() > MAX_CLAVE {
+        return None;
+    }
+    // En minúsculas sin pedir memoria: las palabras clave son ASCII o símbolos
+    // sin mayúsculas, así que basta con bajar las letras ASCII.
+    let mut buf = [0u8; MAX_CLAVE];
+    let buf = &mut buf[..p.len()];
+    buf.copy_from_slice(p.as_bytes());
+    buf.make_ascii_lowercase();
+    let p = std::str::from_utf8(buf).ok()?;
+    // Un `match` y no listas: el compilador lo resuelve por largo y bytes, y
+    // esto corre para cada palabra de cada línea.
+    match p {
+        "error" | "errors" | "err" | "fatal" | "panic" | "panicked" | "failed" | "failure"
+        | "fail" | "exception" | "uncaught" | "critical" | "crit" | "✗" | "✘" | "⨯" => {
+            Some(Clase::Error)
+        }
+        "warn" | "warning" | "warnings" | "deprecated" | "⚠" => Some(Clase::Aviso),
+        "info" | "notice" | "➜" | "→" | "▶" | "›" => Some(Clase::Info),
+        "debug" | "trace" | "verbose" | "dbg" => Some(Clase::Tenue),
+        "ok" | "success" | "successful" | "successfully" | "ready" | "done" | "passed"
+        | "compiled" | "listening" | "started" | "✓" | "✔" | "√" => Some(Clase::Exito),
+        _ => None,
     }
 }
 
@@ -393,7 +364,8 @@ fn codigo_http(palabra: &str) -> Option<Clase> {
 }
 
 fn es_ruta(p: &str) -> bool {
-    if p.len() < 2 || p.contains("://") {
+    // Toda ruta que se reconoce lleva una barra (también `./`, `../` y `~/`).
+    if p.len() < 2 || !p.contains(['/', '\\']) || p.contains("://") {
         return false;
     }
     let raiz = ["/", "./", "../", "~/"].iter().any(|r| p.starts_with(r));
@@ -425,7 +397,7 @@ fn es_numero(p: &str) -> bool {
         return false;
     }
     let unidad = &p[digitos..];
-    unidad.is_empty() || UNIDADES.contains(&unidad.to_lowercase().as_str())
+    unidad.is_empty() || UNIDADES.iter().any(|u| u.eq_ignore_ascii_case(unidad))
 }
 
 #[cfg(test)]
@@ -532,6 +504,16 @@ mod tests {
                 ("started", Clase::Exito),
             ]
         );
+    }
+
+    #[test]
+    fn las_palabras_clave_caben_en_el_tope() {
+        assert_eq!("successfully".len(), MAX_CLAVE);
+        assert_eq!(clase_de_palabra("SUCCESSFULLY:"), Some(Clase::Exito));
+        assert_eq!(clase_de_palabra("Error[E0308]"), Some(Clase::Error));
+        assert_eq!(clase_de_palabra("⚠"), Some(Clase::Aviso));
+        assert_eq!(clase_de_palabra("unsuccessfully"), None);
+        assert!(es_numero("12MS") && es_numero("3.5Gib") && !es_numero("12px"));
     }
 
     #[test]
