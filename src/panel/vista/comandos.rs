@@ -1,8 +1,8 @@
 //! La lista de comandos del proyecto y el formulario para escribir uno propio.
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, prelude::*,
-    px, rgb,
+    AnyElement, Context, Div, IntoElement, ParentElement, SharedString, Stateful, Styled, Window,
+    div, prelude::*, px, rgb,
 };
 
 use crate::panel::{Panel, modelo::*};
@@ -27,49 +27,7 @@ impl Panel {
         let hay_comandos = p.comandos().next().is_some();
         if !hay_comandos && formulario.is_none() {
             return fila
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_2p5()
-                        .rounded_lg()
-                        .bg(alfa(color::AMARILLO, 0.08))
-                        .border_1()
-                        .border_color(alfa(color::AMARILLO, 0.25))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_xs()
-                                .text_color(rgb(color::AMARILLO))
-                                .child(t(
-                                    "No se reconoció cómo ejecutar esta carpeta. Escribe el comando a mano.",
-                                    "Couldn't tell how to run this folder. Type the command yourself.",
-                                )),
-                        )
-                        .child(
-                            boton(
-                                ("detectar", id),
-                                t("↻  Volver a detectar", "↻  Detect again"),
-                                Tono::Fantasma,
-                            )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.volver_a_detectar(id, cx)
-                                })),
-                        )
-                        .child(
-                            boton(
-                                ("nuevo-comando", id),
-                                t("+  Escribir comando", "+  Write a command"),
-                                Tono::Neutro,
-                            )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.abrir_formulario(id, None, window, cx)
-                                })),
-                        ),
-                )
+                .child(self.banda_sin_comandos(id, cx))
                 .into_any_element();
         }
         let selector = div()
@@ -88,84 +46,10 @@ impl Panel {
                     .bg(rgb(color::LOGS))
                     .border_1()
                     .border_color(rgb(color::BORDE_SUAVE))
-                    .children(
-                        p.comandos()
-                            .enumerate()
-                            .map(|(i, (etiqueta, linea, propio))| {
-                                let elegido = activo.as_deref() == Some(linea);
-                                let linea_elegir = linea.to_string();
-                                let linea_editar = linea.to_string();
-                                let linea_borrar = linea.to_string();
-                                div()
-                                    .id(("comando", i))
-                                    .group("comando")
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .text_xs()
-                                    .font_family(self.fuente_mono.clone())
-                                    .cursor_pointer()
-                                    .when(elegido, |d| {
-                                        d.bg(rgb(color::ELEVADO))
-                                            .text_color(rgb(color::TEXTO))
-                                            .shadow(crate::ui::resplandor(
-                                                color::NEGRO,
-                                                0.4,
-                                                3.,
-                                                1.,
-                                            ))
-                                    })
-                                    .when(!elegido, |d| {
-                                        d.text_color(rgb(color::TENUE))
-                                            .hover(|s| s.text_color(rgb(color::TEXTO)))
-                                    })
-                                    .when(propio, |d| {
-                                        d.child(div().text_color(rgb(color::ACENTO_2)).child("✦"))
-                                    })
-                                    .child(etiqueta.to_string())
-                                    .when(propio, |d| {
-                                        d.child(
-                                            div()
-                                                .id(("editar-propio", i))
-                                                .invisible()
-                                                .group_hover("comando", |s| s.visible())
-                                                .text_color(rgb(color::TENUE))
-                                                .hover(|s| s.text_color(rgb(color::ACENTO)))
-                                                .child("✎")
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        cx.stop_propagation();
-                                                        this.abrir_formulario(
-                                                            id,
-                                                            Some(linea_editar.clone()),
-                                                            window,
-                                                            cx,
-                                                        )
-                                                    },
-                                                )),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(("borrar-propio", i))
-                                                .invisible()
-                                                .group_hover("comando", |s| s.visible())
-                                                .text_color(rgb(color::TENUE))
-                                                .hover(|s| s.text_color(rgb(color::ROJO)))
-                                                .child("×")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.borrar_propio(id, &linea_borrar, cx)
-                                                })),
-                                        )
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.elegir_comando(id, linea_elegir.clone(), cx)
-                                    }))
-                            }),
-                    ),
+                    .children(p.comandos().enumerate().map(|(i, comando)| {
+                        let elegido = activo.as_deref() == Some(comando.1);
+                        self.chip_comando(id, i, comando, elegido, cx)
+                    })),
             )
             .child(
                 div()
@@ -215,6 +99,122 @@ impl Panel {
             .children(formulario)
             .children(notas)
             .into_any_element()
+    }
+
+    /// Cuando no se detectó nada: volver a detectar o escribir el comando.
+    fn banda_sin_comandos(&self, id: usize, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2p5()
+            .rounded_lg()
+            .bg(alfa(color::AMARILLO, 0.08))
+            .border_1()
+            .border_color(alfa(color::AMARILLO, 0.25))
+            .child(
+                div()
+                    .flex_1()
+                    .text_xs()
+                    .text_color(rgb(color::AMARILLO))
+                    .child(t(
+                        "No se reconoció cómo ejecutar esta carpeta. Escribe el comando a mano.",
+                        "Couldn't tell how to run this folder. Type the command yourself.",
+                    )),
+            )
+            .child(
+                boton(
+                    ("detectar", id),
+                    t("↻  Volver a detectar", "↻  Detect again"),
+                    Tono::Fantasma,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.volver_a_detectar(id, cx))),
+            )
+            .child(
+                boton(
+                    ("nuevo-comando", id),
+                    t("+  Escribir comando", "+  Write a command"),
+                    Tono::Neutro,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.abrir_formulario(id, None, window, cx)
+                })),
+            )
+    }
+
+    /// Un comando del selector: un clic lo elige; los propios se pueden editar
+    /// y borrar.
+    fn chip_comando(
+        &self,
+        id: usize,
+        i: usize,
+        (etiqueta, linea, propio): (&str, &str, bool),
+        elegido: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let linea_elegir = linea.to_string();
+        div()
+            .id(("comando", i))
+            .group("comando")
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .text_xs()
+            .font_family(self.fuente_mono.clone())
+            .cursor_pointer()
+            .when(elegido, |d| {
+                d.bg(rgb(color::ELEVADO))
+                    .text_color(rgb(color::TEXTO))
+                    .shadow(crate::ui::resplandor(color::NEGRO, 0.4, 3., 1.))
+            })
+            .when(!elegido, |d| {
+                d.text_color(rgb(color::TENUE))
+                    .hover(|s| s.text_color(rgb(color::TEXTO)))
+            })
+            .when(propio, |d| {
+                d.child(div().text_color(rgb(color::ACENTO_2)).child("✦"))
+            })
+            .child(etiqueta.to_string())
+            .when(propio, |d| {
+                let linea_editar = linea.to_string();
+                let linea_borrar = linea.to_string();
+                d.child(
+                    div()
+                        .id(("editar-propio", i))
+                        .invisible()
+                        .group_hover("comando", |s| s.visible())
+                        .text_color(rgb(color::TENUE))
+                        .hover(|s| s.text_color(rgb(color::ACENTO)))
+                        .child("✎")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.abrir_formulario(id, Some(linea_editar.clone()), window, cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .id(("borrar-propio", i))
+                        .invisible()
+                        .group_hover("comando", |s| s.visible())
+                        .text_color(rgb(color::TENUE))
+                        .hover(|s| s.text_color(rgb(color::ROJO)))
+                        .child("×")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.borrar_propio(id, &linea_borrar, cx)
+                        })),
+                )
+            })
+            .on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.elegir_comando(id, linea_elegir.clone(), cx)
+                }),
+            )
     }
 
     fn formulario_comando(

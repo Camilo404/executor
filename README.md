@@ -34,7 +34,7 @@ Executor doesn't leave stray processes behind.
 
 ### Updates
 - Installed from the package (or, on Windows, with `bin\install.ps1`), Executor checks the [GitHub releases](https://github.com/Camilo404/executor/releases) a few seconds after it opens and every six hours. When there's a new version, a card at the bottom of the sidebar says so, with a link to what's new.
-- **Update** downloads the package, checks its SHA-256 against the release and opens a terminal with `sudo pacman -U`, where you type your password and confirm. On Windows there's no terminal: it swaps the `.exe` in place (the old one is set aside and deleted on the next start). Then **Restart Executor** opens the new version. It stops your running projects first, so it asks for a second click if any are running.
+- **Update** downloads the package, checks its SHA-256 against the one the release publishes (it won't install a package without one) and opens a terminal with `sudo pacman -U`, where you type your password and confirm. On Windows there's no terminal: it swaps the `.exe` in place (the old one is set aside and deleted on the next start). Then **Restart Executor** opens the new version. It stops your running projects first, so it asks for a second click if any are running.
 - Check by hand from the command palette (*Check for updates*), or hide the card with **×** until the next version.
 
 ### Language

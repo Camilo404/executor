@@ -3,7 +3,7 @@
 
 use gpui::{Context, Entity, ScrollStrategy, UniformListScrollHandle, Window};
 
-use super::{Panel, modelo::*};
+use super::{Panel, acciones::TECLAS_IR_A, modelo::*};
 use crate::{
     difuso,
     formato::{ruta_corta, sin_esquema},
@@ -21,10 +21,6 @@ impl Panel {
     /// al final, ejecutar o detener los demás.
     fn entradas_paleta(&self) -> Vec<EntradaPaleta> {
         let mut v = Vec::new();
-        const IR_A: [&str; 9] = [
-            "Ctrl 1", "Ctrl 2", "Ctrl 3", "Ctrl 4", "Ctrl 5", "Ctrl 6", "Ctrl 7", "Ctrl 8",
-            "Ctrl 9",
-        ];
         for (i, p) in self.proyectos.iter().enumerate() {
             let detalle = if p.corriendo() {
                 p.direccion()
@@ -36,7 +32,7 @@ impl Panel {
             v.push(EntradaPaleta {
                 titulo: p.nombre().to_string(),
                 detalle: detalle.into(),
-                teclas: IR_A.get(i).copied(),
+                teclas: TECLAS_IR_A.get(i).copied(),
                 proyecto: Some((p.nombre(), p.estado.clone())),
                 icono: "",
                 accion: AccionPaleta::IrA(p.id),

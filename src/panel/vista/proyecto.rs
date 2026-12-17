@@ -1,8 +1,8 @@
 //! El encabezado del proyecto elegido: estado, avisos, métricas y herramientas.
 
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, rgb,
+    AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window,
+    div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
 };
 
 use super::indicador_estado;
@@ -71,118 +71,13 @@ impl Panel {
             return div().into_any_element();
         };
         let nombre = p.nombre();
-        let confirmar = self.confirmar_quitar == Some(id);
         let identidad = div()
             .flex()
             .items_center()
             .gap_3()
             .child(avatar(&nombre, 36.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(nombre.clone()),
-                            )
-                            .when(p.alias.is_some(), |d| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(color::TENUE))
-                                        .child(p.carpeta.clone()),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .child(pastilla_estado(&p.estado, ("punto-encabezado", id)))
-                            .children(p.deteccion.tecnologias.iter().map(|t| chip(t.clone())))
-                            .child(
-                                div()
-                                    .id(("ruta", id))
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_family(self.fuente_mono.clone())
-                                    .text_color(rgb(color::TENUE))
-                                    .cursor_pointer()
-                                    .hover(|s| s.text_color(rgb(color::ACENTO_SUAVE)))
-                                    .child(ruta_corta(&p.ruta))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.abrir(Abrir::Carpeta, cx)
-                                        }),
-                                    ),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        boton("abrir-editor", "Editor", Tono::Fantasma)
-                            .child(tecla("Ctrl E"))
-                            .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Editor, cx))),
-                    )
-                    .child(
-                        boton("abrir-terminal", "Terminal", Tono::Fantasma).on_click(
-                            cx.listener(|this, _, _, cx| this.abrir(Abrir::Terminal, cx)),
-                        ),
-                    )
-                    .child(
-                        boton(
-                            "ajustes",
-                            if self.ajustes {
-                                t("Ajustes ▴", "Settings ▴")
-                            } else {
-                                t("Ajustes ▾", "Settings ▾")
-                            },
-                            if self.ajustes {
-                                Tono::Neutro
-                            } else {
-                                Tono::Fantasma
-                            },
-                        )
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.alternar_ajustes(window, cx)),
-                        ),
-                    )
-                    .child(
-                        boton(
-                            ("quitar", id),
-                            if confirmar {
-                                t("¿Quitar? Clic otra vez", "Remove? Click again")
-                            } else {
-                                t("Quitar", "Remove")
-                            },
-                            if confirmar {
-                                Tono::Peligro
-                            } else {
-                                Tono::Fantasma
-                            },
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.pedir_quitar(id, cx))),
-                    ),
-            );
+            .child(self.datos_proyecto(p, cx))
+            .child(self.botones_proyecto(id, cx));
 
         let error = match &p.estado {
             Estado::Error(e) => Some(banda(color::ROJO, e.clone()).into_any_element()),
@@ -198,58 +93,9 @@ impl Panel {
             )
             .into_any_element()
         });
-        let ocupado = p.puerto_ocupado.map(|puerto| {
-            // Si el dueño es otro proyecto de la lista, se dice cuál.
-            let otro = p
-                .dueno_puerto
-                .as_ref()
-                .and_then(|d| self.proyecto_del_grupo(d.grupo))
-                .map(|q| q.nombre());
-            let quien = match (&p.dueno_puerto, &otro) {
-                (_, Some(nombre)) => tr!(
-                    "lo tiene «{nombre}», en Executor",
-                    "“{nombre}” has it, in Executor"
-                ),
-                (Some(d), None) => tr!(
-                    "lo tiene {} (pid {})",
-                    "{} has it (pid {})",
-                    d.nombre,
-                    d.pid
-                ),
-                (None, None) => {
-                    t("otro proceso lo tiene abierto", "another process has it open").to_string()
-                }
-            };
-            let texto = match puerto {
-                Some(n) => tr!(
-                    "El puerto {n} ya está en uso: {quien}. Ciérralo o usa otro puerto (p. ej. PORT={} en Ajustes).",
-                    "Port {n} is already in use: {quien}. Close it or use another port (e.g. PORT={} in Settings).",
-                    n.saturating_add(1)
-                ),
-                None => t(
-                    "Un puerto que necesita el proceso ya está en uso.",
-                    "A port the process needs is already in use.",
-                )
-                .to_string(),
-            };
-            let boton_liberar = p.dueno_puerto.as_ref().map(|d| {
-                let etiqueta = match &otro {
-                    Some(nombre) => {
-                        tr!("Detener «{nombre}» y reintentar", "Stop “{nombre}” and retry")
-                    }
-                    None => tr!("Cerrar {} y reintentar", "Close {} and retry", d.nombre),
-                };
-                boton(("liberar", id), etiqueta, Tono::Peligro)
-                    .h(px(24.))
-                    .on_click(cx.listener(move |this, _, _, cx| this.liberar_puerto(id, cx)))
-            });
-            banda(color::AMARILLO, texto)
-                .flex()
-                .items_center()
-                .gap_3()
-                .children(boton_liberar)
-                .into_any_element()
-        });
+        let ocupado = p
+            .puerto_ocupado
+            .map(|puerto| self.banda_puerto_ocupado(p, puerto, cx));
 
         div()
             .flex()
@@ -277,147 +123,269 @@ impl Panel {
             .into_any_element()
     }
 
+    /// Nombre, carpeta, estado, tecnologías y ruta (un clic la abre).
+    fn datos_proyecto(&self, p: &Proyecto, cx: &mut Context<Self>) -> Div {
+        let (id, nombre) = (p.id, p.nombre());
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(nombre.clone()),
+                    )
+                    .when(p.alias.is_some(), |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(color::TENUE))
+                                .child(p.carpeta.clone()),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(pastilla_estado(&p.estado, ("punto-encabezado", id)))
+                    .children(p.deteccion.tecnologias.iter().map(|t| chip(t.clone())))
+                    .child(
+                        div()
+                            .id(("ruta", id))
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_family(self.fuente_mono.clone())
+                            .text_color(rgb(color::TENUE))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(rgb(color::ACENTO_SUAVE)))
+                            .child(ruta_corta(&p.ruta))
+                            .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Carpeta, cx))),
+                    ),
+            )
+    }
+
+    /// Editor, terminal, ajustes y quitar (con confirmación).
+    fn botones_proyecto(&self, id: usize, cx: &mut Context<Self>) -> Div {
+        let confirmar = self.confirmar_quitar == Some(id);
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                boton("abrir-editor", "Editor", Tono::Fantasma)
+                    .child(tecla("Ctrl E"))
+                    .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Editor, cx))),
+            )
+            .child(
+                boton("abrir-terminal", "Terminal", Tono::Fantasma)
+                    .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Terminal, cx))),
+            )
+            .child(
+                boton(
+                    "ajustes",
+                    if self.ajustes {
+                        t("Ajustes ▴", "Settings ▴")
+                    } else {
+                        t("Ajustes ▾", "Settings ▾")
+                    },
+                    if self.ajustes {
+                        Tono::Neutro
+                    } else {
+                        Tono::Fantasma
+                    },
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.alternar_ajustes(window, cx))),
+            )
+            .child(
+                boton(
+                    ("quitar", id),
+                    if confirmar {
+                        t("¿Quitar? Clic otra vez", "Remove? Click again")
+                    } else {
+                        t("Quitar", "Remove")
+                    },
+                    if confirmar {
+                        Tono::Peligro
+                    } else {
+                        Tono::Fantasma
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.pedir_quitar(id, cx))),
+            )
+    }
+
+    /// El aviso de puerto ocupado: quién lo tiene y, si se sabe, el botón para
+    /// cerrarlo y reintentar.
+    fn banda_puerto_ocupado(
+        &self,
+        p: &Proyecto,
+        puerto: Option<u16>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = p.id;
+        // Si el dueño es otro proyecto de la lista, se dice cuál.
+        let otro = p
+            .dueno_puerto
+            .as_ref()
+            .and_then(|d| self.proyecto_del_grupo(d.grupo))
+            .map(|q| q.nombre());
+        let quien = match (&p.dueno_puerto, &otro) {
+            (_, Some(nombre)) => tr!(
+                "lo tiene «{nombre}», en Executor",
+                "“{nombre}” has it, in Executor"
+            ),
+            (Some(d), None) => tr!(
+                "lo tiene {} (pid {})",
+                "{} has it (pid {})",
+                d.nombre,
+                d.pid
+            ),
+            (None, None) => t(
+                "otro proceso lo tiene abierto",
+                "another process has it open",
+            )
+            .to_string(),
+        };
+        let texto = match puerto {
+            Some(n) => tr!(
+                "El puerto {n} ya está en uso: {quien}. Ciérralo o usa otro puerto (p. ej. PORT={} en Ajustes).",
+                "Port {n} is already in use: {quien}. Close it or use another port (e.g. PORT={} in Settings).",
+                n.saturating_add(1)
+            ),
+            None => t(
+                "Un puerto que necesita el proceso ya está en uso.",
+                "A port the process needs is already in use.",
+            )
+            .to_string(),
+        };
+        let boton_liberar = p.dueno_puerto.as_ref().map(|d| {
+            let etiqueta = match &otro {
+                Some(nombre) => {
+                    tr!(
+                        "Detener «{nombre}» y reintentar",
+                        "Stop “{nombre}” and retry"
+                    )
+                }
+                None => tr!("Cerrar {} y reintentar", "Close {} and retry", d.nombre),
+            };
+            boton(("liberar", id), etiqueta, Tono::Peligro)
+                .h(px(24.))
+                .on_click(cx.listener(move |this, _, _, cx| this.liberar_puerto(id, cx)))
+        });
+        banda(color::AMARILLO, texto)
+            .flex()
+            .items_center()
+            .gap_3()
+            .children(boton_liberar)
+            .into_any_element()
+    }
+
     /// Tiempo en marcha, CPU, memoria y puertos; o cómo acabó la última vez.
     fn metricas(&self, p: &Proyecto) -> AnyElement {
-        let fila = div().flex().flex_wrap().items_center().gap_x_5().gap_y_1();
         if p.corriendo() {
-            let m = &p.medidas;
-            let cpu = m.cpu.map_or("—".to_string(), |c| format!("{c:.0} %"));
-            let cpu_color = match m.cpu {
-                Some(c) if c >= 90. => color::ROJO,
-                Some(c) if c >= 40. => color::AMARILLO,
-                _ => color::TEXTO,
-            };
-            let memoria = m.uso.map(|u| u.memoria);
-            let memoria_color = match (memoria, self.memoria_total) {
-                (Some(m), Some(t)) if m * 4 >= t => color::ROJO,
-                (Some(m), Some(t)) if m * 10 >= t => color::AMARILLO,
-                _ => color::TEXTO,
-            };
-            // CPU sobre un mínimo del 20 % (o su máximo, si lo pasa), para que se vea
-            // la actividad sin que el ruido parezca un pico; memoria entre su
-            // mínimo y su máximo, para que se note si crece. Si casi no cambia,
-            // (o nada, si todo es 0) la gráfica queda plana a media altura.
-            let tope_cpu = m.historial.iter().map(|(c, _)| *c).fold(20., f32::max);
-            let cpus: Vec<f32> = m.historial.iter().map(|(c, _)| c / tope_cpu).collect();
-            let memorias: Vec<f32> = {
-                let minimo = m.historial.iter().map(|(_, b)| *b).min().unwrap_or(0) as f32;
-                let maximo = m.pico_memoria().unwrap_or(0) as f32;
-                let rango = maximo - minimo;
-                m.historial
-                    .iter()
-                    .map(|(_, b)| {
-                        if rango <= maximo * 0.02 {
-                            0.5
-                        } else {
-                            0.25 + 0.75 * (*b as f32 - minimo) / rango
-                        }
-                    })
-                    .collect()
-            };
-            let grafica_cpu = (cpu_color != color::TEXTO).then_some(cpu_color);
-            let grafica_memoria = (memoria_color != color::TEXTO).then_some(memoria_color);
-            return div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(tarjeta_metrica(
-                    t("EN MARCHA", "UPTIME"),
-                    p.inicio
-                        .map_or("—".into(), |i| formato::duracion(i.elapsed())),
+            self.metricas_en_marcha(p)
+        } else {
+            ultima_vez(p)
+        }
+    }
+
+    /// Las tarjetas de un proceso en marcha, con sus minigráficas.
+    fn metricas_en_marcha(&self, p: &Proyecto) -> AnyElement {
+        let m = &p.medidas;
+        let cpu = m.cpu.map_or("—".to_string(), |c| format!("{c:.0} %"));
+        let cpu_color = match m.cpu {
+            Some(c) if c >= 90. => color::ROJO,
+            Some(c) if c >= 40. => color::AMARILLO,
+            _ => color::TEXTO,
+        };
+        let memoria = m.uso.map(|u| u.memoria);
+        let memoria_color = match (memoria, self.memoria_total) {
+            (Some(m), Some(t)) if m * 4 >= t => color::ROJO,
+            (Some(m), Some(t)) if m * 10 >= t => color::AMARILLO,
+            _ => color::TEXTO,
+        };
+        let (cpus, memorias) = (m.curva_cpu(), m.curva_memoria());
+        let grafica_cpu = (cpu_color != color::TEXTO).then_some(cpu_color);
+        let grafica_memoria = (memoria_color != color::TEXTO).then_some(memoria_color);
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(tarjeta_metrica(
+                t("EN MARCHA", "UPTIME"),
+                p.inicio
+                    .map_or("—".into(), |i| formato::duracion(i.elapsed())),
+                color::TEXTO,
+                None,
+            ))
+            .child(tarjeta_metrica(
+                "CPU",
+                cpu,
+                cpu_color,
+                Some(minigrafica(
+                    &cpus,
+                    MUESTRAS,
+                    grafica_cpu.unwrap_or(color::ACENTO),
+                )),
+            ))
+            .child(tarjeta_metrica(
+                t("MEMORIA", "MEMORY"),
+                memoria.map_or("—".into(), formato::bytes),
+                memoria_color,
+                Some(minigrafica(
+                    &memorias,
+                    MUESTRAS,
+                    grafica_memoria.unwrap_or(color::ACENTO_2),
+                )),
+            ))
+            .when_some(m.uso.filter(|u| u.procesos > 1), |d, u| {
+                d.child(tarjeta_metrica(
+                    t("PROCESOS", "PROCESSES"),
+                    u.procesos.to_string(),
                     color::TEXTO,
                     None,
                 ))
-                .child(tarjeta_metrica(
-                    "CPU",
-                    cpu,
-                    cpu_color,
-                    Some(minigrafica(
-                        &cpus,
-                        MUESTRAS,
-                        grafica_cpu.unwrap_or(color::ACENTO),
-                    )),
-                ))
-                .child(tarjeta_metrica(
-                    t("MEMORIA", "MEMORY"),
-                    memoria.map_or("—".into(), formato::bytes),
-                    memoria_color,
-                    Some(minigrafica(
-                        &memorias,
-                        MUESTRAS,
-                        grafica_memoria.unwrap_or(color::ACENTO_2),
-                    )),
-                ))
-                .when_some(m.uso.filter(|u| u.procesos > 1), |d, u| {
-                    d.child(tarjeta_metrica(
-                        t("PROCESOS", "PROCESSES"),
-                        u.procesos.to_string(),
-                        color::TEXTO,
-                        None,
-                    ))
-                })
-                .when(!m.puertos.is_empty(), |d| {
-                    d.child(
-                        tarjeta_metrica(t("PUERTOS", "PORTS"), "", color::TEXTO, None)
-                            .gap_1p5()
-                            .children(m.puertos.iter().map(|&puerto| {
-                                let url = format!("http://localhost:{puerto}");
-                                div()
-                                    .id(("puerto", puerto as usize))
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_md()
-                                    .bg(alfa(color::VERDE, 0.10))
-                                    .border_1()
-                                    .border_color(alfa(color::VERDE, 0.2))
-                                    .text_xs()
-                                    .font_family(self.fuente_mono.clone())
-                                    .text_color(rgb(color::VERDE))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(alfa(color::VERDE, 0.2)))
-                                    .child(format!(":{puerto}"))
-                                    .on_click(move |_, _, cx| cx.open_url(&url))
-                            })),
-                    )
-                })
-                .into_any_element();
-        }
-        match &p.ultima {
-            Some(u) => {
-                let como = match &u.estado {
-                    Estado::Detenido => t("se detuvo", "stopped").to_string(),
-                    Estado::Termino(Fin::Codigo(0)) => {
-                        t("terminó bien", "finished fine").to_string()
-                    }
-                    otro => otro.texto().to_lowercase(),
-                };
-                fila.child(metrica(
-                    t("ÚLTIMA VEZ", "LAST RUN"),
-                    tr!(
-                        "{} · {} · duró {}",
-                        "{} · {} · took {}",
-                        formato::hace(u.cuando.elapsed()),
-                        como,
-                        formato::duracion(u.duro)
-                    ),
-                    if matches!(u.estado, Estado::Termino(Fin::Codigo(c)) if c != 0)
-                        || matches!(u.estado, Estado::Termino(Fin::Senal(_)))
-                    {
-                        color::ROJO
-                    } else {
-                        color::SECUNDARIO
-                    },
-                ))
-                .into_any_element()
-            }
-            None => fila
-                .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
-                    "Todavía no se ha ejecutado en esta sesión.",
-                    "Not run yet in this session.",
-                )))
-                .into_any_element(),
-        }
+            })
+            .when(!m.puertos.is_empty(), |d| {
+                d.child(
+                    tarjeta_metrica(t("PUERTOS", "PORTS"), "", color::TEXTO, None)
+                        .gap_1p5()
+                        .children(m.puertos.iter().map(|&puerto| {
+                            let url = format!("http://localhost:{puerto}");
+                            div()
+                                .id(("puerto", puerto as usize))
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded_md()
+                                .bg(alfa(color::VERDE, 0.10))
+                                .border_1()
+                                .border_color(alfa(color::VERDE, 0.2))
+                                .text_xs()
+                                .font_family(self.fuente_mono.clone())
+                                .text_color(rgb(color::VERDE))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(alfa(color::VERDE, 0.2)))
+                                .child(format!(":{puerto}"))
+                                .on_click(move |_, _, cx| cx.open_url(&url))
+                        })),
+                )
+            })
+            .into_any_element()
     }
 
     pub(super) fn herramientas(
@@ -568,4 +536,42 @@ fn banda(hex: u32, texto: impl Into<SharedString>) -> gpui::Div {
                 .child("!"),
         )
         .child(div().flex_1().min_w_0().child(texto.into()))
+}
+
+/// Cómo acabó la última ejecución, o que todavía no se ejecutó.
+fn ultima_vez(p: &Proyecto) -> AnyElement {
+    let fila = div().flex().flex_wrap().items_center().gap_x_5().gap_y_1();
+    match &p.ultima {
+        Some(u) => {
+            let como = match &u.estado {
+                Estado::Detenido => t("se detuvo", "stopped").to_string(),
+                Estado::Termino(Fin::Codigo(0)) => t("terminó bien", "finished fine").to_string(),
+                otro => otro.texto().to_lowercase(),
+            };
+            fila.child(metrica(
+                t("ÚLTIMA VEZ", "LAST RUN"),
+                tr!(
+                    "{} · {} · duró {}",
+                    "{} · {} · took {}",
+                    formato::hace(u.cuando.elapsed()),
+                    como,
+                    formato::duracion(u.duro)
+                ),
+                if matches!(u.estado, Estado::Termino(Fin::Codigo(c)) if c != 0)
+                    || matches!(u.estado, Estado::Termino(Fin::Senal(_)))
+                {
+                    color::ROJO
+                } else {
+                    color::SECUNDARIO
+                },
+            ))
+            .into_any_element()
+        }
+        None => fila
+            .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
+                "Todavía no se ha ejecutado en esta sesión.",
+                "Not run yet in this session.",
+            )))
+            .into_any_element(),
+    }
 }

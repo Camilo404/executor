@@ -189,7 +189,7 @@ impl Panel {
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
-        let primera_nueva = p.registro.fin();
+        let (primera_nueva, base_antes) = (p.registro.fin(), p.registro.base());
         // Lo que se ve de un proyecto aunque no esté elegido (la barra lateral y la paleta).
         let resumen = |p: &Proyecto| {
             (
@@ -201,7 +201,6 @@ impl Panel {
         };
         let antes = resumen(p);
         let mut buscar_dueno = None;
-        let mut descartadas = 0;
         let mut termino = None;
         for evento in lote {
             match evento {
@@ -228,8 +227,7 @@ impl Panel {
                     } else {
                         TipoLinea::Normal
                     };
-                    descartadas += p
-                        .registro
+                    p.registro
                         .agregar_linea(Linea::analizada(texto, tipo, resaltado, hora));
                     if !visto {
                         match p.registro.lineas().last().and_then(Linea::nivel) {
@@ -250,28 +248,68 @@ impl Panel {
             self.al_terminar(id, fin, cx);
         }
         if self.seleccionado == Some(id) {
-            if let Some(p) = self.proyectos.iter().find(|p| p.id == id) {
-                let base = p.registro.base();
-                if descartadas > 0 {
-                    self.busqueda.recortar(base);
-                    if let Some(s) = &self.seleccion
-                        && s.ancla.linea.min(s.cursor.linea) < base
-                    {
-                        self.seleccion = None;
-                    }
-                }
-                if !self.busqueda.consulta.is_empty() {
-                    let desde = primera_nueva.max(base);
-                    let lineas = p.registro.desde(desde).iter().map(|l| l.texto.as_ref());
-                    self.busqueda.agregar(desde, lineas);
-                }
-            }
-            self.bajar_al_final();
+            // También las líneas que agregó `al_terminar`.
+            self.al_crecer_registro(id, primera_nueva, base_antes);
         } else if !cambio_visible && self.paleta.is_none() {
             // Salida de un proyecto que no está a la vista: no hay nada que redibujar.
             return;
         }
         cx.notify();
+    }
+
+    /// Tras agregar líneas al registro del proyecto `id` (las que empiezan en
+    /// `primera_nueva`; `base_antes` era su base): si está a la vista, quita de la
+    /// búsqueda y de la selección lo que se descartó, busca en lo nuevo y baja
+    /// al final.
+    fn al_crecer_registro(&mut self, id: usize, primera_nueva: usize, base_antes: usize) {
+        if self.seleccionado != Some(id) {
+            return;
+        }
+        // `self.proyectos` directo, para poder cambiar la búsqueda a la vez.
+        let Some(p) = self.proyectos.iter().find(|p| p.id == id) else {
+            return;
+        };
+        let base = p.registro.base();
+        if base != base_antes {
+            self.busqueda.recortar(base);
+            if let Some(s) = &self.seleccion
+                && s.ancla.linea.min(s.cursor.linea) < base
+            {
+                self.seleccion = None;
+            }
+        }
+        if !self.busqueda.consulta.is_empty() {
+            let desde = primera_nueva.max(base);
+            let lineas = p.registro.desde(desde).iter().map(|l| l.texto.as_ref());
+            self.busqueda.agregar(desde, lineas);
+        }
+        self.bajar_al_final();
+    }
+
+    /// Agrega un aviso de Executor al registro del proyecto, al día con la
+    /// búsqueda si está a la vista.
+    pub(super) fn linea_de_sistema(&mut self, id: usize, texto: String) {
+        let Some(p) = self.proyecto_mut(id) else {
+            return;
+        };
+        let (primera_nueva, base_antes) = (p.registro.fin(), p.registro.base());
+        p.registro.agregar(texto, TipoLinea::Sistema);
+        self.al_crecer_registro(id, primera_nueva, base_antes);
+    }
+
+    /// Cancela el reinicio automático pendiente y lo dice en el registro.
+    pub(super) fn cancelar_reintento(&mut self, id: usize) {
+        if let Some(p) = self.proyecto_mut(id) {
+            p.cancelar_reintento();
+            self.linea_de_sistema(
+                id,
+                t(
+                    "Reinicio automático cancelado",
+                    "Automatic restart cancelled",
+                )
+                .into(),
+            );
+        }
     }
 
     /// Busca en segundo plano quién tiene el puerto (recorre los descriptores de
@@ -437,7 +475,7 @@ impl Panel {
             return;
         };
         if p.esperando() {
-            p.cancelar_reintento();
+            self.cancelar_reintento(id);
         } else if let Some(pgid) = p.pgid {
             proceso::detener(pgid);
             p.estado = Estado::Deteniendo;
@@ -563,14 +601,14 @@ impl Panel {
         };
         if let Some(p) = self.proyecto_mut(id) {
             p.dueno_puerto = None;
-            p.registro.agregar(
-                tr!(
-                    "Se cerró {quien} para liberar el puerto {puerto}",
-                    "Closed {quien} to free port {puerto}"
-                ),
-                TipoLinea::Sistema,
-            );
         }
+        self.linea_de_sistema(
+            id,
+            tr!(
+                "Se cerró {quien} para liberar el puerto {puerto}",
+                "Closed {quien} to free port {puerto}"
+            ),
+        );
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut libre = false;

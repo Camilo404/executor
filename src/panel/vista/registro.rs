@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Context, Div, FontWeight, HighlightStyle, ListHorizontalSizingBehavior,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, StyledText,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Stateful, StyledText,
     TextLayout, UnderlineStyle, Window, div, prelude::*, px, rgb, uniform_list,
 };
 
@@ -67,41 +67,7 @@ impl Panel {
             .text_size(px(tamano))
             .line_height(px(medida.alto));
         let cuerpo = if total == 0 {
-            let (icono, texto) = match (vacio_del_todo, self.filtro) {
-                (true, _) => (
-                    ">_",
-                    t(
-                        "Sin salida todavía. Pulsa Ejecutar o F5 para iniciar.",
-                        "No output yet. Press Run or F5 to start.",
-                    ),
-                ),
-                (false, Filtro::Errores) => (
-                    "✓",
-                    t("No hay errores en la salida.", "No errors in the output."),
-                ),
-                (false, _) => (
-                    "✓",
-                    t(
-                        "No hay avisos ni errores en la salida.",
-                        "No warnings or errors in the output.",
-                    ),
-                ),
-            };
-            cuerpo
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_xs()
-                .child(
-                    div()
-                        .text_xl()
-                        .font_family(self.fuente_mono.clone())
-                        .text_color(rgb(color::BORDE))
-                        .child(icono),
-                )
-                .child(div().text_color(rgb(color::TENUE)).child(texto))
+            self.registro_vacio(cuerpo, vacio_del_todo)
         } else {
             cuerpo
                 .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
@@ -129,27 +95,11 @@ impl Panel {
                 )
                 .when(!self.seguir, |d| {
                     d.child(
-                        div().absolute().bottom_3().right_4().child(
-                            div()
-                                .id("ir-al-final")
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .h(px(26.))
-                                .rounded_full()
-                                .bg(rgb(color::ELEVADO))
-                                .border_1()
-                                .border_color(alfa(color::ACENTO, 0.4))
-                                .shadow(crate::ui::sombra_tarjeta())
-                                .text_xs()
-                                .text_color(rgb(color::ACENTO_SUAVE))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(rgb(color::HOVER)))
-                                .child(t("↓  Ir al final", "↓  Jump to end"))
-                                .child(crate::ui::tecla("Ctrl End"))
-                                .on_click(cx.listener(|this, _, _, cx| this.ir_al_final(cx))),
-                        ),
+                        div()
+                            .absolute()
+                            .bottom_3()
+                            .right_4()
+                            .child(boton_ir_al_final(cx)),
                     )
                 })
         };
@@ -168,6 +118,46 @@ impl Panel {
             .child(cuerpo)
             .when(con_entrada, |d| d.child(self.barra_entrada(window, cx)))
             .into_any_element()
+    }
+
+    /// Lo que se ve sin líneas que mostrar: aún no hay salida, o el filtro no
+    /// deja ninguna.
+    fn registro_vacio(&self, cuerpo: Stateful<Div>, vacio_del_todo: bool) -> Stateful<Div> {
+        let (icono, texto) = match (vacio_del_todo, self.filtro) {
+            (true, _) => (
+                ">_",
+                t(
+                    "Sin salida todavía. Pulsa Ejecutar o F5 para iniciar.",
+                    "No output yet. Press Run or F5 to start.",
+                ),
+            ),
+            (false, Filtro::Errores) => (
+                "✓",
+                t("No hay errores en la salida.", "No errors in the output."),
+            ),
+            (false, _) => (
+                "✓",
+                t(
+                    "No hay avisos ni errores en la salida.",
+                    "No warnings or errors in the output.",
+                ),
+            ),
+        };
+        cuerpo
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .text_xs()
+            .child(
+                div()
+                    .text_xl()
+                    .font_family(self.fuente_mono.clone())
+                    .text_color(rgb(color::BORDE))
+                    .child(icono),
+            )
+            .child(div().text_color(rgb(color::TENUE)).child(texto))
     }
 
     /// Campo para escribirle al proceso, al pie del registro.
@@ -239,14 +229,14 @@ impl Panel {
             .child(pista)
     }
 
-    fn cabecera_registro(
+    /// Todo, avisos o errores, con cuántas líneas hay de cada cosa.
+    fn filtros_registro(
         &self,
-        id: usize,
         lineas: usize,
         errores: usize,
         avisos: usize,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Div {
         let filtro = self.filtro;
         let segmento = |clave: &'static str, texto: String, f: Filtro, hex: Option<u32>| {
             let elegido = filtro == f;
@@ -271,7 +261,7 @@ impl Panel {
                 .child(texto)
                 .on_click(cx.listener(move |this, _, _, cx| this.poner_filtro(f, cx)))
         };
-        let filtros = div()
+        div()
             .flex()
             .items_center()
             .gap_0p5()
@@ -297,9 +287,13 @@ impl Panel {
                 plural(errores, "error", t("errores", "errors")),
                 Filtro::Errores,
                 Some(color::ROJO),
-            ));
+            ))
+    }
+
+    /// A− y A+ con el tamaño de letra entre medio.
+    fn control_letra(&self, cx: &mut Context<Self>) -> Div {
         let tamano = self.preferencias.tamano_letra;
-        let letra = div()
+        div()
             .flex()
             .items_center()
             .child(
@@ -315,7 +309,93 @@ impl Panel {
             .child(
                 boton_barra("letra-mas", "A+", false)
                     .on_click(cx.listener(|this, _, _, cx| this.cambiar_letra(1., cx))),
-            );
+            )
+    }
+
+    /// Ir al error, buscar, horas, letra, seguir, copiar, guardar y limpiar.
+    fn herramientas_registro(&self, id: usize, errores: usize, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_0p5()
+            .when(errores > 0, |d| {
+                d.child(
+                    boton_barra_de("ir-error", t("⚠ Ir al error", "⚠ Go to error"), color::ROJO)
+                        .child(crate::ui::tecla("F8"))
+                        .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
+                )
+            })
+            .child(
+                boton_barra("buscar", t("⌕ Buscar", "⌕ Search"), self.buscando).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        if this.buscando {
+                            this.cerrar_busqueda(window, cx)
+                        } else {
+                            this.abrir_busqueda(window, cx)
+                        }
+                    }),
+                ),
+            )
+            .child(
+                boton_barra("horas", t("◷ Horas", "◷ Times"), self.preferencias.horas)
+                    .on_click(cx.listener(|this, _, _, cx| this.alternar_horas(cx))),
+            )
+            .child(self.control_letra(cx))
+            .child(
+                div()
+                    .id("seguir")
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .h(px(22.))
+                    .rounded_md()
+                    .text_xs()
+                    .text_color(rgb(color::SECUNDARIO))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(color::ELEVADO)))
+                    .child(interruptor(self.seguir))
+                    .child(t("Seguir", "Follow"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.seguir = !this.seguir;
+                        this.bajar_al_final();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                boton_barra(
+                    ("copiar", id),
+                    if self.copiado {
+                        t("✓ Copiado", "✓ Copied")
+                    } else if self.seleccion_visible().is_some() {
+                        t("Copiar selección", "Copy selection")
+                    } else {
+                        t("Copiar", "Copy")
+                    },
+                    false,
+                )
+                .when(self.copiado, |b| b.text_color(rgb(color::VERDE)))
+                .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
+            )
+            .child(
+                boton_barra(("guardar", id), t("Guardar", "Save"), false)
+                    .on_click(cx.listener(|this, _, _, cx| this.exportar(cx))),
+            )
+            .child(
+                boton_barra(("limpiar", id), t("Limpiar", "Clear"), false)
+                    .on_click(cx.listener(|this, _, _, cx| this.limpiar(cx))),
+            )
+    }
+
+    fn cabecera_registro(
+        &self,
+        id: usize,
+        lineas: usize,
+        errores: usize,
+        avisos: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         div()
             .flex()
             .flex_wrap()
@@ -333,86 +413,9 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .child(crate::ui::etiqueta_seccion(t("SALIDA", "OUTPUT")))
-                    .child(filtros),
+                    .child(self.filtros_registro(lineas, errores, avisos, cx)),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_0p5()
-                    .when(errores > 0, |d| {
-                        d.child(
-                            boton_barra_de(
-                                "ir-error",
-                                t("⚠ Ir al error", "⚠ Go to error"),
-                                color::ROJO,
-                            )
-                            .child(crate::ui::tecla("F8"))
-                            .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
-                        )
-                    })
-                    .child(
-                        boton_barra("buscar", t("⌕ Buscar", "⌕ Search"), self.buscando).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                if this.buscando {
-                                    this.cerrar_busqueda(window, cx)
-                                } else {
-                                    this.abrir_busqueda(window, cx)
-                                }
-                            }),
-                        ),
-                    )
-                    .child(
-                        boton_barra("horas", t("◷ Horas", "◷ Times"), self.preferencias.horas)
-                            .on_click(cx.listener(|this, _, _, cx| this.alternar_horas(cx))),
-                    )
-                    .child(letra)
-                    .child(
-                        div()
-                            .id("seguir")
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .h(px(22.))
-                            .rounded_md()
-                            .text_xs()
-                            .text_color(rgb(color::SECUNDARIO))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(rgb(color::ELEVADO)))
-                            .child(interruptor(self.seguir))
-                            .child(t("Seguir", "Follow"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.seguir = !this.seguir;
-                                this.bajar_al_final();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        boton_barra(
-                            ("copiar", id),
-                            if self.copiado {
-                                t("✓ Copiado", "✓ Copied")
-                            } else if self.seleccion_visible().is_some() {
-                                t("Copiar selección", "Copy selection")
-                            } else {
-                                t("Copiar", "Copy")
-                            },
-                            false,
-                        )
-                        .when(self.copiado, |b| b.text_color(rgb(color::VERDE)))
-                        .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
-                    )
-                    .child(
-                        boton_barra(("guardar", id), t("Guardar", "Save"), false)
-                            .on_click(cx.listener(|this, _, _, cx| this.exportar(cx))),
-                    )
-                    .child(
-                        boton_barra(("limpiar", id), t("Limpiar", "Clear"), false)
-                            .on_click(cx.listener(|this, _, _, cx| this.limpiar(cx))),
-                    ),
-            )
+            .child(self.herramientas_registro(id, errores, cx))
     }
 
     fn barra_busqueda(
@@ -660,4 +663,27 @@ fn estilo_clase(clase: Clase) -> HighlightStyle {
         }),
         ..Default::default()
     }
+}
+
+/// Aparece al subir: vuelve al final y sigue otra vez la salida.
+fn boton_ir_al_final(cx: &mut Context<Panel>) -> Stateful<Div> {
+    div()
+        .id("ir-al-final")
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .h(px(26.))
+        .rounded_full()
+        .bg(rgb(color::ELEVADO))
+        .border_1()
+        .border_color(alfa(color::ACENTO, 0.4))
+        .shadow(crate::ui::sombra_tarjeta())
+        .text_xs()
+        .text_color(rgb(color::ACENTO_SUAVE))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(color::HOVER)))
+        .child(t("↓  Ir al final", "↓  Jump to end"))
+        .child(crate::ui::tecla("Ctrl End"))
+        .on_click(cx.listener(|this, _, _, cx| this.ir_al_final(cx)))
 }

@@ -105,6 +105,33 @@ impl Medidas {
     pub(super) fn pico_memoria(&self) -> Option<u64> {
         self.historial.iter().map(|(_, m)| *m).max()
     }
+
+    /// Alturas (de 0 a 1) de la minigráfica de CPU: sobre un mínimo del 20 %
+    /// (o su máximo, si lo pasa), para que se vea la actividad sin que el ruido
+    /// parezca un pico.
+    pub(super) fn curva_cpu(&self) -> Vec<f32> {
+        let tope = self.historial.iter().map(|(c, _)| *c).fold(20., f32::max);
+        self.historial.iter().map(|(c, _)| c / tope).collect()
+    }
+
+    /// Alturas (de 0 a 1) de la minigráfica de memoria: entre su mínimo y su
+    /// máximo, para que se note si crece. Si casi no cambia (o todo es 0), queda
+    /// plana a media altura.
+    pub(super) fn curva_memoria(&self) -> Vec<f32> {
+        let minimo = self.historial.iter().map(|(_, b)| *b).min().unwrap_or(0) as f32;
+        let maximo = self.pico_memoria().unwrap_or(0) as f32;
+        let rango = maximo - minimo;
+        self.historial
+            .iter()
+            .map(|(_, b)| {
+                if rango <= maximo * 0.02 {
+                    0.5
+                } else {
+                    0.25 + 0.75 * (*b as f32 - minimo) / rango
+                }
+            })
+            .collect()
+    }
 }
 
 pub(super) struct Proyecto {
@@ -185,19 +212,11 @@ impl Proyecto {
     }
 
     /// Cancela el reinicio automático pendiente y empieza la cuenta de caídas
-    /// de cero.
+    /// de cero (el aviso en el registro lo pone `Panel::cancelar_reintento`).
     pub(super) fn cancelar_reintento(&mut self) {
         self._reintento = None;
         self.reintentos = 0;
         self.estado = Estado::Detenido;
-        self.registro.agregar(
-            crate::idioma::t(
-                "Reinicio automático cancelado",
-                "Automatic restart cancelled",
-            )
-            .into(),
-            TipoLinea::Sistema,
-        );
     }
 
     /// Dirección para abrir en el navegador: la que dijo el proceso o, si no, el
@@ -383,6 +402,22 @@ mod tests {
         assert_eq!(m.historial.len(), MUESTRAS);
         assert_eq!(m.historial.front(), Some(&(5., 50)));
         assert_eq!(m.pico_memoria(), Some((MUESTRAS as u64 + 4) * 10));
+    }
+
+    #[test]
+    fn curvas_de_las_minigraficas() {
+        let mut m = Medidas::default();
+        for (cpu, memoria) in [(5., 100), (10., 200), (50., 300)] {
+            m.anotar(cpu, memoria);
+        }
+        assert_eq!(m.curva_cpu(), [0.1, 0.2, 1.]);
+        assert_eq!(m.curva_memoria(), [0.25, 0.625, 1.]);
+        // Sin memoria medida, o casi sin cambios: plana, nunca NaN.
+        let mut ceros = Medidas::default();
+        ceros.anotar(0., 0);
+        ceros.anotar(0., 0);
+        assert_eq!(ceros.curva_cpu(), [0., 0.]);
+        assert_eq!(ceros.curva_memoria(), [0.5, 0.5]);
     }
 
     #[test]

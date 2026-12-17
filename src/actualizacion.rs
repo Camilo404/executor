@@ -75,6 +75,8 @@ pub struct Paquete {
     pub url: String,
     /// SHA-256 en hexadecimal, si GitHub lo da.
     pub sha256: Option<String>,
+    /// El archivo `<paquete>.sha256` de la release, por si GitHub no da la suma.
+    pub url_suma: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +91,7 @@ struct ReleaseGithub {
     assets: Vec<AssetGithub>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct AssetGithub {
     name: String,
     browser_download_url: String,
@@ -169,9 +171,16 @@ fn elegir(json: &str, actual: &str, sufijo: &str) -> Result<Option<Release>, Str
     if r.draft || r.prerelease || !mas_nueva(&version, actual) {
         return Ok(None);
     }
-    let Some(asset) = r.assets.into_iter().find(|a| a.name.ends_with(sufijo)) else {
+    let Some(asset) = r.assets.iter().find(|a| a.name.ends_with(sufijo)) else {
         return Ok(None);
     };
+    let nombre_suma = format!("{}.sha256", asset.name);
+    let url_suma = r
+        .assets
+        .iter()
+        .find(|a| a.name == nombre_suma)
+        .map(|a| a.browser_download_url.clone());
+    let asset = asset.clone();
     Ok(Some(Release {
         version,
         pagina: r.html_url,
@@ -181,6 +190,7 @@ fn elegir(json: &str, actual: &str, sufijo: &str) -> Result<Option<Release>, Str
             sha256: asset
                 .digest
                 .and_then(|d| d.strip_prefix("sha256:").map(str::to_lowercase)),
+            url_suma,
         },
     }))
 }
@@ -224,13 +234,7 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
     let destino = dir.join(&release.paquete.nombre);
     // Se baja aparte y se renombra al final: nunca queda un paquete a medias.
     let parcial = dir.join(format!(".{}.parcial", release.paquete.nombre));
-    let mut comando = curl();
-    // Solo HTTPS, también tras las redirecciones de GitHub. Al probar con
-    // `EXECUTOR_RELEASES`, el paquete puede ser un `file://`.
-    if url_releases().is_none() {
-        comando.args(["--proto", "=https", "--proto-redir", "=https"]);
-    }
-    let salida = comando
+    let salida = curl_https()
         .args(["-fsSL", "--max-time", "600", "-o"])
         .arg(&parcial)
         .arg(&release.paquete.url)
@@ -245,19 +249,66 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
             String::from_utf8_lossy(&salida.stderr).trim()
         ));
     }
-    if let Some(esperado) = &release.paquete.sha256 {
-        let calculado = sha256(&parcial)?;
-        if &calculado != esperado {
-            let _ = fs::remove_file(&parcial);
-            return Err(t(
-                "El paquete descargado no coincide con el publicado (SHA-256): no se instala",
-                "The downloaded package doesn't match the published one (SHA-256): not installing",
-            )
-            .into());
-        }
+    if let Err(e) = comprobar(&release.paquete, &parcial) {
+        let _ = fs::remove_file(&parcial);
+        return Err(e);
     }
     fs::rename(&parcial, &destino).map_err(|e| e.to_string())?;
     Ok(destino)
+}
+
+/// Comprueba el paquete descargado contra la suma SHA-256 publicada: la que da
+/// GitHub o, si no, la del archivo `.sha256` de la release. Sin ninguna de las
+/// dos no se instala (salvo al probar con `EXECUTOR_RELEASES`).
+fn comprobar(paquete: &Paquete, descargado: &Path) -> Result<(), String> {
+    let esperado = match (&paquete.sha256, &paquete.url_suma) {
+        (Some(suma), _) => Some(suma.clone()),
+        (None, Some(url)) => Some(suma_publicada(url)?),
+        (None, None) => None,
+    };
+    let Some(esperado) = esperado else {
+        if url_releases().is_some() {
+            return Ok(());
+        }
+        return Err(t(
+            "La versión no publica su suma SHA-256: no se instala",
+            "The release doesn't publish its SHA-256 sum: not installing",
+        )
+        .into());
+    };
+    if sha256(descargado)? != esperado {
+        return Err(t(
+            "El paquete descargado no coincide con el publicado (SHA-256): no se instala",
+            "The downloaded package doesn't match the published one (SHA-256): not installing",
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// La suma de un archivo `.sha256` como el de `sha256sum`: `<hex>  <nombre>`.
+fn suma_publicada(url: &str) -> Result<String, String> {
+    let salida = curl_https()
+        .args(["-fsSL", "--max-time", "20"])
+        .arg(url)
+        .output()
+        .map_err(|e| error_curl(&e))?;
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    leer_suma(&texto)
+        .filter(|_| salida.status.success())
+        .ok_or_else(|| {
+            t(
+                "No se pudo leer la suma SHA-256 publicada",
+                "Could not read the published SHA-256 sum",
+            )
+            .into()
+        })
+}
+
+fn leer_suma(texto: &str) -> Option<String> {
+    let suma = texto.split_whitespace().next()?;
+    (suma.len() == 64 && suma.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| suma.to_ascii_lowercase())
 }
 
 fn sha256(ruta: &Path) -> Result<String, String> {
@@ -284,6 +335,16 @@ fn sha256(ruta: &Path) -> Result<String, String> {
         let _ = write!(hex, "{b:02x}");
     }
     Ok(hex)
+}
+
+/// `curl` para lo que se instala: solo HTTPS, también tras las redirecciones de
+/// GitHub. Al probar con `EXECUTOR_RELEASES` puede ser un `file://`.
+fn curl_https() -> Command {
+    let mut comando = curl();
+    if url_releases().is_none() {
+        comando.args(["--proto", "=https", "--proto-redir", "=https"]);
+    }
+    comando
 }
 
 /// `curl`, sin la ventana de consola que Windows le abriría a un programa de
@@ -430,6 +491,17 @@ mod tests {
     }
 
     #[test]
+    fn lee_la_suma_de_sha256sum() {
+        let hex = "AB".repeat(32);
+        assert_eq!(
+            leer_suma(&format!("{hex}  executor-0.2.0-1-x86_64.pkg.tar.zst\n")),
+            Some(hex.to_lowercase())
+        );
+        assert_eq!(leer_suma("abc  x"), None);
+        assert_eq!(leer_suma(""), None);
+    }
+
+    #[test]
     fn compara_versiones() {
         assert!(mas_nueva("0.2.0", "0.1.9"));
         assert!(mas_nueva("v1.0.0", "0.9.12"));
@@ -451,6 +523,7 @@ mod tests {
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.paquete.url, "https://x/x86_64");
         assert_eq!(r.paquete.sha256.as_deref(), Some("abc123"));
+        assert_eq!(r.paquete.url_suma.as_deref(), Some("https://x/suma"));
         assert!(r.pagina.ends_with("/v0.2.0"));
         let otra = elegir(&respuesta("v0.2.0", false), "0.1.0", "-aarch64.pkg.tar.zst")
             .unwrap()

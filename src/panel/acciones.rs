@@ -45,17 +45,18 @@ actions!(
         SiguienteError,
         ErrorAnterior,
         EnfocarEntrada,
-        Ir1,
-        Ir2,
-        Ir3,
-        Ir4,
-        Ir5,
-        Ir6,
-        Ir7,
-        Ir8,
-        Ir9,
     ]
 );
+
+/// Ctrl 1…9: va al proyecto en esa posición de la lista (desde 0).
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = panel, no_json)]
+pub(super) struct IrA(usize);
+
+/// Las teclas de [`IrA`], para mostrarlas junto a cada proyecto.
+pub(super) const TECLAS_IR_A: [&str; 9] = [
+    "Ctrl 1", "Ctrl 2", "Ctrl 3", "Ctrl 4", "Ctrl 5", "Ctrl 6", "Ctrl 7", "Ctrl 8", "Ctrl 9",
+];
 
 /// Atajos que se muestran en la ayuda, por grupo: (título, [(teclas, qué hacen)]).
 pub(super) fn atajos() -> [(&'static str, Vec<(&'static str, &'static str)>); 4] {
@@ -175,16 +176,16 @@ pub fn registrar_atajos(cx: &mut App) {
         KeyBinding::new("f8", SiguienteError, c),
         KeyBinding::new("shift-f8", ErrorAnterior, c),
         KeyBinding::new("ctrl-i", EnfocarEntrada, c),
-        KeyBinding::new("ctrl-1", Ir1, c),
-        KeyBinding::new("ctrl-2", Ir2, c),
-        KeyBinding::new("ctrl-3", Ir3, c),
-        KeyBinding::new("ctrl-4", Ir4, c),
-        KeyBinding::new("ctrl-5", Ir5, c),
-        KeyBinding::new("ctrl-6", Ir6, c),
-        KeyBinding::new("ctrl-7", Ir7, c),
-        KeyBinding::new("ctrl-8", Ir8, c),
-        KeyBinding::new("ctrl-9", Ir9, c),
     ]);
+    cx.bind_keys(
+        [
+            "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8",
+            "ctrl-9",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(posicion, tecla)| KeyBinding::new(tecla, IrA(posicion), c)),
+    );
 }
 
 impl Panel {
@@ -261,14 +262,6 @@ impl Panel {
         .on_action(
             cx.listener(|this, _: &EnfocarEntrada, window, cx| this.enfocar_entrada(window, cx)),
         )
-        .on_action(cx.listener(|this, _: &Ir1, _, cx| this.ir_a(0, cx)))
-        .on_action(cx.listener(|this, _: &Ir2, _, cx| this.ir_a(1, cx)))
-        .on_action(cx.listener(|this, _: &Ir3, _, cx| this.ir_a(2, cx)))
-        .on_action(cx.listener(|this, _: &Ir4, _, cx| this.ir_a(3, cx)))
-        .on_action(cx.listener(|this, _: &Ir5, _, cx| this.ir_a(4, cx)))
-        .on_action(cx.listener(|this, _: &Ir6, _, cx| this.ir_a(5, cx)))
-        .on_action(cx.listener(|this, _: &Ir7, _, cx| this.ir_a(6, cx)))
-        .on_action(cx.listener(|this, _: &Ir8, _, cx| this.ir_a(7, cx)))
-        .on_action(cx.listener(|this, _: &Ir9, _, cx| this.ir_a(8, cx)))
+        .on_action(cx.listener(|this, IrA(posicion): &IrA, _, cx| this.ir_a(*posicion, cx)))
     }
 }

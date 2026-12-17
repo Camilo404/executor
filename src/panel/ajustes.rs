@@ -195,7 +195,7 @@ impl Panel {
                 OpcionProyecto::Reinicio => {
                     p.reinicio_automatico = !p.reinicio_automatico;
                     if !p.reinicio_automatico && p.esperando() {
-                        p.cancelar_reintento();
+                        self.cancelar_reintento(id);
                     }
                 }
                 OpcionProyecto::AlAbrir => p.al_abrir = !p.al_abrir,
