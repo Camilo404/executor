@@ -4,6 +4,7 @@
 
 mod actualizacion;
 mod config;
+mod control;
 mod deteccion;
 mod difuso;
 mod formato;
@@ -21,6 +22,20 @@ use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*
 use gpui_platform::application;
 
 fn main() {
+    // `executor status`, `executor run api`…: se cumple la orden y se sale.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        #[cfg(windows)]
+        // SAFETY: solo engancha este proceso a la consola de quien lo lanzó.
+        unsafe {
+            use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+        idioma::poner(config::idioma_guardado().unwrap_or_else(idioma::del_sistema));
+        if let Some(codigo) = control::desde_la_terminal(&args) {
+            std::process::exit(codigo);
+        }
+    }
     vigilar_senales();
     actualizacion::limpiar_restos();
     // Lo que dejó abierto una sesión anterior que terminó sin poder cerrarlo.

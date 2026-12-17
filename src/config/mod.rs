@@ -165,6 +165,16 @@ pub fn cargar() -> (Config, Option<PathBuf>) {
     (config, apartado)
 }
 
+/// Solo el idioma elegido, sin tocar nada si el archivo no se puede leer:
+/// para que la línea de comandos hable como la ventana.
+pub fn idioma_guardado() -> Option<Idioma> {
+    let texto = fs::read_to_string(ruta()?).ok()?;
+    serde_json::from_str::<Config>(&texto)
+        .ok()?
+        .preferencias
+        .idioma
+}
+
 /// Renombra `config.json` a `config.json.ilegible-<fecha>`.
 fn apartar(ruta: &Path) -> Option<PathBuf> {
     let mut nombre = ruta.file_name()?.to_os_string();

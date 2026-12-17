@@ -14,6 +14,7 @@
 mod acciones;
 mod actualizar;
 mod ajustes;
+mod control;
 mod ejecucion;
 mod grupos;
 mod modelo;
@@ -103,6 +104,8 @@ pub struct Panel {
     _guardar: Option<Task<()>>,
     _pulso: Task<()>,
     _git: Task<()>,
+    /// Las órdenes que llegan desde la terminal (`executor status`…).
+    _terminal: Option<Task<()>>,
     _suscripciones: Vec<Subscription>,
 }
 
@@ -275,6 +278,7 @@ impl Panel {
             _guardar: None,
             _pulso: Self::pulso(cx),
             _git: Self::vigilar_git(cx),
+            _terminal: Self::escuchar_terminal(cx),
             _suscripciones: suscripciones,
         };
         let mut al_abrir = Vec::new();
