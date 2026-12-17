@@ -479,6 +479,20 @@ pub(super) struct Paleta {
     /// Lo que se ve: se calcula al escribir y en cada dibujo, y Enter o un clic
     /// actúan sobre esto, aunque mientras tanto cambie el estado de un proyecto.
     pub(super) resultados: std::rc::Rc<Vec<Resultado>>,
+    pub(super) modo: ModoPaleta,
+}
+
+/// Qué lista la paleta.
+#[derive(Clone, Default)]
+pub(super) enum ModoPaleta {
+    /// Proyectos y acciones.
+    #[default]
+    General,
+    /// Las ramas de git de un proyecto, para cambiar a una.
+    Ramas {
+        proyecto: usize,
+        ramas: std::rc::Rc<Vec<crate::sistema::git::Rama>>,
+    },
 }
 
 /// Una entrada de la paleta que encaja con la consulta, con las letras que coinciden.
@@ -509,6 +523,14 @@ pub(super) enum AccionPaleta {
     SiguienteError,
     Atajos,
     NuevoGrupo,
+    /// Abre la lista de ramas del proyecto a la vista.
+    Ramas,
+    /// Cambia (o, con `crear`, crea y cambia) a la rama `nombre`.
+    CambiarRama {
+        proyecto: usize,
+        nombre: String,
+        crear: bool,
+    },
     /// Otra entrada de la misma carpeta, con otro comando, a la vez.
     OtroALaVez(usize),
     ArrancarGrupo(usize),

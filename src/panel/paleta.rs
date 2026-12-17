@@ -20,6 +20,13 @@ impl Panel {
     /// sin consulta: proyectos, acciones del proyecto a la vista, generales y,
     /// al final, ejecutar o detener los demás.
     fn entradas_paleta(&self) -> Vec<EntradaPaleta> {
+        if let Some(Paleta {
+            modo: ModoPaleta::Ramas { proyecto, ramas },
+            ..
+        }) = &self.paleta
+        {
+            return entradas_ramas(*proyecto, ramas);
+        }
         let mut v = Vec::new();
         for (i, p) in self.proyectos.iter().enumerate() {
             let detalle = if p.corriendo() {
@@ -316,7 +323,164 @@ impl Panel {
             // Estable: a igualdad de puntos se respeta el orden de la lista.
             con_puntos.sort_by_key(|(puntos, _)| -puntos);
         }
-        con_puntos.into_iter().map(|(_, r)| r).collect()
+        let mut resultados: Vec<Resultado> = con_puntos.into_iter().map(|(_, r)| r).collect();
+        // Entre las ramas, lo escrito que no es ninguna se ofrece crear, al final.
+        if let Some(Paleta {
+            modo: ModoPaleta::Ramas { proyecto, ramas },
+            ..
+        }) = &self.paleta
+            && !consulta.is_empty()
+            && !consulta.contains(char::is_whitespace)
+            && !ramas.iter().any(|r| r.nombre == consulta)
+        {
+            let desde = ramas
+                .iter()
+                .find(|r| r.actual)
+                .map(|r| r.nombre.clone())
+                .unwrap_or_default();
+            resultados.push(Resultado {
+                entrada: entrada(
+                    tr!("Crear la rama «{consulta}»", "Create branch “{consulta}”"),
+                    &tr!("desde «{desde}»", "from “{desde}”"),
+                    None,
+                    "+",
+                    AccionPaleta::CambiarRama {
+                        proyecto: *proyecto,
+                        nombre: consulta,
+                        crear: true,
+                    },
+                ),
+                rangos: Vec::new(),
+            });
+        }
+        resultados
+    }
+
+    /// Abre la paleta con las ramas del proyecto `id` (las lee en segundo plano).
+    pub(super) fn abrir_ramas(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ruta) = self
+            .proyecto(id)
+            .filter(|p| p.rama.is_some())
+            .map(|p| p.ruta.clone())
+        else {
+            self.avisar(
+                t(
+                    "Esta carpeta no está en un repositorio de git",
+                    "This folder isn't in a git repository",
+                ),
+                TipoAviso::Info,
+                cx,
+            );
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let ramas = cx
+                .background_executor()
+                .spawn(async move { crate::sistema::git::ramas(&ruta) })
+                .await;
+            this.update_in(cx, |this, window, cx| match ramas {
+                Ok(ramas) => this.mostrar_ramas(id, ramas, window, cx),
+                Err(e) => this.avisar(
+                    tr!(
+                        "No se pudieron leer las ramas: {e}",
+                        "Couldn't read the branches: {e}"
+                    ),
+                    TipoAviso::Alerta,
+                    cx,
+                ),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn mostrar_ramas(
+        &mut self,
+        id: usize,
+        ramas: Vec<crate::sistema::git::Rama>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.atajos = false;
+        self.paleta = Some(Paleta {
+            elegido: 0,
+            scroll: UniformListScrollHandle::new(),
+            resultados: Default::default(),
+            modo: ModoPaleta::Ramas {
+                proyecto: id,
+                ramas: ramas.into(),
+            },
+        });
+        self.campo_paleta.update(cx, |c, cx| {
+            c.poner_texto("", cx);
+            c.poner_marcador(
+                t(
+                    "Busca una rama, o escribe el nombre de una nueva…",
+                    "Find a branch, or type the name of a new one…",
+                ),
+                cx,
+            );
+            c.enfocar(window, cx);
+        });
+        self.refrescar_paleta(cx);
+        cx.notify();
+    }
+
+    /// Cambia a la rama en segundo plano y, al terminar, pone al día la rama
+    /// de todos los proyectos (los de otras carpetas del mismo repositorio también).
+    fn cambiar_rama(&mut self, id: usize, nombre: String, crear: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.proyecto(id) else {
+            return;
+        };
+        if !crear && p.rama.as_deref() == Some(nombre.as_str()) {
+            return;
+        }
+        let ruta = p.ruta.clone();
+        let corriendo = p.corriendo();
+        self.avisar(
+            tr!("Cambiando a «{nombre}»…", "Switching to “{nombre}”…"),
+            TipoAviso::Info,
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let rutas_nombre = nombre.clone();
+            let resultado = cx
+                .background_executor()
+                .spawn(async move { crate::sistema::git::cambiar(&ruta, &rutas_nombre, crear) })
+                .await;
+            this.update(cx, |this, cx| {
+                match resultado {
+                    Ok(()) => {
+                        let texto = if corriendo {
+                            tr!(
+                                "Ahora en «{nombre}». El proceso sigue en marcha con lo que cambió: reinícialo si no recarga solo",
+                                "Now on “{nombre}”. The process keeps running with what changed: restart it if it doesn't reload"
+                            )
+                        } else {
+                            tr!("Ahora en «{nombre}»", "Now on “{nombre}”")
+                        };
+                        this.avisar(texto, TipoAviso::Exito, cx);
+                    }
+                    Err(e) => this.avisar(
+                        tr!(
+                            "No se pudo cambiar a «{nombre}»: {e}",
+                            "Couldn't switch to “{nombre}”: {e}"
+                        ),
+                        TipoAviso::Alerta,
+                        cx,
+                    ),
+                }
+                for p in &mut this.proyectos {
+                    p.rama = crate::sistema::git::rama(&p.ruta);
+                }
+                if let Some(p) = this.proyecto_mut(id) {
+                    p.cambios = crate::sistema::git::cambios(&p.ruta);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(super) fn abrir_paleta(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -329,9 +493,12 @@ impl Panel {
             elegido: 0,
             scroll: UniformListScrollHandle::new(),
             resultados: Default::default(),
+            modo: ModoPaleta::General,
         });
+        let marcador = super::Marcadores::actuales().paleta;
         self.campo_paleta.update(cx, |c, cx| {
             c.poner_texto("", cx);
+            c.poner_marcador(marcador, cx);
             c.enfocar(window, cx);
         });
         self.refrescar_paleta(cx);
@@ -451,6 +618,16 @@ impl Panel {
                 cx.notify();
             }
             AccionPaleta::NuevoGrupo => self.nuevo_grupo(window, cx),
+            AccionPaleta::Ramas => {
+                if let Some(id) = self.seleccionado {
+                    self.abrir_ramas(id, window, cx);
+                }
+            }
+            AccionPaleta::CambiarRama {
+                proyecto,
+                nombre,
+                crear,
+            } => self.cambiar_rama(proyecto, nombre, crear, cx),
             AccionPaleta::OtroALaVez(id) => self.ejecutar_otro_a_la_vez(id, cx),
             AccionPaleta::ArrancarGrupo(g) => self.arrancar_grupo(g, cx),
             AccionPaleta::DetenerGrupo(g) => self.detener_grupo(g, cx),
@@ -524,6 +701,40 @@ fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
     }
 }
 
+/// Una fila por rama: la actual (no hace nada), las locales y las remotas.
+fn entradas_ramas(proyecto: usize, ramas: &[crate::sistema::git::Rama]) -> Vec<EntradaPaleta> {
+    let ahora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    ramas
+        .iter()
+        .map(|r| {
+            let cuando = crate::formato::hace(std::time::Duration::from_secs(
+                ahora.saturating_sub(r.fecha),
+            ));
+            let detalle = match (&r.remoto, r.actual) {
+                (_, true) => tr!("rama actual · {cuando}", "current branch · {cuando}"),
+                (Some(remoto), _) => tr!(
+                    "{remoto} · solo en el remoto · {cuando}",
+                    "{remoto} · remote only · {cuando}"
+                ),
+                (None, false) => cuando,
+            };
+            entrada(
+                r.nombre.clone(),
+                &detalle,
+                r.actual.then_some("✓"),
+                if r.remoto.is_some() { "↓" } else { "⑂" },
+                AccionPaleta::CambiarRama {
+                    proyecto,
+                    nombre: r.nombre.clone(),
+                    crear: false,
+                },
+            )
+        })
+        .collect()
+}
+
 /// Lo que se puede hacer con el proyecto a la vista.
 fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     if let (Some(Some(puerto)), Some(d)) = (p.puerto_ocupado, &p.dueno_puerto) {
@@ -541,6 +752,15 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         ));
     }
     acciones_de(p, true, v);
+    if let Some(rama) = &p.rama {
+        v.push(entrada(
+            t("Cambiar de rama", "Switch branch").into(),
+            &tr!("Ahora en «{rama}»", "Now on “{rama}”"),
+            Some("Ctrl B"),
+            "⑂",
+            AccionPaleta::Ramas,
+        ));
+    }
     let ruta = ruta_corta(&p.ruta);
     v.extend([
         entrada(

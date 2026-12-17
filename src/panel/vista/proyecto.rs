@@ -177,7 +177,11 @@ impl Panel {
                     .min_w_0()
                     .child(pastilla_estado(&p.estado, ("punto-encabezado", id)))
                     .children(p.deteccion.tecnologias.iter().map(|t| chip(t.clone())))
-                    .children(p.rama.as_ref().map(|rama| self.chip_rama(rama, p.cambios)))
+                    .children(
+                        p.rama
+                            .as_ref()
+                            .map(|rama| self.chip_rama(p.id, rama, p.cambios, cx)),
+                    )
                     .child(
                         div()
                             .id(("ruta", id))
@@ -195,8 +199,16 @@ impl Panel {
     }
 
     /// La rama de git y, si hay, cuántos archivos tienen cambios sin confirmar.
-    fn chip_rama(&self, rama: &str, cambios: Option<usize>) -> Div {
+    /// Un clic abre la lista de ramas para cambiar a otra (también Ctrl B).
+    fn chip_rama(
+        &self,
+        id: usize,
+        rama: &str,
+        cambios: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
         div()
+            .id(("rama", id))
             .flex_none()
             .flex()
             .items_center()
@@ -210,6 +222,11 @@ impl Panel {
             .font_family(self.fuente_mono.clone())
             .text_size(px(10.5))
             .text_color(rgb(color::ACENTO_2))
+            .cursor_pointer()
+            .hover(|s| {
+                s.bg(alfa(color::ACENTO_2, 0.2))
+                    .border_color(alfa(color::ACENTO_2, 0.45))
+            })
             .child(recortar(rama, 28))
             .when_some(cambios.filter(|&n| n > 0), |d, n| {
                 d.child(
@@ -218,6 +235,8 @@ impl Panel {
                         .child(format!("±{n}")),
                 )
             })
+            .child(div().text_color(alfa(color::ACENTO_2, 0.6)).child("▾"))
+            .on_click(cx.listener(move |this, _, window, cx| this.abrir_ramas(id, window, cx)))
     }
 
     /// Editor, terminal, ajustes y quitar (con confirmación).
