@@ -181,6 +181,12 @@ impl Panel {
             cx.subscribe_in(&campo_grupo, window, Self::evento_grupo),
             cx.subscribe_in(&campo_paleta, window, Self::evento_paleta),
             cx.subscribe_in(&campo_entrada, window, Self::evento_entrada),
+            // Al cerrar, el registro de lo que corrió en esta sesión queda en disco.
+            cx.on_release(|this: &mut Self, _| {
+                for p in this.proyectos.iter().filter(|p| p.corrio_en_esta_sesion()) {
+                    let _ = crate::historial::guardar(&p.ruta, &p.para_historial());
+                }
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 this.ventana_activa = window.is_window_active();
                 if this.ventana_activa {

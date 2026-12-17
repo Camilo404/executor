@@ -16,6 +16,7 @@ use gpui::{SharedString, Task};
 use crate::{
     config::{ComandoPropio, GrupoGuardado, ProyectoGuardado},
     deteccion::Deteccion,
+    historial,
     idioma::t,
     proceso::{Entrada, Fin},
     salida::listo::Senal,
@@ -183,6 +184,8 @@ pub(super) struct Proyecto {
     /// Cuándo llegó la última línea de salida.
     pub(super) ultima_salida: Option<Instant>,
     pub(super) ultima: Option<Ultima>,
+    /// Cuándo y cómo terminó en la sesión anterior de Executor, si se guardó.
+    pub(super) anterior: Option<(std::time::SystemTime, String)>,
     /// Rama de git de la carpeta, si está en un repositorio.
     pub(super) rama: Option<String>,
     /// Archivos con cambios sin confirmar (solo se mira en el proyecto a la vista).
@@ -272,6 +275,77 @@ impl Proyecto {
         self.puerto_ocupado = None;
         self.dueno_puerto = None;
         self.falta_programa = None;
+    }
+
+    /// ¿Hay algo de esta sesión que guardar en su historial?
+    pub(super) fn corrio_en_esta_sesion(&self) -> bool {
+        self.ultima.is_some() || self.corriendo()
+    }
+
+    /// Las últimas líneas del registro y cómo acabó, para guardarlas en disco.
+    pub(super) fn para_historial(&self) -> historial::Anterior {
+        let como = if self.corriendo() {
+            t(
+                "seguía en marcha al cerrar Executor",
+                "was still running when Executor closed",
+            )
+            .to_string()
+        } else {
+            match &self.estado {
+                Estado::Detenido => t("se detuvo", "stopped").into(),
+                Estado::Termino(Fin::Codigo(0)) => t("terminó bien", "finished fine").into(),
+                otro => otro.texto().to_lowercase(),
+            }
+        };
+        let lineas = self.registro.lineas();
+        let desde = lineas.len().saturating_sub(historial::MAX_LINEAS);
+        historial::Anterior {
+            cuando: std::time::SystemTime::now(),
+            como,
+            lineas: lineas[desde..]
+                .iter()
+                .map(|l| historial::Guardada {
+                    tipo: match l.tipo {
+                        TipoLinea::Normal => historial::Tipo::Normal,
+                        TipoLinea::Error => historial::Tipo::Error,
+                        TipoLinea::Sistema => historial::Tipo::Sistema,
+                    },
+                    hora: l.hora.to_string(),
+                    texto: l.texto.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Pone al principio del registro lo que quedó de la sesión anterior, con
+    /// una línea que marca dónde acaba.
+    pub(super) fn cargar_historial(&mut self) {
+        let Some(anterior) = historial::leer(&self.ruta).filter(|a| !a.lineas.is_empty()) else {
+            return;
+        };
+        for l in anterior.lineas {
+            let tipo = match l.tipo {
+                historial::Tipo::Normal => TipoLinea::Normal,
+                historial::Tipo::Error => TipoLinea::Error,
+                historial::Tipo::Sistema => TipoLinea::Sistema,
+            };
+            let resaltado = match tipo {
+                TipoLinea::Sistema => Default::default(),
+                _ => crate::salida::resaltado::analizar(&l.texto),
+            };
+            self.registro
+                .agregar_linea(Linea::analizada(l.texto, tipo, resaltado, l.hora.into()));
+        }
+        let cuando = crate::formato::fecha_corta(anterior.cuando);
+        self.registro.agregar(
+            tr!(
+                "── Hasta aquí, la sesión anterior · {cuando} · {} ──",
+                "── End of the previous session · {cuando} · {} ──",
+                anterior.como
+            ),
+            TipoLinea::Sistema,
+        );
+        self.anterior = Some((anterior.cuando, anterior.como));
     }
 
     pub(super) fn guardado(&self) -> ProyectoGuardado {

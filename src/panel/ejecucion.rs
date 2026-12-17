@@ -634,6 +634,13 @@ impl Panel {
             ),
         };
         p.registro.agregar(mensaje, TipoLinea::Sistema);
+        // Guardado en disco, para verlo la próxima vez que se abra Executor.
+        let (ruta, historial) = (p.ruta.clone(), p.para_historial());
+        cx.background_executor()
+            .spawn(async move {
+                let _ = crate::historial::guardar(&ruta, &historial);
+            })
+            .detach();
         let fallo = !pedido && fin != Fin::Codigo(0);
         let reiniciar = std::mem::take(&mut p.reiniciar);
 

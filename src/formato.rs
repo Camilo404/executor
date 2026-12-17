@@ -98,6 +98,39 @@ pub fn hora_actual() -> SharedString {
     })
 }
 
+/// `hoy 18:02`, `ayer 18:02` o `17 dic 18:02`, en la hora local.
+pub fn fecha_corta(momento: SystemTime) -> String {
+    let (Some(l), Some(hoy)) = (local(momento), local(SystemTime::now())) else {
+        return hora_local(momento);
+    };
+    let hora = format!("{:02}:{:02}", l.hora, l.minuto);
+    let ayer = local(SystemTime::now() - Duration::from_secs(86_400));
+    let mismo_dia = |o: &Local| (o.anio, o.mes, o.dia) == (l.anio, l.mes, l.dia);
+    if mismo_dia(&hoy) {
+        tr!("hoy {hora}", "today {hora}")
+    } else if ayer.as_ref().is_some_and(mismo_dia) {
+        tr!("ayer {hora}", "yesterday {hora}")
+    } else {
+        const MESES_ES: [&str; 12] = [
+            "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+        ];
+        const MESES_EN: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let i = (l.mes as usize).clamp(1, 12) - 1;
+        tr!(
+            "{} {} {hora}",
+            "{} {} {hora}",
+            l.dia,
+            if crate::idioma::es_espanol() {
+                MESES_ES[i]
+            } else {
+                MESES_EN[i]
+            }
+        )
+    }
+}
+
 /// `20261217-103015`, para nombres de archivo.
 pub fn marca_archivo(momento: SystemTime) -> String {
     match local(momento) {

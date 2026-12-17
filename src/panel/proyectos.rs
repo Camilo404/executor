@@ -48,6 +48,7 @@ impl Panel {
             listo_en: None,
             ultima_salida: None,
             ultima: None,
+            anterior: None,
             rama,
             cambios: None,
             reintentos: 0,
@@ -57,6 +58,7 @@ impl Panel {
         };
         // Si el comando guardado ya no existe, se descarta.
         p.comando = guardado.comando.filter(|c| p.existe_comando(c));
+        p.cargar_historial();
         self.proyectos.push(p);
         id
     }
@@ -151,8 +153,11 @@ impl Panel {
     }
 
     pub(super) fn quitar(&mut self, id: usize, cx: &mut Context<Self>) {
-        if let Some(pgid) = self.proyecto(id).and_then(|p| p.pgid) {
-            proceso::detener(pgid);
+        if let Some(p) = self.proyecto(id) {
+            if let Some(pgid) = p.pgid {
+                proceso::detener(pgid);
+            }
+            crate::historial::borrar(&p.ruta);
         }
         let posicion = self.proyectos.iter().position(|p| p.id == id);
         let nombre = self.proyecto(id).map(|p| p.nombre());

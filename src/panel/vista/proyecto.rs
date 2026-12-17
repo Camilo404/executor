@@ -619,11 +619,20 @@ fn ultima_vez(p: &Proyecto) -> AnyElement {
             ))
             .into_any_element()
         }
-        None => fila
-            .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
-                "Todavía no se ha ejecutado en esta sesión.",
-                "Not run yet in this session.",
-            )))
-            .into_any_element(),
+        None => match &p.anterior {
+            Some((cuando, como)) => fila
+                .child(metrica(
+                    t("SESIÓN ANTERIOR", "PREVIOUS SESSION"),
+                    format!("{} · {como}", formato::fecha_corta(*cuando)),
+                    color::SECUNDARIO,
+                ))
+                .into_any_element(),
+            None => fila
+                .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
+                    "Todavía no se ha ejecutado en esta sesión.",
+                    "Not run yet in this session.",
+                )))
+                .into_any_element(),
+        },
     }
 }

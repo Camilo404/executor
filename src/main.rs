@@ -7,6 +7,7 @@ mod config;
 mod deteccion;
 mod difuso;
 mod formato;
+mod historial;
 mod huerfanos;
 mod idioma;
 mod panel;
