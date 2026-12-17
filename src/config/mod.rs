@@ -2,6 +2,7 @@
 //! `~/.config/executor/config.json` (o en `$EXECUTOR_CONFIG`). Si todavía no
 //! existe, se lee la de `~/.config/procesos-dev/`, el nombre anterior de la app.
 
+pub mod dotenv;
 mod entorno;
 
 pub use entorno::leer_entorno;
@@ -22,6 +23,17 @@ pub struct Config {
     pub proyectos: Vec<ProyectoGuardado>,
     #[serde(default)]
     pub preferencias: Preferencias,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grupos: Vec<GrupoGuardado>,
+}
+
+/// Proyectos que se arrancan juntos, en orden: cada uno cuando el anterior está listo.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GrupoGuardado {
+    pub nombre: String,
+    /// Las carpetas de sus proyectos, en el orden de arranque.
+    #[serde(default)]
+    pub proyectos: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -39,6 +51,12 @@ pub struct ProyectoGuardado {
     /// Variables de entorno, como se escriben en el shell: `PORT=3000 DEBUG=1`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub entorno: String,
+    /// Archivos `.env` de la carpeta que se cargan antes de `entorno`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archivos_entorno: Vec<String>,
+    /// Cuándo se considera listo: vacío (automático), un puerto o un texto de la salida.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub listo: String,
     /// Vuelve a arrancar el proceso si termina con error.
     #[serde(default, skip_serializing_if = "no")]
     pub reinicio_automatico: bool,
@@ -184,6 +202,9 @@ mod tests {
         assert!(!c.proyectos[0].reinicio_automatico);
         assert!(c.preferencias.notificaciones);
         assert_eq!(c.preferencias.tamano_letra, 12.);
+        assert!(c.proyectos[0].archivos_entorno.is_empty());
+        assert!(c.proyectos[0].listo.is_empty());
+        assert!(c.grupos.is_empty());
     }
 
     #[test]
@@ -194,9 +215,11 @@ mod tests {
                 ..Default::default()
             }],
             preferencias: Preferencias::default(),
+            grupos: Vec::new(),
         };
         let json = serde_json::to_string(&c).unwrap();
         assert!(json.contains(r#"{"ruta":"/x"}"#), "{json}");
+        assert!(!json.contains("grupos"), "{json}");
     }
 
     #[test]

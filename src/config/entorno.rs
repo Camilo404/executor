@@ -16,7 +16,7 @@ pub fn leer_entorno(texto: &str) -> (Vec<(String, String)>, Vec<String>) {
     (variables, invalidas)
 }
 
-fn clave_valida(clave: &str) -> bool {
+pub(super) fn clave_valida(clave: &str) -> bool {
     let mut chars = clave.chars();
     chars
         .next()

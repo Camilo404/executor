@@ -1,10 +1,11 @@
-//! Comandos escritos a mano y ajustes de cada proyecto (nombre, entorno y opciones).
+//! Comandos escritos a mano y ajustes de cada proyecto (nombre, entorno, cuándo
+//! está listo y opciones).
 
 use gpui::{Context, Entity, Window};
 
 use super::{Panel, modelo::*};
 use crate::{
-    config::ComandoPropio,
+    config::{ComandoPropio, dotenv},
     idioma::t,
     ui::campo::{Campo, EventoCampo},
 };
@@ -147,10 +148,41 @@ impl Panel {
         };
         let alias = p.alias.clone().unwrap_or_default();
         let entorno = p.entorno.clone();
+        let listo = p.listo.clone();
+        self.archivos_vistos = dotenv::archivos_en(&p.ruta)
+            .into_iter()
+            .map(|nombre| {
+                let variables = std::fs::read_to_string(p.ruta.join(&nombre))
+                    .ok()
+                    .map(|texto| dotenv::leer(&texto).len());
+                (nombre, variables)
+            })
+            .collect();
         self.campo_alias
             .update(cx, |c, cx| c.poner_texto(alias, cx));
         self.campo_entorno
             .update(cx, |c, cx| c.poner_texto(entorno, cx));
+        self.campo_listo
+            .update(cx, |c, cx| c.poner_texto(listo, cx));
+    }
+
+    /// Carga o deja de cargar un archivo `.env` del proyecto.
+    pub(super) fn alternar_archivo_entorno(
+        &mut self,
+        id: usize,
+        nombre: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(p) = self.proyecto_mut(id) {
+            if let Some(i) = p.archivos_entorno.iter().position(|a| a == nombre) {
+                p.archivos_entorno.remove(i);
+            } else {
+                p.archivos_entorno.push(nombre.to_string());
+                dotenv::ordenar(&mut p.archivos_entorno);
+            }
+        }
+        self.guardar(cx);
+        cx.notify();
     }
 
     pub(super) fn evento_ajustes(
@@ -163,12 +195,14 @@ impl Panel {
         match evento {
             EventoCampo::Cambio => {
                 let texto = campo.read(cx).texto().to_string();
-                let es_alias = campo == &self.campo_alias;
+                let (es_alias, es_listo) = (campo == &self.campo_alias, campo == &self.campo_listo);
                 if let Some(id) = self.seleccionado
                     && let Some(p) = self.proyecto_mut(id)
                 {
                     if es_alias {
                         p.alias = Some(texto).filter(|t| !t.trim().is_empty());
+                    } else if es_listo {
+                        p.listo = texto;
                     } else {
                         p.entorno = texto;
                     }

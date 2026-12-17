@@ -6,6 +6,7 @@
 //! - `proyectos`: agregar, quitar, elegir y ordenar proyectos.
 //! - `ejecucion`: arrancar, detener y medir procesos; reinicio automático.
 //! - `ajustes`: comandos propios y ajustes de cada proyecto.
+//! - `grupos`: proyectos que se arrancan juntos y en orden.
 //! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
 //! - `paleta`: la paleta de comandos (Ctrl K).
 //! - `vista`: cómo se dibuja todo.
@@ -14,6 +15,7 @@ mod acciones;
 mod actualizar;
 mod ajustes;
 mod ejecucion;
+mod grupos;
 mod modelo;
 mod paleta;
 mod proyectos;
@@ -29,7 +31,9 @@ use gpui::{
 
 pub use acciones::registrar_atajos;
 use ejecucion::PREFIJO_NOTIFICACION;
-use modelo::{Actualizacion, Aviso, Filtro, Formulario, Paleta, Proyecto, TipoAviso};
+use modelo::{
+    Actualizacion, Aviso, EditorGrupo, Filtro, Formulario, Grupo, Paleta, Proyecto, TipoAviso,
+};
 
 use crate::{
     config::{self, Config, Preferencias},
@@ -64,6 +68,15 @@ pub struct Panel {
     ajustes: bool,
     campo_alias: Entity<Campo>,
     campo_entorno: Entity<Campo>,
+    campo_listo: Entity<Campo>,
+    /// Los archivos `.env` de la carpeta del proyecto a la vista, con cuántas
+    /// variables trae cada uno (`None` si no se pudo leer). Se miran al abrir los ajustes.
+    archivos_vistos: Vec<(String, Option<usize>)>,
+    grupos: Vec<Grupo>,
+    siguiente_grupo: usize,
+    /// El grupo cuya ventana está abierta.
+    editor_grupo: Option<EditorGrupo>,
+    campo_grupo: Entity<Campo>,
     atajos: bool,
     paleta: Option<Paleta>,
     campo_paleta: Entity<Campo>,
@@ -99,6 +112,8 @@ struct Marcadores {
     linea: &'static str,
     alias: &'static str,
     entorno: &'static str,
+    listo: &'static str,
+    grupo: &'static str,
     paleta: &'static str,
     entrada: &'static str,
 }
@@ -114,6 +129,8 @@ impl Marcadores {
             ),
             alias: t("Nombre de la carpeta", "Folder name"),
             entorno: "PORT=4000 DEBUG=1",
+            listo: t("auto · 5432 · texto", "auto · 5432 · text"),
+            grupo: t("Nombre del grupo", "Group name"),
             paleta: t(
                 "Busca un proyecto o una acción…",
                 "Search for a project or an action…",
@@ -148,6 +165,8 @@ impl Panel {
         let campo_linea = campo(m.linea, cx);
         let campo_alias = campo(m.alias, cx);
         let campo_entorno = campo(m.entorno, cx);
+        let campo_listo = campo(m.listo, cx);
+        let campo_grupo = campo(m.grupo, cx);
         let campo_paleta = campo(m.paleta, cx);
         let campo_entrada = campo(m.entrada, cx);
 
@@ -157,6 +176,8 @@ impl Panel {
             cx.subscribe_in(&campo_linea, window, Self::evento_formulario),
             cx.subscribe_in(&campo_alias, window, Self::evento_ajustes),
             cx.subscribe_in(&campo_entorno, window, Self::evento_ajustes),
+            cx.subscribe_in(&campo_listo, window, Self::evento_ajustes),
+            cx.subscribe_in(&campo_grupo, window, Self::evento_grupo),
             cx.subscribe_in(&campo_paleta, window, Self::evento_paleta),
             cx.subscribe_in(&campo_entrada, window, Self::evento_entrada),
             cx.observe_window_activation(window, |this, window, cx| {
@@ -222,6 +243,12 @@ impl Panel {
             ajustes: false,
             campo_alias,
             campo_entorno,
+            campo_listo,
+            archivos_vistos: Vec::new(),
+            grupos: Vec::new(),
+            siguiente_grupo: 0,
+            editor_grupo: None,
+            campo_grupo,
             atajos: false,
             paleta: None,
             campo_paleta,
@@ -250,6 +277,7 @@ impl Panel {
                 al_abrir.push(id);
             }
         }
+        panel.cargar_grupos(config.grupos);
         panel.seleccionado = panel.proyectos.first().map(|p| p.id);
         if !al_abrir.is_empty() {
             cx.spawn(async move |this, cx| {
@@ -286,6 +314,11 @@ impl Panel {
         let config = Config {
             proyectos: self.proyectos.iter().map(Proyecto::guardado).collect(),
             preferencias: self.preferencias.clone(),
+            grupos: self
+                .grupos
+                .iter()
+                .map(|g| g.guardado(&self.proyectos))
+                .collect(),
         };
         if let Err(e) = config::guardar(&config) {
             self.avisar(
@@ -310,6 +343,8 @@ impl Panel {
             (&self.campo_linea, m.linea),
             (&self.campo_alias, m.alias),
             (&self.campo_entorno, m.entorno),
+            (&self.campo_listo, m.listo),
+            (&self.campo_grupo, m.grupo),
             (&self.campo_paleta, m.paleta),
             (&self.campo_entrada, m.entrada),
         ] {
@@ -357,6 +392,8 @@ impl Panel {
             self.cerrar_paleta(window, cx);
         } else if self.atajos {
             self.atajos = false;
+        } else if self.editor_grupo.is_some() {
+            self.cerrar_editor_grupo(window, cx);
         } else if self.campo_entrada.read(cx).enfocado(window) {
             window.focus(&self.foco, cx);
         } else if self.formulario.is_some() {

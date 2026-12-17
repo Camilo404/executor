@@ -2,6 +2,7 @@
 //! - `lateral`: la barra con la lista de proyectos.
 //! - `proyecto`: el encabezado del proyecto elegido, métricas y herramientas.
 //! - `comandos` y `ajustes`: la lista de comandos y el panel de ajustes.
+//! - `grupos`: la ventana para editar un grupo.
 //! - `registro`: la salida del proceso.
 //! - `ayuda`: la ventana con los atajos.
 //! - `paleta`: la paleta de comandos.
@@ -9,6 +10,7 @@
 mod ajustes;
 mod ayuda;
 mod comandos;
+mod grupos;
 mod lateral;
 mod paleta;
 mod proyecto;
@@ -218,6 +220,7 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let contenido = self.contenido(window, cx);
         let ayuda = self.atajos.then(|| self.ayuda(cx));
+        let grupo = self.ventana_grupo(window, cx);
         let paleta = self.paleta(window, cx);
         // El aviso flota abajo, centrado sobre el contenido (no sobre la barra lateral).
         let aviso = self.aviso(cx).map(|aviso| {
@@ -252,6 +255,7 @@ impl Render for Panel {
             .child(self.barra_lateral(cx))
             .child(contenido)
             .children(aviso)
+            .children(grupo)
             .children(ayuda)
             .children(paleta)
     }

@@ -39,6 +39,7 @@ impl Panel {
             });
         }
 
+        self.entradas_grupos(&mut v);
         if let Some(p) = self.actual() {
             entradas_del_actual(p, &mut v);
         }
@@ -53,6 +54,53 @@ impl Panel {
         v
     }
 
+    /// Arrancar o detener cada grupo, y editarlo.
+    fn entradas_grupos(&self, v: &mut Vec<EntradaPaleta>) {
+        for g in &self.grupos {
+            let nombre = g.nombre();
+            let orden = g
+                .miembros
+                .iter()
+                .filter_map(|id| self.proyecto(*id))
+                .map(|p| p.nombre().to_string())
+                .collect::<Vec<_>>()
+                .join(" → ");
+            let en_marcha = g.arranque.is_some()
+                || g.miembros
+                    .iter()
+                    .filter_map(|id| self.proyecto(*id))
+                    .any(|p| p.corriendo() || p.esperando());
+            if en_marcha {
+                v.push(entrada(
+                    tr!("Detener el grupo {nombre}", "Stop the {nombre} group"),
+                    &orden,
+                    None,
+                    "■",
+                    AccionPaleta::DetenerGrupo(g.id),
+                ));
+            }
+            if g.arranque.is_none() && !g.miembros.is_empty() {
+                v.push(entrada(
+                    tr!("Arrancar el grupo {nombre}", "Start the {nombre} group"),
+                    &orden,
+                    None,
+                    "▶",
+                    AccionPaleta::ArrancarGrupo(g.id),
+                ));
+            }
+            v.push(entrada(
+                tr!("Editar el grupo {nombre}", "Edit the {nombre} group"),
+                t(
+                    "Nombre, proyectos y orden de arranque",
+                    "Name, projects and start order",
+                ),
+                None,
+                "✎",
+                AccionPaleta::EditarGrupo(g.id),
+            ));
+        }
+    }
+
     /// Lo que no depende de un proyecto: agregar, ejecutar o detener todos,
     /// preferencias, actualizaciones e idioma.
     fn entradas_generales(&self, v: &mut Vec<EntradaPaleta>) {
@@ -63,6 +111,16 @@ impl Panel {
                 Some("Ctrl O"),
                 "+",
                 AccionPaleta::Agregar,
+            ),
+            entrada(
+                t("Nuevo grupo", "New group").into(),
+                t(
+                    "Proyectos que arrancan juntos, cada uno cuando el anterior está listo",
+                    "Projects that start together, each when the previous one is ready",
+                ),
+                None,
+                "⧉",
+                AccionPaleta::NuevoGrupo,
             ),
             entrada(
                 t("Ejecutar todos", "Run all").into(),
@@ -357,6 +415,10 @@ impl Panel {
                 self.atajos = true;
                 cx.notify();
             }
+            AccionPaleta::NuevoGrupo => self.nuevo_grupo(window, cx),
+            AccionPaleta::ArrancarGrupo(g) => self.arrancar_grupo(g, cx),
+            AccionPaleta::DetenerGrupo(g) => self.detener_grupo(g, cx),
+            AccionPaleta::EditarGrupo(g) => self.editar_grupo(g, window, cx),
         }
     }
 }
@@ -469,8 +531,8 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         entrada(
             t("Ajustes del proyecto", "Project settings").into(),
             t(
-                "Nombre, variables de entorno, reinicio automático",
-                "Name, environment variables, automatic restart",
+                "Nombre, entorno y .env, cuándo está listo, reinicio automático",
+                "Name, environment and .env, when it's ready, automatic restart",
             ),
             Some("Ctrl ,"),
             "⚙",

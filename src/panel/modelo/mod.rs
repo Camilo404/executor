@@ -14,10 +14,11 @@ use std::{
 use gpui::{SharedString, Task};
 
 use crate::{
-    config::{ComandoPropio, ProyectoGuardado},
+    config::{ComandoPropio, GrupoGuardado, ProyectoGuardado},
     deteccion::Deteccion,
     idioma::t,
     proceso::{Entrada, Fin},
+    salida::listo::Senal,
     sistema::{Dueno, Uso},
     tr,
     ui::color,
@@ -26,6 +27,8 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Estado {
     Detenido,
+    /// En marcha, esperando la señal de que ya atiende (ver [`Senal`]).
+    Iniciando,
     Ejecutando,
     Deteniendo,
     Termino(Fin),
@@ -38,6 +41,7 @@ impl Estado {
     pub(super) fn color(&self) -> u32 {
         match self {
             Estado::Ejecutando => color::VERDE,
+            Estado::Iniciando => color::ACENTO,
             Estado::Deteniendo | Estado::Reintentando(_) => color::AMARILLO,
             Estado::Termino(Fin::Codigo(0)) | Estado::Detenido => color::TENUE,
             Estado::Termino(_) | Estado::Error(_) => color::ROJO,
@@ -48,6 +52,7 @@ impl Estado {
     pub(super) fn latido(&self) -> Option<u64> {
         match self {
             Estado::Ejecutando => Some(1800),
+            Estado::Iniciando => Some(900),
             Estado::Deteniendo | Estado::Reintentando(_) => Some(700),
             _ => None,
         }
@@ -56,6 +61,7 @@ impl Estado {
     pub(super) fn texto(&self) -> String {
         match self {
             Estado::Detenido => t("Detenido", "Stopped").into(),
+            Estado::Iniciando => t("Iniciando…", "Starting…").into(),
             Estado::Ejecutando => t("Ejecutando", "Running").into(),
             Estado::Deteniendo => t("Deteniendo…", "Stopping…").into(),
             Estado::Termino(Fin::Codigo(0)) => t("Terminó", "Finished").into(),
@@ -144,6 +150,10 @@ pub(super) struct Proyecto {
     /// Comando elegido a mano; si es `None` se usa el primero disponible.
     pub(super) comando: Option<String>,
     pub(super) entorno: String,
+    /// Archivos `.env` elegidos, que se cargan antes de `entorno`.
+    pub(super) archivos_entorno: Vec<String>,
+    /// Cuándo está listo, como se escribió en los ajustes (ver [`Senal::leer`]).
+    pub(super) listo: String,
     pub(super) reinicio_automatico: bool,
     pub(super) al_abrir: bool,
     pub(super) estado: Estado,
@@ -164,6 +174,10 @@ pub(super) struct Proyecto {
     pub(super) historial_entrada: Vec<String>,
     pub(super) reiniciar: bool,
     pub(super) inicio: Option<Instant>,
+    /// Cuánto tardó en estar listo, si se supo.
+    pub(super) listo_en: Option<Duration>,
+    /// Cuándo llegó la última línea de salida.
+    pub(super) ultima_salida: Option<Instant>,
     pub(super) ultima: Option<Ultima>,
     pub(super) reintentos: u32,
     pub(super) medidas: Medidas,
@@ -201,6 +215,19 @@ impl Proyecto {
             .as_deref()
             .filter(|c| self.existe_comando(c))
             .or(self.comandos().next().map(|(_, l, _)| l))
+    }
+
+    pub(super) fn senal(&self) -> Senal {
+        Senal::leer(&self.listo)
+    }
+
+    pub(super) fn iniciando(&self) -> bool {
+        self.estado == Estado::Iniciando
+    }
+
+    /// ¿Lleva variables de entorno, escritas a mano o de archivos?
+    pub(super) fn con_entorno(&self) -> bool {
+        !self.entorno.trim().is_empty() || !self.archivos_entorno.is_empty()
     }
 
     pub(super) fn corriendo(&self) -> bool {
@@ -246,10 +273,57 @@ impl Proyecto {
             alias: self.alias.clone().filter(|a| !a.trim().is_empty()),
             propios: self.propios.clone(),
             entorno: self.entorno.clone(),
+            archivos_entorno: self.archivos_entorno.clone(),
+            listo: self.listo.trim().to_string(),
             reinicio_automatico: self.reinicio_automatico,
             al_abrir: self.al_abrir,
         }
     }
+}
+
+/// Proyectos que se arrancan juntos y en orden.
+pub(super) struct Grupo {
+    pub(super) id: usize,
+    pub(super) nombre: String,
+    /// Ids de sus proyectos, en el orden de arranque.
+    pub(super) miembros: Vec<usize>,
+    pub(super) arranque: Option<Arranque>,
+}
+
+/// Un grupo que está arrancando: va por `paso`, esperando a que esté listo.
+pub(super) struct Arranque {
+    pub(super) paso: usize,
+    /// Si ya se lanzó el proyecto de `paso`: si deja de correr, falló.
+    pub(super) lanzado: bool,
+    pub(super) inicio: Instant,
+}
+
+impl Grupo {
+    pub(super) fn nombre(&self) -> SharedString {
+        match self.nombre.trim() {
+            "" => t("Grupo sin nombre", "Unnamed group").into(),
+            nombre => nombre.to_string().into(),
+        }
+    }
+
+    pub(super) fn guardado(&self, proyectos: &[Proyecto]) -> GrupoGuardado {
+        GrupoGuardado {
+            nombre: self.nombre.trim().to_string(),
+            proyectos: self
+                .miembros
+                .iter()
+                .filter_map(|id| proyectos.iter().find(|p| p.id == *id))
+                .map(|p| p.ruta.clone())
+                .collect(),
+        }
+    }
+}
+
+/// El grupo que se está editando en su ventana.
+pub(super) struct EditorGrupo {
+    pub(super) id: usize,
+    /// El primer clic en «Eliminar» pide confirmación.
+    pub(super) confirmar_borrar: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -310,6 +384,10 @@ pub(super) enum AccionPaleta {
     Notificaciones,
     SiguienteError,
     Atajos,
+    NuevoGrupo,
+    ArrancarGrupo(usize),
+    DetenerGrupo(usize),
+    EditarGrupo(usize),
     /// Cambia el idioma; `None` vuelve al del sistema.
     Idioma(Option<crate::idioma::Idioma>),
     BuscarActualizaciones,

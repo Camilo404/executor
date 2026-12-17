@@ -26,6 +26,8 @@ impl Panel {
             propios: guardado.propios,
             comando: None,
             entorno: guardado.entorno,
+            archivos_entorno: guardado.archivos_entorno,
+            listo: guardado.listo,
             reinicio_automatico: guardado.reinicio_automatico,
             al_abrir: guardado.al_abrir,
             estado: Estado::Detenido,
@@ -40,6 +42,8 @@ impl Panel {
             historial_entrada: Vec::new(),
             reiniciar: false,
             inicio: None,
+            listo_en: None,
+            ultima_salida: None,
             ultima: None,
             reintentos: 0,
             medidas: Medidas::default(),
@@ -148,6 +152,7 @@ impl Panel {
         let posicion = self.proyectos.iter().position(|p| p.id == id);
         let nombre = self.proyecto(id).map(|p| p.nombre());
         self.proyectos.retain(|p| p.id != id);
+        self.olvidar_en_grupos(id);
         if self.seleccionado == Some(id) {
             self.seleccionado = posicion
                 .and_then(|i| self.proyectos.get(i).or(self.proyectos.last()))

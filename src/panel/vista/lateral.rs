@@ -10,15 +10,19 @@ use crate::panel::{Panel, acciones::TECLAS_IR_A, modelo::*};
 use crate::{
     formato::{self, sin_esquema},
     idioma::{self, t},
+    proceso::Fin,
     tr,
-    ui::{Tono, alfa, avatar, boton, boton_icono, color, insignia, logo, sombra_tarjeta, tecla},
+    ui::{
+        Tono, alfa, avatar, boton, boton_icono, color, icono_grupo, indicador, insignia, logo,
+        sombra_tarjeta, tecla,
+    },
 };
 
 /// Lo que se arrastra al reordenar la lista.
 #[derive(Clone)]
 pub(super) struct Arrastre {
-    id: usize,
-    nombre: SharedString,
+    pub(super) id: usize,
+    pub(super) nombre: SharedString,
 }
 
 impl Render for Arrastre {
@@ -53,6 +57,7 @@ impl Panel {
             .border_color(rgb(color::BORDE_SUAVE))
             .child(self.marca_lateral(cx))
             .child(self.buscador_lateral(cx))
+            .children(self.seccion_grupos(cx))
             .child(self.cabecera_proyectos(cx))
             .child(self.lista_proyectos(cx))
             .children(self.tarjeta_actualizacion(cx))
@@ -162,6 +167,139 @@ impl Panel {
         )
     }
 
+    /// Los grupos, con su estado y el botón para arrancarlos o detenerlos. Con
+    /// menos de dos proyectos y sin grupos no se muestra.
+    fn seccion_grupos(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.grupos.is_empty() && self.proyectos.len() < 2 {
+            return None;
+        }
+        let cabecera = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .pt_2()
+            .pb_2()
+            .child(titulo_lateral(t("GRUPOS", "GROUPS")))
+            .when(!self.grupos.is_empty(), |d| {
+                d.child(contador_lateral(self.grupos.len()))
+            })
+            .child(div().flex_1())
+            .child(
+                accion_lateral("nuevo-grupo", t("+ nuevo", "+ new"), color::ACENTO)
+                    .on_click(cx.listener(|this, _, window, cx| this.nuevo_grupo(window, cx))),
+            );
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .child(cabecera)
+                .when(!self.grupos.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .id("lista-grupos")
+                            .max_h(px(184.))
+                            .overflow_y_scroll()
+                            .px_2()
+                            .pb_1()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(self.grupos.iter().map(|g| self.fila_grupo(g, cx))),
+                    )
+                }),
+        )
+    }
+
+    /// Un grupo: su icono, nombre, en qué va y ▶ / ■. Un clic lo abre para editarlo.
+    fn fila_grupo(&self, g: &Grupo, cx: &mut Context<Self>) -> AnyElement {
+        let gid = g.id;
+        let miembros: Vec<&Proyecto> = g
+            .miembros
+            .iter()
+            .filter_map(|id| self.proyecto(*id))
+            .collect();
+        let nombres: Vec<SharedString> = miembros.iter().map(|p| p.nombre()).collect();
+        let resumen = resumen_grupo(g, &miembros);
+        let en_marcha = miembros
+            .iter()
+            .filter(|p| p.corriendo() || p.esperando())
+            .count();
+        let arrancando = g.arranque.is_some();
+        let puede_arrancar = !arrancando && en_marcha < miembros.len();
+        let puede_detener = arrancando || en_marcha > 0;
+        div()
+            .id(("grupo", gid))
+            .flex()
+            .items_center()
+            .gap_2p5()
+            .px_2()
+            .py_1p5()
+            .rounded_lg()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(color::SUPERFICIE)))
+            .on_click(cx.listener(move |this, _, window, cx| this.editar_grupo(gid, window, cx)))
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(icono_grupo(&nombres, 28.))
+                    .when_some(resumen.punto, |d, (hex, latido)| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom(px(-3.))
+                                .right(px(-3.))
+                                .p(px(2.5))
+                                .rounded_full()
+                                .bg(rgb(color::LATERAL))
+                                .child(indicador(hex, latido, ("punto-grupo", gid))),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(g.nombre()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .truncate()
+                            .text_color(rgb(resumen.color))
+                            .child(resumen.texto),
+                    ),
+            )
+            .when(puede_arrancar, |d| {
+                d.child(
+                    boton_icono(("arrancar-grupo", gid), "▶", Tono::Fantasma).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.arrancar_grupo(gid, cx);
+                        }),
+                    ),
+                )
+            })
+            .when(puede_detener, |d| {
+                d.child(
+                    boton_icono(("detener-grupo", gid), "■", Tono::Peligro).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.detener_grupo(gid, cx);
+                        },
+                    )),
+                )
+            })
+            .into_any_element()
+    }
+
     /// El título de la lista, cuántos proyectos hay y ejecutar o detener todos.
     fn cabecera_proyectos(&self, cx: &mut Context<Self>) -> Div {
         let hay_ejecutables = self
@@ -179,22 +317,8 @@ impl Panel {
             .px_4()
             .pt_2()
             .pb_2()
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(color::TENUE))
-                    .child(t("PROYECTOS", "PROJECTS")),
-            )
-            .child(
-                div()
-                    .px_1p5()
-                    .rounded_full()
-                    .bg(rgb(color::ELEVADO))
-                    .text_size(px(10.))
-                    .text_color(rgb(color::SECUNDARIO))
-                    .child(self.proyectos.len().to_string()),
-            )
+            .child(titulo_lateral(t("PROYECTOS", "PROJECTS")))
+            .child(contador_lateral(self.proyectos.len()))
             .child(div().flex_1())
             .when(hay_ejecutables && self.proyectos.len() > 1, |d| {
                 d.child(
@@ -667,6 +791,94 @@ impl Panel {
     }
 }
 
+fn titulo_lateral(texto: &'static str) -> Div {
+    div()
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(color::TENUE))
+        .child(texto)
+}
+
+fn contador_lateral(n: usize) -> Div {
+    div()
+        .px_1p5()
+        .rounded_full()
+        .bg(rgb(color::ELEVADO))
+        .text_size(px(10.))
+        .text_color(rgb(color::SECUNDARIO))
+        .child(n.to_string())
+}
+
+/// Lo que se dice de un grupo bajo su nombre, y el punto de su icono.
+struct ResumenGrupo {
+    texto: String,
+    color: u32,
+    /// Color del punto y, si late, cada cuánto. Sin nada en marcha, no hay punto.
+    punto: Option<(u32, Option<u64>)>,
+}
+
+/// En qué va el grupo: arrancando (y por cuál), si alguno falló, cuántos
+/// están en marcha o, si ninguno, el orden de arranque.
+fn resumen_grupo(g: &Grupo, miembros: &[&Proyecto]) -> ResumenGrupo {
+    let total = miembros.len();
+    if let Some(a) = &g.arranque {
+        let actual = g
+            .miembros
+            .get(a.paso)
+            .and_then(|id| miembros.iter().find(|p| p.id == *id))
+            .map(|p| p.nombre())
+            .unwrap_or_default();
+        return ResumenGrupo {
+            texto: tr!(
+                "Arrancando {}/{total} · {actual}",
+                "Starting {}/{total} · {actual}",
+                (a.paso + 1).min(total)
+            ),
+            color: color::ACENTO_SUAVE,
+            punto: Some((color::ACENTO, Some(900))),
+        };
+    }
+    if total == 0 {
+        return ResumenGrupo {
+            texto: t("Sin proyectos", "No projects").into(),
+            color: color::TENUE,
+            punto: None,
+        };
+    }
+    let fallo = miembros.iter().find(|p| match p.estado {
+        Estado::Error(_) | Estado::Termino(Fin::Senal(_)) => true,
+        Estado::Termino(Fin::Codigo(c)) => c != 0,
+        _ => false,
+    });
+    let en_marcha = miembros.iter().filter(|p| p.corriendo()).count();
+    match (fallo, en_marcha) {
+        (Some(p), _) => ResumenGrupo {
+            texto: tr!("{} falló", "{} failed", p.nombre()),
+            color: color::ROJO,
+            punto: Some((color::ROJO, None)),
+        },
+        (None, 0) => ResumenGrupo {
+            texto: miembros
+                .iter()
+                .map(|p| p.nombre().to_string())
+                .collect::<Vec<_>>()
+                .join(" → "),
+            color: color::TENUE,
+            punto: None,
+        },
+        (None, n) if n == total => ResumenGrupo {
+            texto: t("Todo en marcha", "All running").into(),
+            color: color::VERDE,
+            punto: Some((color::VERDE, Some(1800))),
+        },
+        (None, n) => ResumenGrupo {
+            texto: tr!("{n} de {total} en marcha", "{n} of {total} running"),
+            color: color::SECUNDARIO,
+            punto: Some((color::VERDE, Some(1800))),
+        },
+    }
+}
+
 fn accion_lateral(id: &'static str, texto: &'static str, hex: u32) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -684,7 +896,17 @@ fn accion_lateral(id: &'static str, texto: &'static str, hex: u32) -> gpui::Stat
 /// Bajo el nombre: la dirección o el tiempo en marcha, la espera del reinicio
 /// o lo que se detectó.
 fn subtitulo_proyecto(p: &Proyecto) -> Div {
-    if p.corriendo() {
+    if p.iniciando() {
+        let texto = match p.inicio {
+            Some(inicio) => tr!(
+                "Iniciando · {}",
+                "Starting · {}",
+                formato::duracion(inicio.elapsed())
+            ),
+            None => p.estado.texto(),
+        };
+        div().text_color(rgb(color::ACENTO_SUAVE)).child(texto)
+    } else if p.corriendo() {
         let texto = match (p.direccion(), p.inicio) {
             (Some(url), _) => sin_esquema(&url).trim_end_matches('/').to_string(),
             (None, Some(inicio)) => {

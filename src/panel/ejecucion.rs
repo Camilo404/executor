@@ -8,10 +8,15 @@ use gpui::{Context, SystemNotification, SystemNotificationAction, Task, Window};
 
 use super::{Panel, modelo::*};
 use crate::{
-    config, formato,
+    config::{self, dotenv},
+    formato,
     idioma::t,
     proceso::{self, Evento, Fin},
-    salida::{diagnostico, resaltado::Nivel},
+    salida::{
+        diagnostico,
+        listo::{Motivo, Senal},
+        resaltado::Nivel,
+    },
     sistema::{self, Dueno, Uso},
     tr,
 };
@@ -23,6 +28,13 @@ const MAX_REINTENTOS: u32 = 8;
 /// junta, así un proceso que escribe sin parar no redibuja más de una vez por cuadro.
 const PAUSA_ENTRE_LOTES: Duration = Duration::from_millis(16);
 pub(super) const PREFIJO_NOTIFICACION: &str = "executor-";
+/// Sin señal de listo (en modo automático), se da por iniciado si lleva esto
+/// en marcha y [`SILENCIO`] sin escribir, o en cuanto llega a
+/// [`TOPE_SIN_SENAL`]: un proceso sin puerto ni aviso, como un worker, no se
+/// queda «Iniciando» para siempre.
+const ESPERA_SIN_SENAL: Duration = Duration::from_secs(10);
+const SILENCIO: Duration = Duration::from_secs(3);
+const TOPE_SIN_SENAL: Duration = Duration::from_secs(30);
 
 impl Panel {
     /// Cada segundo: mide CPU, memoria y puertos de lo que corre y refresca los
@@ -33,11 +45,19 @@ impl Panel {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 vuelta += 1;
-                let Ok(grupos) = this.update(cx, |this, _| {
-                    this.proyectos
+                let Ok((grupos, esperas)) = this.update(cx, |this, _| {
+                    let grupos: Vec<_> = this
+                        .proyectos
                         .iter()
                         .filter_map(|p| p.pgid.map(|g| (p.id, g)))
-                        .collect::<Vec<_>>()
+                        .collect();
+                    let esperas: Vec<_> = this
+                        .proyectos
+                        .iter()
+                        .filter(|p| p.iniciando())
+                        .map(|p| (p.id, p.senal()))
+                        .collect();
+                    (grupos, esperas)
                 }) else {
                     break;
                 };
@@ -53,21 +73,33 @@ impl Panel {
                     }
                     continue;
                 }
-                let con_puertos = vuelta % 3 == 1;
-                let medidas = cx
+                // Mientras alguno espera a escuchar en un puerto, se miran cada segundo.
+                let con_puertos = vuelta % 3 == 1 || esperas.iter().any(|(_, s)| *s == Senal::Auto);
+                let (medidas, en_su_puerto) = cx
                     .background_executor()
                     .spawn(async move {
                         let pgids: Vec<i32> = grupos.iter().map(|&(_, g)| g).collect();
                         let medidas = sistema::medir_grupos(&pgids, con_puertos);
-                        grupos
+                        let medidas: Vec<_> = grupos
                             .into_iter()
                             .zip(medidas)
                             .map(|((id, _), (uso, puertos))| (id, uso, puertos))
-                            .collect::<Vec<_>>()
+                            .collect();
+                        let en_su_puerto: Vec<(usize, u16)> = esperas
+                            .into_iter()
+                            .filter_map(|(id, senal)| match senal {
+                                Senal::Puerto(n) if sistema::puerto_en_uso(n) => Some((id, n)),
+                                _ => None,
+                            })
+                            .collect();
+                        (medidas, en_su_puerto)
                     })
                     .await;
                 if this
-                    .update(cx, |this, cx| this.actualizar_medidas(medidas, cx))
+                    .update(cx, |this, cx| {
+                        this.actualizar_medidas(medidas, cx);
+                        this.comprobar_listos(&en_su_puerto, cx);
+                    })
                     .is_err()
                 {
                     break;
@@ -105,6 +137,45 @@ impl Panel {
         cx.notify();
     }
 
+    /// Da por listos los que esperan un puerto que ya escucha (`en_su_puerto`,
+    /// los de puerto fijo; los automáticos, si su grupo escucha en alguno) y,
+    /// sin señal, los que llevan un rato en marcha y en silencio.
+    fn comprobar_listos(&mut self, en_su_puerto: &[(usize, u16)], cx: &mut Context<Self>) {
+        let ahora = Instant::now();
+        let listos: Vec<(usize, Option<Motivo>)> = self
+            .proyectos
+            .iter()
+            .filter(|p| p.iniciando())
+            .filter_map(|p| match p.senal() {
+                Senal::Puerto(_) => en_su_puerto
+                    .iter()
+                    .find(|(id, _)| *id == p.id)
+                    .map(|&(_, n)| (p.id, Some(Motivo::Puerto(n)))),
+                Senal::Auto => match p.medidas.puertos.first() {
+                    Some(&puerto) => Some((p.id, Some(Motivo::Puerto(puerto)))),
+                    None => sin_senal(p.inicio, p.ultima_salida, ahora).then_some((p.id, None)),
+                },
+                Senal::Texto(_) => None,
+            })
+            .collect();
+        for (id, motivo) in listos {
+            self.marcar_listo(id, motivo, cx);
+        }
+    }
+
+    /// Pasa el proyecto de «Iniciando» a «Ejecutando», lo anota en el registro
+    /// y deja seguir a los grupos que lo esperaban.
+    fn marcar_listo(&mut self, id: usize, motivo: Option<Motivo>, cx: &mut Context<Self>) {
+        let Some(p) = self.proyecto_mut(id).filter(|p| p.iniciando()) else {
+            return;
+        };
+        if let Some(linea) = dar_por_listo(p, motivo) {
+            self.linea_de_sistema(id, linea);
+        }
+        self.avanzar_grupos(cx);
+        cx.notify();
+    }
+
     pub(super) fn ejecutar(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto_mut(id) else {
             return;
@@ -122,18 +193,37 @@ impl Panel {
             Some(instalar) => format!("{instalar} && {comando}"),
             None => comando,
         };
-        let (entorno, invalidas) = config::leer_entorno(&p.entorno);
+        let (mut entorno, ilegibles) = dotenv::cargar(&p.ruta, &p.archivos_entorno);
+        let (manuales, invalidas) = config::leer_entorno(&p.entorno);
+        let claves_manuales: Vec<String> = manuales.iter().map(|(k, _)| k.clone()).collect();
+        for (clave, valor) in manuales {
+            dotenv::poner(&mut entorno, clave, valor);
+        }
         p.url = None;
         p.puerto_ocupado = None;
         p.dueno_puerto = None;
         p.falta_programa = None;
         p.medidas = Medidas::default();
+        p.listo_en = None;
+        p.ultima_salida = None;
         let mut cabecera = format!("$ {linea}");
-        if !entorno.is_empty() {
-            let claves: Vec<&str> = entorno.iter().map(|(k, _)| k.as_str()).collect();
-            cabecera.push_str(&tr!("   [entorno: {}]", "   [env: {}]", claves.join(", ")));
+        // De dónde sale el entorno: los archivos (en su orden) y las claves escritas a mano.
+        let mut archivos = p.archivos_entorno.clone();
+        dotenv::ordenar(&mut archivos);
+        let origen: Vec<String> = [archivos.join(", "), claves_manuales.join(", ")]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !origen.is_empty() {
+            cabecera.push_str(&tr!("   [entorno: {}]", "   [env: {}]", origen.join(" · ")));
         }
         p.registro.agregar(cabecera, TipoLinea::Sistema);
+        for fallo in ilegibles {
+            p.registro.agregar(
+                tr!("No se pudo leer {fallo}", "Could not read {fallo}"),
+                TipoLinea::Sistema,
+            );
+        }
         if !invalidas.is_empty() {
             p.registro.agregar(
                 tr!(
@@ -148,7 +238,7 @@ impl Panel {
             Ok(ejecucion) => {
                 p.pgid = Some(ejecucion.pgid);
                 p.entrada = Some(ejecucion.entrada);
-                p.estado = Estado::Ejecutando;
+                p.estado = Estado::Iniciando;
                 p.inicio = Some(Instant::now());
                 let mut eventos = ejecucion.eventos;
                 p._lector = Some(cx.spawn(async move |this, cx| {
@@ -202,6 +292,8 @@ impl Panel {
         let antes = resumen(p);
         let mut buscar_dueno = None;
         let mut termino = None;
+        let senal = p.iniciando().then(|| p.senal());
+        let mut listo = None;
         for evento in lote {
             match evento {
                 Evento::Salida {
@@ -222,6 +314,12 @@ impl Panel {
                     if error && p.falta_programa.is_none() {
                         p.falta_programa = diagnostico::programa_no_encontrado(&texto);
                     }
+                    if listo.is_none()
+                        && let Some(senal) = &senal
+                    {
+                        listo = senal.en_linea(&texto);
+                    }
+                    p.ultima_salida = Some(Instant::now());
                     let tipo = if error {
                         TipoLinea::Error
                     } else {
@@ -240,12 +338,20 @@ impl Panel {
                 Evento::Termino(fin) => termino = Some(fin),
             }
         }
-        let cambio_visible = resumen(p) != antes || termino.is_some();
+        // Si en el mismo lote terminó, ya no hace falta darlo por listo.
+        let se_dio_por_listo = termino.is_none() && listo.is_some();
+        if se_dio_por_listo && let Some(linea) = dar_por_listo(p, listo) {
+            p.registro.agregar(linea, TipoLinea::Sistema);
+        }
+        let cambio_visible = resumen(p) != antes || termino.is_some() || se_dio_por_listo;
         if let Some(puerto) = buscar_dueno {
             self.buscar_dueno_puerto(id, puerto, cx);
         }
         if let Some(fin) = termino {
             self.al_terminar(id, fin, cx);
+        }
+        if se_dio_por_listo {
+            self.avanzar_grupos(cx);
         }
         if self.seleccionado == Some(id) {
             // También las líneas que agregó `al_terminar`.
@@ -467,6 +573,8 @@ impl Panel {
                 this.update(cx, |this, cx| this.ejecutar(id, cx)).ok();
             })
             .detach();
+        } else {
+            self.avanzar_grupos(cx);
         }
     }
 
@@ -710,5 +818,58 @@ impl Panel {
             .unwrap_or_default();
         self.campo_entrada
             .update(cx, |c, cx| c.poner_texto(texto, cx));
+    }
+}
+
+/// Pasa de «Iniciando» a «Ejecutando». Si se sabe por qué (`motivo`), anota
+/// cuánto tardó y devuelve la línea para el registro.
+fn dar_por_listo(p: &mut Proyecto, motivo: Option<Motivo>) -> Option<String> {
+    p.estado = Estado::Ejecutando;
+    let motivo = motivo?;
+    let tardo = p.inicio?.elapsed();
+    p.listo_en = Some(tardo);
+    let tardo = formato::duracion_precisa(tardo);
+    Some(match motivo {
+        Motivo::Url(url) => tr!(
+            "✓ Listo en {tardo} · {}",
+            "✓ Ready in {tardo} · {}",
+            formato::sin_esquema(&url).trim_end_matches('/')
+        ),
+        Motivo::Puerto(n) => tr!(
+            "✓ Listo en {tardo} · escucha en el puerto {n}",
+            "✓ Ready in {tardo} · listening on port {n}"
+        ),
+        Motivo::Frase => tr!("✓ Listo en {tardo}", "✓ Ready in {tardo}"),
+    })
+}
+
+/// ¿Lleva [`ESPERA_SIN_SENAL`] en marcha y [`SILENCIO`] sin escribir, o ya
+/// [`TOPE_SIN_SENAL`]?
+fn sin_senal(inicio: Option<Instant>, ultima_salida: Option<Instant>, ahora: Instant) -> bool {
+    let Some(en_marcha) = inicio.map(|i| ahora - i) else {
+        return false;
+    };
+    let callado = ultima_salida.is_none_or(|u| ahora - u >= SILENCIO);
+    en_marcha >= TOPE_SIN_SENAL || (en_marcha >= ESPERA_SIN_SENAL && callado)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sin_senal_espera_silencio_o_el_tope() {
+        let ahora = Instant::now() + Duration::from_secs(60);
+        let hace = |s| Some(ahora - Duration::from_secs(s));
+        // Recién arrancado: todavía no.
+        assert!(!sin_senal(hace(5), None, ahora));
+        // Pasada la espera y callado (o sin haber escrito nunca): sí.
+        assert!(sin_senal(hace(12), hace(4), ahora));
+        assert!(sin_senal(hace(12), None, ahora));
+        // Pasada la espera, pero sigue escribiendo: aún no…
+        assert!(!sin_senal(hace(12), hace(1), ahora));
+        // …salvo que llegue al tope.
+        assert!(sin_senal(hace(31), hace(1), ahora));
+        assert!(!sin_senal(None, None, ahora));
     }
 }

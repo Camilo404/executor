@@ -124,6 +124,19 @@ pub fn duracion(d: Duration) -> String {
 }
 
 /// `hace 5s`, `hace 3 min`, `hace 2 h`.
+/// Como [`duracion`], pero con décimas por debajo de 10 s: `2,4s` (`2.4s` en inglés).
+pub fn duracion_precisa(d: Duration) -> String {
+    if d.as_secs() >= 10 {
+        return duracion(d);
+    }
+    let texto = format!("{:.1}s", d.as_secs_f32());
+    if crate::idioma::es_espanol() {
+        texto.replace('.', ",")
+    } else {
+        texto
+    }
+}
+
 pub fn hace(d: Duration) -> String {
     let s = d.as_secs();
     match s {
@@ -179,6 +192,9 @@ mod tests {
         assert_eq!(duracion(Duration::from_secs(185)), "3m 05s");
         assert_eq!(duracion(Duration::from_secs(7260)), "2h 01m");
         assert_eq!(duracion(Duration::from_secs(90000)), "1d 1h");
+        // Los tests no cambian el idioma: queda el español, el de por defecto.
+        assert_eq!(duracion_precisa(Duration::from_millis(2380)), "2,4s");
+        assert_eq!(duracion_precisa(Duration::from_millis(12_400)), "12s");
         assert_eq!(hace(Duration::from_secs(2)), "ahora");
         assert_eq!(hace(Duration::from_secs(150)), "hace 2 min");
         assert_eq!(bytes(512 * 1024), "512 KB");

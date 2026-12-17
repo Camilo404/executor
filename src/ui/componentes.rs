@@ -380,12 +380,17 @@ const PALETAS: [(u32, u32); 8] = [
     (0x60a5fa, 0x22d3ee),
 ];
 
-/// Cuadro con las iniciales del proyecto y un degradado que depende del nombre.
-pub fn avatar(nombre: &str, tamano: f32) -> Div {
+/// Los colores del degradado del avatar: siempre los mismos para un nombre.
+fn colores_de(nombre: &str) -> (u32, u32) {
     let hash = nombre.bytes().fold(0x811c_9dc5_u32, |a, b| {
         (a ^ b as u32).wrapping_mul(0x0100_0193)
     });
-    let (desde, hasta) = PALETAS[hash as usize % PALETAS.len()];
+    PALETAS[hash as usize % PALETAS.len()]
+}
+
+/// Cuadro con las iniciales del proyecto y un degradado que depende del nombre.
+pub fn avatar(nombre: &str, tamano: f32) -> Div {
+    let (desde, hasta) = colores_de(nombre);
     div()
         .size(px(tamano))
         .flex_none()
@@ -400,6 +405,45 @@ pub fn avatar(nombre: &str, tamano: f32) -> Div {
         .font_weight(FontWeight::BOLD)
         .text_color(rgb(color::BLANCO))
         .child(iniciales(nombre))
+}
+
+/// Icono de un grupo: los colores de sus cuatro primeros proyectos en una
+/// cuadrícula de 2 × 2, como una carpeta de apps. Las celdas sin proyecto quedan vacías.
+pub fn icono_grupo(nombres: &[SharedString], tamano: f32) -> Div {
+    const HUECO: f32 = 2.;
+    // El borde (1 px por lado) y un margen de 4 px alrededor de la cuadrícula.
+    let celda = ((tamano - 2. - 8. - HUECO) / 2.).max(3.);
+    let cuadro = |i: usize| {
+        let c = div().size(px(celda)).flex_none().rounded(px(celda * 0.32));
+        match nombres.get(i) {
+            Some(nombre) => {
+                let (desde, hasta) = colores_de(nombre);
+                c.bg(degradado(desde, hasta))
+            }
+            None => c.bg(alfa(color::BORDE, 0.55)),
+        }
+    };
+    let fila = |a: usize| {
+        div()
+            .flex()
+            .gap(px(HUECO))
+            .child(cuadro(a))
+            .child(cuadro(a + 1))
+    };
+    div()
+        .size(px(tamano))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(HUECO))
+        .rounded(px(tamano * 0.28))
+        .bg(rgb(color::ELEVADO))
+        .border_1()
+        .border_color(rgb(color::BORDE))
+        .child(fila(0))
+        .child(fila(2))
 }
 
 pub fn iniciales(nombre: &str) -> String {

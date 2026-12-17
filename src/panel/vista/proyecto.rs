@@ -327,12 +327,24 @@ impl Panel {
             .items_center()
             .gap_2()
             .child(tarjeta_metrica(
-                t("EN MARCHA", "UPTIME"),
+                if p.iniciando() {
+                    t("INICIANDO", "STARTING")
+                } else {
+                    t("EN MARCHA", "UPTIME")
+                },
                 p.inicio
                     .map_or("—".into(), |i| formato::duracion(i.elapsed())),
                 color::TEXTO,
                 None,
             ))
+            .when_some(p.listo_en, |d, tardo| {
+                d.child(tarjeta_metrica(
+                    t("LISTO EN", "READY IN"),
+                    formato::duracion_precisa(tardo),
+                    color::TEXTO,
+                    None,
+                ))
+            })
             .child(tarjeta_metrica(
                 "CPU",
                 cpu,
@@ -421,7 +433,7 @@ impl Panel {
                     .flex_1()
                     .child(p.comando_activo().unwrap_or("—").to_string()),
             )
-            .when(!p.entorno.trim().is_empty(), |d| {
+            .when(p.con_entorno(), |d| {
                 d.child(
                     div()
                         .flex_none()
