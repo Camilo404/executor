@@ -14,16 +14,38 @@ behind.
 
 - **Detection**: suggests the commands to run each folder, the most likely one first. Pick another, or write your own.
 - **Processes**: each command runs in your login shell (so it picks up mise, nvm, asdf…) in its own process group; on Windows, through `cmd.exe` in a job object. **Stop** sends <kbd>Ctrl</kbd> <kbd>C</kbd> and escalates if needed. Quitting Executor stops everything it started, and if it crashes, it closes the leftovers the next time it opens.
-- **Logs**: highlighting of levels, URLs, paths and status codes; filter to warnings or errors; search; jump between errors with <kbd>F8</kbd>; <kbd>Ctrl</kbd>-click a URL or a `file:line:col` path to open it. Keeps the last 10,000 lines per project.
+- **Logs**: each program's own colors (or Executor's highlighting of levels, URLs, paths and status codes where it has none); long stack traces fold to their useful frames; filter to warnings or errors; search; jump between errors with <kbd>F8</kbd>; <kbd>Ctrl</kbd>-click a URL or a `file:line:col` path to open it. Keeps the last 10,000 lines per project, and the last 2,000 across restarts of Executor.
 - **Ready, not just running**: a project shows *Starting…* until it prints its local URL, says something like `ready in 300 ms`, `listening on` or `ready to accept connections`, or starts listening on a port; then the log notes how long it took. Under **Ready when** in its settings you can pin it to a port (`5432`) or to text from its output. Without any signal it counts as started after 10 s of silence, or after 30 s.
 - **Groups**: start several projects in order with one click, each one when the previous one is ready (`db → migrations → api → web`). A task that exits with code 0, like migrations, counts as done. Drag to reorder them, and stop them all together.
 - **Metrics**: uptime, time to ready, CPU, memory, processes and listening ports, with a 30-second chart. Click the address to open it in the browser.
 - **Problems**: flags a port already in use (and offers to close whoever holds it and retry) or a program that isn't installed. A desktop notification tells you when something fails out of sight.
+- **Restart on save**: optionally restarts a project when a file in its folder changes (ignoring `node_modules`, `target`, build output, logs and local databases), or starts it again if it had crashed.
+- **Git**: the branch of each project and, for the one in view, how many files have uncommitted changes.
 - **Per project**: display name, environment variables (`PORT=4000 DEBUG=1`), its `.env` files (`.env`, `.env.local`, `.env.development`… one click each, applied in Vite's order and under the variables you type), restart on crash (with a growing delay) and run when Executor opens.
 - **Write to the process**: send a line to its standard input, e.g. `r` to reload Vite.
 - **Command palette** (<kbd>Ctrl</kbd> <kbd>K</kbd>): jump to a project or run any action with a few letters; `stpay` finds *Stop payments-api*.
 - **Updates**: checks the [GitHub releases](https://github.com/Camilo404/executor/releases) on its own. **Update** downloads the package, checks its published SHA-256 (it won't install one without it) and installs it: with `sudo pacman -U` in a terminal on Arch, or by swapping the `.exe` on Windows.
 - **English and Spanish**, following the system locale; switch with the **EN/ES** button.
+
+## executor.toml
+
+A repository can carry its own settings, so the whole team gets the same commands. Its commands come first; what each person sets under **Settings** wins over the file.
+
+```toml
+ready = "5173"                     # like "Ready when": a port or text from the output
+env_files = [".env", ".env.local"]
+
+[env]
+PORT = 5173
+
+[[commands]]
+name = "dev"
+run = "pnpm dev --host"
+```
+
+## Command line
+
+With Executor open, the same binary controls it from a terminal: `executor status`, `executor run <project|group>`, `executor stop …`, `executor restart …` and `executor logs <project> [-n 50] [-f]`. A part of the name is enough when it's unambiguous.
 
 ## Supported stacks
 
