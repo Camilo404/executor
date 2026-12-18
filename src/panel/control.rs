@@ -1,14 +1,18 @@
 //! Lo que la ventana contesta a `executor status`, `run`, `stop`, `restart` y
-//! `logs` desde la terminal (ver [`crate::control`]).
+//! `logs` desde la terminal, y a un agente por `executor mcp` (ver
+//! [`crate::control`] y [`crate::mcp`]).
 
 use futures::StreamExt;
 use gpui::{Context, Task};
 
 use super::{Panel, modelo::*};
 use crate::{
-    control::{self, Orden, Respuesta},
+    control::{
+        self, EstadoResumen, Orden, Respuesta, Resumen, ResumenGrupo, ResumenProyecto, Solo,
+    },
     formato,
     idioma::t,
+    proceso::Fin,
     tr,
 };
 
@@ -61,6 +65,17 @@ impl Panel {
                 Respuesta::bien("")
             }
             Orden::Estado => Respuesta::bien(self.estado_para_terminal()),
+            Orden::Resumen { nombre } => {
+                let resumen = match nombre.as_deref().map(|n| self.buscar(n)) {
+                    None => self.resumen(None),
+                    Some(Ok(objetivo)) => self.resumen(Some(objetivo)),
+                    Some(Err(e)) => return Respuesta::mal(e),
+                };
+                match serde_json::to_string(&resumen) {
+                    Ok(json) => Respuesta::bien(json),
+                    Err(e) => Respuesta::mal(e.to_string()),
+                }
+            }
             Orden::Ejecutar { nombre } => self.con_objetivo(
                 &nombre,
                 |this, objetivo, cx| {
@@ -101,8 +116,9 @@ impl Panel {
                 nombre,
                 desde,
                 lineas,
+                solo,
             } => match self.buscar(&nombre) {
-                Ok(Objetivo::Proyecto(id)) => self.registro_para_terminal(id, desde, lineas),
+                Ok(Objetivo::Proyecto(id)) => self.registro_para_terminal(id, desde, lineas, solo),
                 Ok(Objetivo::Grupo(_)) => Respuesta::mal(t(
                     "logs es para un proyecto, no para un grupo",
                     "logs is for a project, not a group",
@@ -221,26 +237,138 @@ impl Panel {
         lineas.join("\n")
     }
 
-    fn registro_para_terminal(&self, id: usize, desde: Option<usize>, lineas: usize) -> Respuesta {
+    /// Las líneas desde `desde` o, sin él, las últimas `lineas` que deja `solo`.
+    fn registro_para_terminal(
+        &self,
+        id: usize,
+        desde: Option<usize>,
+        lineas: usize,
+        solo: Solo,
+    ) -> Respuesta {
         let Some(p) = self.proyecto(id) else {
             return Respuesta::mal("?");
         };
+        let filtro = match solo {
+            Solo::Todo => Filtro::Todo,
+            Solo::Avisos => Filtro::Avisos,
+            Solo::Errores => Filtro::Errores,
+        };
         let fin = p.registro.fin();
-        let desde = desde
-            .unwrap_or_else(|| fin.saturating_sub(lineas))
-            .max(p.registro.base());
-        let texto = p
+        let inicio = match (desde, filtro) {
+            (Some(desde), _) => desde,
+            (None, Filtro::Todo) => fin.saturating_sub(lineas),
+            // Con filtro hay que mirar el registro entero para juntar `lineas`.
+            (None, _) => p.registro.base(),
+        };
+        let mut elegidas: Vec<&str> = p
             .registro
-            .desde(desde)
+            .desde(inicio.max(p.registro.base()))
             .iter()
+            .filter(|l| filtro.deja(l))
             .map(|l| l.texto.as_ref())
-            .collect::<Vec<_>>()
-            .join("\n");
+            .collect();
+        if desde.is_none() {
+            elegidas.drain(..elegidas.len().saturating_sub(lineas));
+        }
         Respuesta {
             ok: true,
-            texto,
+            texto: elegidas.join("\n"),
             siguiente: Some(fin),
         }
+    }
+
+    /// El estado de todo o, con `objetivo`, de ese proyecto o de ese grupo y sus proyectos.
+    fn resumen(&self, objetivo: Option<Objetivo>) -> Resumen {
+        let (proyectos, grupos): (Vec<&Proyecto>, Vec<&Grupo>) = match objetivo {
+            None => (
+                self.proyectos.iter().collect(),
+                self.grupos.iter().collect(),
+            ),
+            Some(Objetivo::Proyecto(id)) => (self.proyecto(id).into_iter().collect(), Vec::new()),
+            Some(Objetivo::Grupo(g)) => {
+                let grupo = self.grupo(g);
+                let miembros = grupo
+                    .iter()
+                    .flat_map(|g| &g.miembros)
+                    .filter_map(|id| self.proyecto(*id))
+                    .collect();
+                (miembros, grupo.into_iter().collect())
+            }
+        };
+        Resumen {
+            proyectos: proyectos.into_iter().map(resumen_proyecto).collect(),
+            grupos: grupos
+                .into_iter()
+                .map(|g| ResumenGrupo {
+                    nombre: g.nombre().to_string(),
+                    proyectos: g
+                        .miembros
+                        .iter()
+                        .filter_map(|id| self.proyecto(*id))
+                        .map(|p| p.nombre().to_string())
+                        .collect(),
+                    arrancando: g.arranque.is_some(),
+                })
+                .collect(),
+        }
+    }
+}
+
+fn resumen_proyecto(p: &Proyecto) -> ResumenProyecto {
+    let estado = match &p.estado {
+        Estado::Detenido => EstadoResumen::Stopped,
+        Estado::Iniciando => EstadoResumen::Starting,
+        Estado::Ejecutando => EstadoResumen::Ready,
+        Estado::Deteniendo => EstadoResumen::Stopping,
+        Estado::Reintentando(_) => EstadoResumen::Restarting,
+        Estado::Termino(Fin::Codigo(0)) => EstadoResumen::Finished,
+        Estado::Termino(_) | Estado::Error(_) => EstadoResumen::Failed,
+    };
+    let mut detalle = p.estado.texto();
+    if let Estado::Error(motivo) = &p.estado {
+        detalle.push_str(&format!(": {motivo}"));
+    }
+    let problema = if let Some(programa) = &p.falta_programa {
+        Some(tr!(
+            "No está instalado: {programa}",
+            "Not installed: {programa}"
+        ))
+    } else {
+        p.puerto_ocupado.map(|puerto| {
+            let quien = p
+                .dueno_puerto
+                .as_ref()
+                .map(|d| format!(" ({} {})", d.nombre, d.pid))
+                .unwrap_or_default();
+            match puerto {
+                Some(n) => tr!(
+                    "El puerto {n} ya está en uso{quien}",
+                    "Port {n} is already in use{quien}"
+                ),
+                None => t("Un puerto ya está en uso", "A port is already in use").into(),
+            }
+        })
+    };
+    ResumenProyecto {
+        nombre: p.nombre().to_string(),
+        ruta: p.ruta.display().to_string(),
+        comando: p.comando_activo().map(str::to_string),
+        estado,
+        detalle,
+        url: p.corriendo().then(|| p.direccion()).flatten(),
+        puertos: if p.corriendo() {
+            p.medidas.puertos.clone()
+        } else {
+            Vec::new()
+        },
+        en_marcha: p
+            .inicio
+            .filter(|_| p.corriendo())
+            .map(|i| i.elapsed().as_secs()),
+        listo_en: p.listo_en.map(|d| d.as_millis() as u64),
+        errores: p.registro.errores(),
+        avisos: p.registro.avisos(),
+        problema,
     }
 }
 

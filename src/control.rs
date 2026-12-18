@@ -25,6 +25,12 @@ pub enum Orden {
     /// Trae al frente la ventana (o la vuelve a abrir, si está en la bandeja).
     Mostrar,
     Estado,
+    /// El estado de cada proyecto y grupo, en JSON ([`Resumen`]); con `nombre`,
+    /// solo el de ese proyecto, o el de ese grupo y sus proyectos.
+    Resumen {
+        #[serde(default)]
+        nombre: Option<String>,
+    },
     Ejecutar {
         nombre: String,
     },
@@ -39,7 +45,93 @@ pub enum Orden {
         nombre: String,
         desde: Option<usize>,
         lineas: usize,
+        #[serde(default, skip_serializing_if = "Solo::es_todo")]
+        solo: Solo,
     },
+}
+
+/// Qué líneas del registro se piden: todas, avisos y errores, o solo errores.
+/// Los mensajes de Executor (el comando, cómo terminó) van siempre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Solo {
+    #[default]
+    Todo,
+    Avisos,
+    Errores,
+}
+
+impl Solo {
+    fn es_todo(&self) -> bool {
+        *self == Solo::Todo
+    }
+}
+
+/// Lo que contesta [`Orden::Resumen`]. Los nombres van en inglés porque es lo
+/// mismo que recibe un agente por MCP (ver [`crate::mcp`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Resumen {
+    #[serde(rename = "projects")]
+    pub proyectos: Vec<ResumenProyecto>,
+    #[serde(rename = "groups")]
+    pub grupos: Vec<ResumenGrupo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResumenProyecto {
+    #[serde(rename = "name")]
+    pub nombre: String,
+    #[serde(rename = "folder")]
+    pub ruta: String,
+    #[serde(rename = "command")]
+    pub comando: Option<String>,
+    #[serde(rename = "state")]
+    pub estado: EstadoResumen,
+    /// El estado como se ve en la ventana: «Falló (código 1)».
+    #[serde(rename = "detail")]
+    pub detalle: String,
+    pub url: Option<String>,
+    #[serde(rename = "ports")]
+    pub puertos: Vec<u16>,
+    #[serde(rename = "uptime_seconds")]
+    pub en_marcha: Option<u64>,
+    #[serde(rename = "ready_after_ms")]
+    pub listo_en: Option<u64>,
+    /// Errores y avisos en el registro de la ejecución actual (o la última).
+    #[serde(rename = "errors")]
+    pub errores: usize,
+    #[serde(rename = "warnings")]
+    pub avisos: usize,
+    /// Lo que Executor sabe que salió mal: un puerto ocupado, un programa que falta…
+    #[serde(rename = "problem")]
+    pub problema: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstadoResumen {
+    #[default]
+    Stopped,
+    Starting,
+    Ready,
+    Stopping,
+    /// Se cayó y va a arrancar otra vez (reinicio automático).
+    Restarting,
+    /// Terminó con código 0, como una migración.
+    Finished,
+    Failed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResumenGrupo {
+    #[serde(rename = "name")]
+    pub nombre: String,
+    /// Sus proyectos, en el orden en que arrancan.
+    #[serde(rename = "projects")]
+    pub proyectos: Vec<String>,
+    /// Si está arrancando sus proyectos uno tras otro.
+    #[serde(rename = "starting")]
+    pub arrancando: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -207,6 +299,7 @@ Sin orden, abre la ventana. Con una, habla con la ventana abierta:
   stop <proyecto|grupo>       lo detiene
   restart <proyecto|grupo>    lo reinicia
   logs <proyecto> [-n N] [-f] sus últimas N líneas (50); -f sigue mostrando
+  mcp                         servidor MCP por stdio, para agentes de IA
 
 El nombre puede ser una parte, si no hay dudas: «executor run pay».",
         "Usage: executor [command]
@@ -217,6 +310,7 @@ Without a command, opens the window. With one, talks to the open window:
   stop <project|group>        stops it
   restart <project|group>     restarts it
   logs <project> [-n N] [-f]  its last N lines (50); -f keeps following
+  mcp                         MCP server over stdio, for AI agents
 
 The name can be a part of it, if it's unambiguous: “executor run pay”."
     )
@@ -250,6 +344,7 @@ pub fn desde_la_terminal(args: &[String]) -> Option<i32> {
             };
             return Some(registro(nombre, lineas, seguir));
         }
+        "mcp" => return Some(crate::mcp::servir()),
         "help" | "--help" | "-h" | "ayuda" => {
             println!("{}", ayuda());
             return Some(0);
@@ -292,6 +387,7 @@ fn registro(nombre: String, lineas: usize, seguir: bool) -> i32 {
             nombre: nombre.clone(),
             desde,
             lineas,
+            solo: Solo::Todo,
         });
         match respuesta {
             Ok(r) if r.ok => {
@@ -331,6 +427,7 @@ mod tests {
                 nombre: "api".into(),
                 desde: Some(3),
                 lineas: 50,
+                solo: Solo::Todo,
             },
         };
         let json = serde_json::to_string(&pedido).unwrap();
@@ -340,6 +437,9 @@ mod tests {
         );
         let vuelta: Pedido = serde_json::from_str(&json).unwrap();
         assert_eq!(vuelta.orden, pedido.orden);
+        // Una ventana de esta versión entiende los pedidos sin los campos nuevos.
+        let resumen: Pedido = serde_json::from_str(r#"{"token":"t","orden":"resumen"}"#).unwrap();
+        assert_eq!(resumen.orden, Orden::Resumen { nombre: None });
         assert_ne!(token_nuevo(), token_nuevo());
     }
 }

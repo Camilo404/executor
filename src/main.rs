@@ -12,6 +12,7 @@ mod formato;
 mod historial;
 mod huerfanos;
 mod idioma;
+mod mcp;
 mod panel;
 mod proceso;
 mod salida;
@@ -27,11 +28,15 @@ fn main() {
     // `executor status`, `executor run api`…: se cumple la orden y se sale.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if !args.is_empty() {
+        // Con `mcp`, la entrada y la salida son las tuberías que abrió el
+        // cliente: engancharse a una consola podría cambiarlas por las suyas.
         #[cfg(windows)]
-        // SAFETY: solo engancha este proceso a la consola de quien lo lanzó.
-        unsafe {
-            use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-            AttachConsole(ATTACH_PARENT_PROCESS);
+        if args[0] != "mcp" {
+            // SAFETY: solo engancha este proceso a la consola de quien lo lanzó.
+            unsafe {
+                use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+                AttachConsole(ATTACH_PARENT_PROCESS);
+            }
         }
         idioma::poner(config::idioma_guardado().unwrap_or_else(idioma::del_sistema));
         if let Some(codigo) = control::desde_la_terminal(&args) {

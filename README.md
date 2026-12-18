@@ -49,6 +49,23 @@ run = "pnpm dev --host"
 
 With Executor open, the same binary controls it from a terminal: `executor status`, `executor run <project|group>`, `executor stop …`, `executor restart …` and `executor logs <project> [-n 50] [-f]`. A part of the name is enough when it's unambiguous.
 
+## AI agents (MCP)
+
+`executor mcp` is an [MCP](https://modelcontextprotocol.io) server over stdio, so an agent (Claude Code, Cursor, Codex…) uses the projects of the open window instead of starting dev servers in its own shell. What it does shows up in Executor as if you had done it.
+
+| Tool | |
+| --- | --- |
+| `list_projects` | State of each project and group: `ready`, `starting`, `failed`…, URL, ports, uptime, time to ready, errors and warnings, and known problems (port in use, program not installed) |
+| `start` · `stop` · `restart` | A project, or a group in order |
+| `logs` | Its last lines, only warnings or errors, or just what's new since the last call |
+| `wait_until_ready` | Waits until it's ready (or a group is); if it fails, returns the end of its log |
+
+```sh
+claude mcp add executor -- executor mcp
+```
+
+Other clients take the same command in their MCP settings (`"command": "executor", "args": ["mcp"]`).
+
 ## Supported stacks
 
 | Ecosystem | What it detects |
