@@ -18,8 +18,8 @@ use windows as plataforma;
 use std::time::Duration;
 
 pub use plataforma::{
-    dueno_puerto, grupo_e_inicio, medir_grupos, memoria_total, procesos_de_grupo, puerto_en_uso,
-    terminar, ticks_por_segundo,
+    dueno_puerto, en_escucha, grupo_e_inicio, medir_grupos, memoria_total, procesos_de_grupo,
+    puerto_en_uso, terminar, ticks_por_segundo,
 };
 #[cfg(windows)]
 pub use windows::nombre_de_proceso;
@@ -47,6 +47,16 @@ pub struct Dueno {
     pub grupo: Option<i32>,
     /// Nombre corto del programa (`node`, `python3`…).
     pub nombre: String,
+}
+
+/// Un puerto TCP en el que algo escucha.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Escucha {
+    pub puerto: u16,
+    /// Solo acepta conexiones de esta máquina (127.0.0.1 o ::1), no de la red.
+    pub local: bool,
+    /// Quién escucha, si se puede saber (los procesos de otros usuarios no se ven).
+    pub dueno: Option<Dueno>,
 }
 
 /// Porcentaje de CPU entre dos medidas (100 % = un núcleo entero).
@@ -84,6 +94,15 @@ mod tests {
         assert!(puerto_en_uso(puerto));
         let dueno = dueno_puerto(puerto).expect("el puerto es de este proceso");
         assert_eq!(dueno.pid, std::process::id() as i32);
+        let escucha = en_escucha()
+            .into_iter()
+            .find(|e| e.puerto == puerto)
+            .expect("está en la lista");
+        assert!(escucha.local);
+        assert_eq!(
+            escucha.dueno.map(|d| d.pid),
+            Some(std::process::id() as i32)
+        );
         drop(oyente);
         assert!(!puerto_en_uso(puerto));
         assert_eq!(dueno_puerto(puerto), None);

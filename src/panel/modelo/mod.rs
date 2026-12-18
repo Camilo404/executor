@@ -79,6 +79,16 @@ impl Estado {
     }
 }
 
+/// La ventana «Puertos en uso», mientras está abierta.
+pub(super) struct MapaPuertos {
+    /// Lo que escucha, de menor a mayor puerto; `None` hasta la primera mirada.
+    pub(super) filas: Option<Vec<crate::sistema::Escucha>>,
+    /// El pid al que se le pidió cerrar y espera el segundo clic.
+    pub(super) confirmar: Option<i32>,
+    /// Vuelve a mirar cada poco; se cancela al cerrar la ventana.
+    pub(super) _repaso: Task<()>,
+}
+
 /// El puerto que usa un proyecto en lugar del suyo, que estaba ocupado. Vale
 /// mientras siga con el mismo comando.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -556,6 +566,7 @@ pub(super) enum AccionPaleta {
     Detener(usize),
     Reiniciar(usize),
     LiberarPuerto(usize),
+    Puertos,
     UsarOtroPuerto(usize),
     VolverAlPuerto(usize),
     Navegador(String),

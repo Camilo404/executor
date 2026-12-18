@@ -47,6 +47,7 @@ actions!(
         EnfocarEntrada,
         CambiarRama,
         ElegirComando,
+        MostrarPuertos,
     ]
 );
 
@@ -128,6 +129,7 @@ pub(super) fn atajos() -> [(&'static str, Vec<(&'static str, &'static str)>); 4]
                     "Ctrl K · Ctrl P",
                     t("Paleta de comandos", "Command palette"),
                 ),
+                ("Ctrl Alt P", t("Puertos en uso", "Ports in use")),
                 ("Ctrl / · F1", t("Esta ayuda", "This help")),
                 ("Esc", t("Cerrar", "Close")),
             ],
@@ -182,6 +184,7 @@ pub fn registrar_atajos(cx: &mut App) {
         KeyBinding::new("ctrl-i", EnfocarEntrada, c),
         KeyBinding::new("ctrl-b", CambiarRama, c),
         KeyBinding::new("ctrl-m", ElegirComando, c),
+        KeyBinding::new("ctrl-alt-p", MostrarPuertos, c),
     ]);
     cx.bind_keys(
         [
@@ -213,6 +216,7 @@ impl Panel {
             }
         }))
         .on_action(cx.listener(|this, _: &EjecutarTodos, _, cx| this.ejecutar_todos(cx)))
+        .on_action(cx.listener(|this, _: &MostrarPuertos, _, cx| this.abrir_puertos(cx)))
         .on_action(cx.listener(|this, _: &DetenerTodos, _, cx| this.detener_todos(cx)))
         .on_action(cx.listener(|this, _: &Anterior, _, cx| this.mover_seleccion(-1, cx)))
         .on_action(cx.listener(|this, _: &Siguiente, _, cx| this.mover_seleccion(1, cx)))

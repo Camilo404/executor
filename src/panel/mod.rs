@@ -9,6 +9,7 @@
 //! - `grupos`: proyectos que se arrancan juntos y en orden.
 //! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
 //! - `paleta`: la paleta de comandos (Ctrl K).
+//! - `puertos`: la ventana con todo lo que escucha en la máquina.
 //! - `vista`: cómo se dibuja todo.
 
 mod acciones;
@@ -21,6 +22,7 @@ mod grupos;
 mod modelo;
 mod paleta;
 mod proyectos;
+mod puertos;
 mod registro;
 mod vista;
 
@@ -34,7 +36,8 @@ use gpui::{
 pub use acciones::registrar_atajos;
 use ejecucion::PREFIJO_NOTIFICACION;
 use modelo::{
-    Actualizacion, Aviso, EditorGrupo, Filtro, Formulario, Grupo, Paleta, Proyecto, TipoAviso,
+    Actualizacion, Aviso, EditorGrupo, Filtro, Formulario, Grupo, MapaPuertos, Paleta, Proyecto,
+    TipoAviso,
 };
 
 use crate::{
@@ -80,6 +83,8 @@ pub struct Panel {
     editor_grupo: Option<EditorGrupo>,
     campo_grupo: Entity<Campo>,
     atajos: bool,
+    /// La ventana «Puertos en uso», si está abierta.
+    puertos: Option<MapaPuertos>,
     paleta: Option<Paleta>,
     campo_paleta: Entity<Campo>,
     /// Campo para escribirle al proceso.
@@ -236,6 +241,7 @@ impl Panel {
             editor_grupo: None,
             campo_grupo,
             atajos: false,
+            puertos: None,
             paleta: None,
             campo_paleta,
             campo_entrada,
@@ -432,6 +438,8 @@ impl Panel {
             self.cerrar_paleta(window, cx);
         } else if self.atajos {
             self.atajos = false;
+        } else if self.puertos.is_some() {
+            self.cerrar_puertos(cx);
         } else if self.editor_grupo.is_some() {
             self.cerrar_editor_grupo(window, cx);
         } else if self.campo_entrada.read(cx).enfocado(window) {

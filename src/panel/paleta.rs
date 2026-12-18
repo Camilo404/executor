@@ -213,6 +213,16 @@ impl Panel {
                 AccionPaleta::Colores,
             ),
             entrada(
+                t("Puertos en uso", "Ports in use").into(),
+                t(
+                    "Todo lo que escucha en la máquina, de quién es y cómo cerrarlo",
+                    "Everything listening on this machine, whose it is and how to close it",
+                ),
+                Some("Ctrl Alt P"),
+                "⇄",
+                AccionPaleta::Puertos,
+            ),
+            entrada(
                 t("Atajos de teclado", "Keyboard shortcuts").into(),
                 t("Todos los atajos", "All the shortcuts"),
                 Some("Ctrl /"),
@@ -705,6 +715,7 @@ impl Panel {
                 self.reiniciar(id, cx);
             }
             AccionPaleta::LiberarPuerto(id) => self.liberar_puerto(id, cx),
+            AccionPaleta::Puertos => self.abrir_puertos(cx),
             AccionPaleta::UsarOtroPuerto(id) => self.usar_otro_puerto(id, cx),
             AccionPaleta::VolverAlPuerto(id) => self.volver_al_puerto(id, cx),
             AccionPaleta::Navegador(url) => cx.open_url(&url),

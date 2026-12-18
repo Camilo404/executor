@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, fs, io::Read, os::unix::fs::MetadataExt};
 
-use super::{Dueno, Uso};
+use super::{Dueno, Escucha, Uso};
 
 /// Suma lo que usan todos los procesos cuyo grupo es `pgid`.
 #[cfg(test)]
@@ -114,6 +114,15 @@ pub fn memoria_total() -> Option<u64> {
 
 /// Sockets TCP en escucha: inodo → puerto, leídos de `/proc/net/tcp*`.
 fn escuchando() -> HashMap<u64, u16> {
+    escuchando_con_direccion()
+        .into_iter()
+        .map(|(inodo, (puerto, _))| (inodo, puerto))
+        .collect()
+}
+
+/// Como [`escuchando`], y además si cada socket escucha solo en esta máquina
+/// (127.0.0.1 o ::1).
+fn escuchando_con_direccion() -> HashMap<u64, (u16, bool)> {
     let mut inodos = HashMap::new();
     for archivo in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let Ok(texto) = fs::read_to_string(archivo) else {
@@ -125,17 +134,36 @@ fn escuchando() -> HashMap<u64, u16> {
             if campos.get(3) != Some(&"0A") {
                 continue;
             }
-            let puerto = campos
-                .get(1)
-                .and_then(|d| d.rsplit(':').next())
-                .and_then(|p| u16::from_str_radix(p, 16).ok());
+            let Some((direccion, puerto)) = campos.get(1).and_then(|d| d.rsplit_once(':')) else {
+                continue;
+            };
+            let puerto = u16::from_str_radix(puerto, 16).ok();
             let inodo = campos.get(9).and_then(|i| i.parse().ok());
             if let (Some(p), Some(i)) = (puerto, inodo) {
-                inodos.insert(i, p);
+                inodos.insert(i, (p, direccion_local(direccion)));
             }
         }
     }
     inodos
+}
+
+/// ¿Es de esta máquina sola la dirección, como la escribe `/proc/net/tcp*`?
+/// Son palabras de 32 bits en hexadecimal con los bytes en el orden de la red
+/// leídos como un número del procesador: `0100007F` es 127.0.0.1.
+fn direccion_local(hex: &str) -> bool {
+    let bytes: Vec<u8> = hex
+        .as_bytes()
+        .chunks(8)
+        .filter_map(|c| u32::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok())
+        .flat_map(u32::to_ne_bytes)
+        .collect();
+    match <[u8; 16]>::try_from(bytes.as_slice()) {
+        Ok(v6) => {
+            let v6 = std::net::Ipv6Addr::from(v6);
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        Err(_) => bytes.len() == 4 && bytes[0] == 127,
+    }
 }
 
 /// Los pid de `/proc` (solo los que se pueden leer).
@@ -220,14 +248,51 @@ pub fn dueno_puerto(puerto: u16) -> Option<Dueno> {
         return None;
     }
     let pid = pids().find(|&pid| sockets(pid).any(|i| inodos.contains(&i)))?;
+    Some(dueno(pid))
+}
+
+/// Todos los puertos en escucha, de menor a mayor, con quién escucha si es
+/// un proceso que se puede mirar (los de otros usuarios no se ven).
+pub fn en_escucha() -> Vec<Escucha> {
+    let sockets_en_escucha = escuchando_con_direccion();
+    let mut escuchas: Vec<Escucha> = Vec::new();
+    for &(puerto, local) in sockets_en_escucha.values() {
+        match escuchas.iter_mut().find(|e| e.puerto == puerto) {
+            // El mismo puerto en IPv4 e IPv6: es local solo si lo es en los dos.
+            Some(e) => e.local &= local,
+            None => escuchas.push(Escucha {
+                puerto,
+                local,
+                dueno: None,
+            }),
+        }
+    }
+    for pid in pids() {
+        for inodo in sockets(pid) {
+            let Some(&(puerto, _)) = sockets_en_escucha.get(&inodo) else {
+                continue;
+            };
+            if let Some(e) = escuchas
+                .iter_mut()
+                .find(|e| e.puerto == puerto && e.dueno.is_none())
+            {
+                e.dueno = Some(dueno(pid));
+            }
+        }
+    }
+    escuchas.sort_by_key(|e| e.puerto);
+    escuchas
+}
+
+fn dueno(pid: i32) -> Dueno {
     let nombre = fs::read_to_string(format!("/proc/{pid}/comm"))
         .map(|n| n.trim().to_string())
         .unwrap_or_else(|_| format!("pid {pid}"));
-    Some(Dueno {
+    Dueno {
         pid,
         grupo: grupo_de(pid),
         nombre,
-    })
+    }
 }
 
 /// ¿Hay algo escuchando en `puerto`?
@@ -252,6 +317,17 @@ pub fn terminar(pid: i32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distingue_las_direcciones_de_esta_maquina() {
+        assert!(direccion_local("0100007F"));
+        assert!(!direccion_local("00000000"));
+        assert!(!direccion_local("0101A8C0"));
+        assert!(direccion_local("00000000000000000000000001000000"));
+        assert!(!direccion_local("00000000000000000000000000000000"));
+        // ::ffff:127.0.0.1
+        assert!(direccion_local("0000000000000000FFFF00000100007F"));
+    }
 
     #[test]
     fn lee_stat_con_espacios_en_el_nombre() {

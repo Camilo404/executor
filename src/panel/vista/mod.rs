@@ -6,6 +6,7 @@
 //! - `registro`: la salida del proceso.
 //! - `ayuda`: la ventana con los atajos.
 //! - `paleta`: la paleta de comandos.
+//! - `puertos`: la ventana con los puertos en uso.
 
 mod ajustes;
 mod ayuda;
@@ -14,6 +15,7 @@ mod grupos;
 mod lateral;
 mod paleta;
 mod proyecto;
+mod puertos;
 mod registro;
 
 use std::time::Duration;
@@ -220,6 +222,7 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let contenido = self.contenido(window, cx);
         let ayuda = self.atajos.then(|| self.ayuda(cx));
+        let puertos = self.puertos.is_some().then(|| self.mapa_puertos(cx));
         let grupo = self.ventana_grupo(window, cx);
         let paleta = self.paleta(window, cx);
         // El aviso flota abajo, centrado sobre el contenido (no sobre la barra lateral).
@@ -257,6 +260,7 @@ impl Render for Panel {
             .children(aviso)
             .children(grupo)
             .children(ayuda)
+            .children(puertos)
             .children(paleta)
     }
 }

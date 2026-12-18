@@ -19,6 +19,7 @@ behind.
 - **Groups**: start several projects in order with one click, each one when the previous one is ready (`db → migrations → api → web`). A task that exits with code 0, like migrations, counts as done. Drag to reorder them, and stop them all together.
 - **Metrics**: uptime, time to ready, CPU, memory, processes and listening ports, with a 30-second chart. Click the address to open it in the browser.
 - **Problems**: flags a port already in use, and offers to close whoever holds it and retry, or to **use another port**: it runs again on the next free one, with `PORT` and, for tools that don't read it (Vite, Angular, uvicorn, Django, `http.server`…), their own option, until you close Executor. It also flags a program that isn't installed. A desktop notification tells you when something fails out of sight.
+- **Ports in use** (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd>): everything listening on the machine, whether only this machine or the network can reach it, which program and project has it, and which project it blocks; open it in the browser, stop the project or close the program.
 - **Tray** (Linux): closing the window keeps Executor and its processes running in the system tray (Waybar, quickshell, KDE…); its menu starts or stops each project and group, opens the window again or quits. Opening Executor again brings back the window instead of starting a second copy.
 - **Several commands from one folder**: run another of its commands alongside (Vite and Tailwind, an API and its worker) in an entry of its own, with its own log, status and history.
 - **Restart on save**: optionally restarts a project when a file in its folder changes (ignoring `node_modules`, `target`, build output, logs and local databases), or starts it again if it had crashed.
@@ -119,6 +120,7 @@ install -Dm644 pkgbuild/executor.svg ~/.local/share/icons/hicolor/scalable/apps/
 | <kbd>Ctrl</kbd> <kbd>F5</kbd> · <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F5</kbd> | Run all · stop all | <kbd>Alt</kbd> <kbd>1</kbd> · <kbd>2</kbd> · <kbd>3</kbd> | All · warnings · errors |
 | <kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd> | Go to project *n* | <kbd>Ctrl</kbd> <kbd>I</kbd> | Write to the process |
 | <kbd>Ctrl</kbd> <kbd>E</kbd> · <kbd>Ctrl</kbd> <kbd>T</kbd> | Open editor · terminal | <kbd>Ctrl</kbd> <kbd>,</kbd> | Project settings |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd> | Ports in use | | |
 
 Press <kbd>F1</kbd> or <kbd>Ctrl</kbd> <kbd>/</kbd> to see them all.
 

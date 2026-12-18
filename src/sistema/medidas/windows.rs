@@ -21,7 +21,7 @@ use windows_sys::Win32::{
     },
 };
 
-use super::{Dueno, Uso};
+use super::{Dueno, Escucha, Uso};
 use crate::proceso;
 
 /// Un proceso abierto; se cierra al soltarlo.
@@ -114,16 +114,32 @@ pub fn memoria_total() -> Option<u64> {
 
 /// Sockets TCP en escucha, IPv4 e IPv6: (pid, puerto).
 fn escuchando() -> Vec<(u32, u16)> {
+    escuchando_con_direccion()
+        .into_iter()
+        .map(|(pid, puerto, _)| (pid, puerto))
+        .collect()
+}
+
+/// Como [`escuchando`], y además si cada socket escucha solo en esta máquina
+/// (127.0.0.1 o ::1).
+fn escuchando_con_direccion() -> Vec<(u32, u16, bool)> {
     const AF_INET: u32 = 2;
     const AF_INET6: u32 = 23;
-    let mut lista: Vec<(u32, u16)> = filas::<MIB_TCPROW_OWNER_PID>(&tabla_tcp(AF_INET))
+    let mut lista: Vec<(u32, u16, bool)> = filas::<MIB_TCPROW_OWNER_PID>(&tabla_tcp(AF_INET))
         .into_iter()
-        .map(|f| (f.dwOwningPid, puerto(f.dwLocalPort)))
+        // La dirección va en el orden de la red: el primer byte es el primero en memoria.
+        .map(|f| {
+            let local = f.dwLocalAddr.to_ne_bytes()[0] == 127;
+            (f.dwOwningPid, puerto(f.dwLocalPort), local)
+        })
         .collect();
     lista.extend(
         filas::<MIB_TCP6ROW_OWNER_PID>(&tabla_tcp(AF_INET6))
             .into_iter()
-            .map(|f| (f.dwOwningPid, puerto(f.dwLocalPort))),
+            .map(|f| {
+                let local = std::net::Ipv6Addr::from(f.ucLocalAddr).is_loopback();
+                (f.dwOwningPid, puerto(f.dwLocalPort), local)
+            }),
     );
     lista
 }
@@ -240,6 +256,29 @@ pub fn dueno_puerto(puerto: u16) -> Option<Dueno> {
         grupo: grupo_de(pid),
         nombre: nombre_de_proceso(pid).unwrap_or_else(|| format!("pid {pid}")),
     })
+}
+
+/// Todos los puertos en escucha, de menor a mayor, con quién escucha.
+pub fn en_escucha() -> Vec<Escucha> {
+    let mut escuchas: Vec<Escucha> = Vec::new();
+    for (pid, puerto, local) in escuchando_con_direccion() {
+        match escuchas.iter_mut().find(|e| e.puerto == puerto) {
+            // El mismo puerto en IPv4 e IPv6: es local solo si lo es en los dos.
+            Some(e) => e.local &= local,
+            None => escuchas.push(Escucha {
+                puerto,
+                local,
+                // El pid 0 es el «proceso inactivo» del sistema, el 4 el núcleo.
+                dueno: (pid > 4).then(|| Dueno {
+                    pid: pid as i32,
+                    grupo: grupo_de(pid),
+                    nombre: nombre_de_proceso(pid).unwrap_or_else(|| format!("pid {pid}")),
+                }),
+            }),
+        }
+    }
+    escuchas.sort_by_key(|e| e.puerto);
+    escuchas
 }
 
 /// ¿Hay algo escuchando en `puerto`?
