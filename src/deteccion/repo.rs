@@ -4,6 +4,7 @@
 //! ```toml
 //! ready = "5173"                     # como «Listo cuando»: auto, un puerto, un texto o una URL
 //! env_files = [".env", ".env.local"]
+//! depends_on = ["db", "migrations"]  # como «Arranca después de»: lo que arranca antes
 //!
 //! [env]
 //! PORT = 5173
@@ -34,6 +35,8 @@ struct Archivo {
     #[serde(default)]
     env_files: Vec<String>,
     ready: Option<String>,
+    #[serde(default)]
+    depends_on: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +52,8 @@ pub struct AjustesRepo {
     pub entorno: Vec<(String, String)>,
     pub archivos_entorno: Vec<String>,
     pub listo: Option<String>,
+    /// Los proyectos que arrancan antes, por nombre.
+    pub despues_de: Vec<String>,
     /// El archivo existe pero no se pudo leer: por qué.
     pub error: Option<String>,
 }
@@ -102,6 +107,12 @@ pub(super) fn executor_toml(dir: &Path, d: &mut Deteccion) {
             .collect(),
         archivos_entorno: archivo.env_files,
         listo: archivo.ready.filter(|r| !r.trim().is_empty()),
+        despues_de: archivo
+            .depends_on
+            .into_iter()
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .collect(),
         error: None,
     });
 }
@@ -119,6 +130,12 @@ mod tests {
         )
         .unwrap();
         super::super::detectar(dir.path())
+    }
+
+    #[test]
+    fn lee_lo_que_arranca_antes() {
+        let d = detectar_con(r#"depends_on = ["db", " migraciones ", ""]"#);
+        assert_eq!(d.repo.unwrap().despues_de, ["db", "migraciones"]);
     }
 
     #[test]

@@ -66,9 +66,13 @@ pub struct ProyectoGuardado {
     /// Archivos `.env` de la carpeta que se cargan antes de `entorno`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archivos_entorno: Vec<String>,
-    /// Cuándo se considera listo: vacío (automático), un puerto o un texto de la salida.
+    /// Cuándo se considera listo: vacío (automático), un puerto, un texto de la salida o una URL.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub listo: String,
+    /// Proyectos que tienen que estar listos antes de arrancarlo, por nombre y
+    /// separados por comas: `db, migraciones`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub despues_de: String,
     /// Vuelve a arrancar el proceso si termina con error.
     #[serde(default, skip_serializing_if = "no")]
     pub reinicio_automatico: bool,

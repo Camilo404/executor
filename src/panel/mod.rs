@@ -7,6 +7,7 @@
 //! - `ejecucion`: arrancar, detener y medir procesos; reinicio automático.
 //! - `ajustes`: comandos propios y ajustes de cada proyecto.
 //! - `grupos`: proyectos que se arrancan juntos y en orden.
+//! - `dependencias`: lo que arranca antes de un proyecto al ejecutarlo.
 //! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
 //! - `paleta`: la paleta de comandos (Ctrl K).
 //! - `puertos`: la ventana con todo lo que escucha en la máquina.
@@ -18,6 +19,7 @@ mod actualizar;
 mod ajustes;
 mod bandeja;
 mod control;
+mod dependencias;
 mod ejecucion;
 mod grupos;
 mod modelo;
@@ -76,11 +78,14 @@ pub struct Panel {
     campo_alias: Entity<Campo>,
     campo_entorno: Entity<Campo>,
     campo_listo: Entity<Campo>,
+    campo_despues: Entity<Campo>,
     /// Los archivos `.env` de la carpeta del proyecto a la vista, con cuántas
     /// variables trae cada uno (`None` si no se pudo leer). Se miran al abrir los ajustes.
     archivos_vistos: Vec<(String, Option<usize>)>,
     grupos: Vec<Grupo>,
     siguiente_grupo: usize,
+    /// Proyectos que esperan a sus dependencias para arrancar.
+    cadenas: Vec<dependencias::Cadena>,
     /// El grupo cuya ventana está abierta.
     editor_grupo: Option<EditorGrupo>,
     campo_grupo: Entity<Campo>,
@@ -130,6 +135,7 @@ struct Marcadores {
     alias: &'static str,
     entorno: &'static str,
     listo: &'static str,
+    despues: &'static str,
     grupo: &'static str,
     paleta: &'static str,
     entrada: &'static str,
@@ -150,6 +156,7 @@ impl Marcadores {
                 "auto · 5432 · texto · http://localhost:3000/health",
                 "auto · 5432 · text · http://localhost:3000/health",
             ),
+            despues: t("db, migraciones", "db, migrations"),
             grupo: t("Nombre del grupo", "Group name"),
             paleta: t(
                 "Busca un proyecto o una acción…",
@@ -185,6 +192,7 @@ impl Panel {
         let campo_alias = campo(m.alias, cx);
         let campo_entorno = campo(m.entorno, cx);
         let campo_listo = campo(m.listo, cx);
+        let campo_despues = campo(m.despues, cx);
         let campo_grupo = campo(m.grupo, cx);
         let campo_paleta = campo(m.paleta, cx);
         let campo_entrada = campo(m.entrada, cx);
@@ -240,9 +248,11 @@ impl Panel {
             campo_alias,
             campo_entorno,
             campo_listo,
+            campo_despues,
             archivos_vistos: Vec::new(),
             grupos: Vec::new(),
             siguiente_grupo: 0,
+            cadenas: Vec::new(),
             editor_grupo: None,
             campo_grupo,
             atajos: false,
@@ -308,6 +318,7 @@ impl Panel {
             cx.subscribe_in(&self.campo_alias, window, Self::evento_ajustes),
             cx.subscribe_in(&self.campo_entorno, window, Self::evento_ajustes),
             cx.subscribe_in(&self.campo_listo, window, Self::evento_ajustes),
+            cx.subscribe_in(&self.campo_despues, window, Self::evento_ajustes),
             cx.subscribe_in(&self.campo_grupo, window, Self::evento_grupo),
             cx.subscribe_in(&self.campo_paleta, window, Self::evento_paleta),
             cx.subscribe_in(&self.campo_entrada, window, Self::evento_entrada),
@@ -395,6 +406,7 @@ impl Panel {
             (&self.campo_alias, m.alias),
             (&self.campo_entorno, m.entorno),
             (&self.campo_listo, m.listo),
+            (&self.campo_despues, m.despues),
             (&self.campo_grupo, m.grupo),
             (&self.campo_paleta, m.paleta),
             (&self.campo_entrada, m.entrada),

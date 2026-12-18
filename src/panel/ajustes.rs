@@ -149,6 +149,7 @@ impl Panel {
         let alias = p.alias.clone().unwrap_or_default();
         let entorno = p.entorno.clone();
         let listo = p.listo.clone();
+        let despues = p.despues_de.clone();
         self.archivos_vistos = dotenv::archivos_en(&p.ruta)
             .into_iter()
             .map(|nombre| {
@@ -164,6 +165,8 @@ impl Panel {
             .update(cx, |c, cx| c.poner_texto(entorno, cx));
         self.campo_listo
             .update(cx, |c, cx| c.poner_texto(listo, cx));
+        self.campo_despues
+            .update(cx, |c, cx| c.poner_texto(despues, cx));
     }
 
     /// Carga o deja de cargar un archivo `.env` del proyecto.
@@ -196,6 +199,7 @@ impl Panel {
             EventoCampo::Cambio => {
                 let texto = campo.read(cx).texto().to_string();
                 let (es_alias, es_listo) = (campo == &self.campo_alias, campo == &self.campo_listo);
+                let es_despues = campo == &self.campo_despues;
                 if let Some(id) = self.seleccionado
                     && let Some(p) = self.proyecto_mut(id)
                 {
@@ -203,6 +207,8 @@ impl Panel {
                         p.alias = Some(texto).filter(|t| !t.trim().is_empty());
                     } else if es_listo {
                         p.listo = texto;
+                    } else if es_despues {
+                        p.despues_de = texto;
                     } else {
                         p.entorno = texto;
                     }
@@ -228,7 +234,7 @@ impl Panel {
             match cual {
                 OpcionProyecto::Reinicio => {
                     p.reinicio_automatico = !p.reinicio_automatico;
-                    if !p.reinicio_automatico && p.esperando() {
+                    if !p.reinicio_automatico && matches!(p.estado, Estado::Reintentando(_)) {
                         self.cancelar_reintento(id);
                     }
                 }

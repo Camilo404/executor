@@ -25,7 +25,10 @@ enum Objetivo {
 
 /// Elige entre los candidatos `(objetivo, nombres)`: primero el que se llame
 /// exactamente así (sin mayúsculas), y si no, el único que lo contenga.
-fn elegir(buscado: &str, candidatos: &[(Objetivo, Vec<String>)]) -> Result<Objetivo, Vec<String>> {
+pub(super) fn elegir<T: Copy>(
+    buscado: &str,
+    candidatos: &[(T, Vec<String>)],
+) -> Result<T, Vec<String>> {
     let buscado = buscado.trim().to_lowercase();
     let exactos: Vec<_> = candidatos
         .iter()
@@ -236,7 +239,10 @@ impl Panel {
         for p in &self.proyectos {
             let marca = match p.estado {
                 Estado::Ejecutando => "●",
-                Estado::Iniciando | Estado::Reintentando(_) | Estado::Deteniendo => "◐",
+                Estado::Iniciando
+                | Estado::Reintentando(_)
+                | Estado::Deteniendo
+                | Estado::EnEspera(_) => "◐",
                 Estado::Termino(crate::proceso::Fin::Codigo(0)) | Estado::Detenido => "○",
                 _ => "✗",
             };
@@ -338,7 +344,7 @@ impl Panel {
 fn resumen_proyecto(p: &Proyecto) -> ResumenProyecto {
     let estado = match &p.estado {
         Estado::Detenido => EstadoResumen::Stopped,
-        Estado::Iniciando => EstadoResumen::Starting,
+        Estado::Iniciando | Estado::EnEspera(_) => EstadoResumen::Starting,
         Estado::Ejecutando => EstadoResumen::Ready,
         Estado::Deteniendo => EstadoResumen::Stopping,
         Estado::Reintentando(_) => EstadoResumen::Restarting,

@@ -36,13 +36,16 @@ pub(super) enum Estado {
     Error(String),
     /// Se cayó y vuelve a arrancar en ese momento.
     Reintentando(Instant),
+    /// Espera a que esté lista la dependencia de ese nombre para arrancar
+    /// (ver `panel/dependencias.rs`).
+    EnEspera(String),
 }
 
 impl Estado {
     pub(super) fn color(&self) -> u32 {
         match self {
             Estado::Ejecutando => color::VERDE,
-            Estado::Iniciando => color::ACENTO,
+            Estado::Iniciando | Estado::EnEspera(_) => color::ACENTO,
             Estado::Deteniendo | Estado::Reintentando(_) => color::AMARILLO,
             Estado::Termino(Fin::Codigo(0)) | Estado::Detenido => color::TENUE,
             Estado::Termino(_) | Estado::Error(_) => color::ROJO,
@@ -53,7 +56,7 @@ impl Estado {
     pub(super) fn latido(&self) -> Option<u64> {
         match self {
             Estado::Ejecutando => Some(1800),
-            Estado::Iniciando => Some(900),
+            Estado::Iniciando | Estado::EnEspera(_) => Some(900),
             Estado::Deteniendo | Estado::Reintentando(_) => Some(700),
             _ => None,
         }
@@ -71,6 +74,9 @@ impl Estado {
                 tr!("Terminó por señal {s}", "Ended by signal {s}")
             }
             Estado::Error(_) => t("No se pudo iniciar", "Could not start").into(),
+            Estado::EnEspera(dependencia) => {
+                tr!("Espera a «{dependencia}»", "Waiting for “{dependencia}”")
+            }
             Estado::Reintentando(cuando) => {
                 let faltan = cuando.saturating_duration_since(Instant::now()).as_secs() + 1;
                 tr!("Reinicia en {faltan}s", "Restarting in {faltan}s")
@@ -190,6 +196,8 @@ pub(super) struct Proyecto {
     pub(super) archivos_entorno: Vec<String>,
     /// Cuándo está listo, como se escribió en los ajustes (ver [`Senal::leer`]).
     pub(super) listo: String,
+    /// Lo que arranca antes, como se escribió en los ajustes: `db, migraciones`.
+    pub(super) despues_de: String,
     pub(super) reinicio_automatico: bool,
     pub(super) al_abrir: bool,
     pub(super) al_guardar: bool,
@@ -331,6 +339,25 @@ impl Proyecto {
         })
     }
 
+    /// Los nombres de lo que arranca antes: los de los ajustes o, si no hay,
+    /// los de `executor.toml`.
+    pub(super) fn dependencias(&self) -> Vec<String> {
+        let propias: Vec<String> = self
+            .despues_de
+            .split(',')
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .collect();
+        if !propias.is_empty() {
+            return propias;
+        }
+        self.deteccion
+            .repo
+            .as_ref()
+            .map(|r| r.despues_de.clone())
+            .unwrap_or_default()
+    }
+
     /// Los archivos `.env` que se cargan: los de `executor.toml` y los elegidos.
     pub(super) fn archivos_entorno_efectivos(&self) -> Vec<String> {
         let mut archivos: Vec<String> = self
@@ -366,8 +393,9 @@ impl Proyecto {
         self.pgid.is_some()
     }
 
+    /// Sin proceso pero activo: espera un reinicio automático o a sus dependencias.
     pub(super) fn esperando(&self) -> bool {
-        matches!(self.estado, Estado::Reintentando(_))
+        matches!(self.estado, Estado::Reintentando(_) | Estado::EnEspera(_))
     }
 
     /// Cancela el reinicio automático pendiente y empieza la cuenta de caídas
@@ -481,6 +509,7 @@ impl Proyecto {
             entorno: self.entorno.clone(),
             archivos_entorno: self.archivos_entorno.clone(),
             listo: self.listo.trim().to_string(),
+            despues_de: self.despues_de.trim().to_string(),
             reinicio_automatico: self.reinicio_automatico,
             al_abrir: self.al_abrir,
             al_guardar: self.al_guardar,

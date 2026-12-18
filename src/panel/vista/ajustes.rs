@@ -56,6 +56,34 @@ impl Panel {
                 self.caja(&self.campo_listo, window, cx)
                     .font_family(self.fuente_mono.clone()),
             );
+        let del_repo = p
+            .deteccion
+            .repo
+            .as_ref()
+            .filter(|r| p.despues_de.trim().is_empty() && !r.despues_de.is_empty());
+        let despues = div()
+            .flex_1()
+            .min_w(px(220.))
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(fila_etiqueta(
+                t("ARRANCA DESPUÉS DE", "STARTS AFTER"),
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(rgb(color::TENUE))
+                    .child(match del_repo {
+                        Some(r) => format!("executor.toml · {}", r.despues_de.join(", ")),
+                        None => t(
+                            "al ejecutarlo, arrancan antes y en orden",
+                            "when you run it, these start first, in order",
+                        )
+                        .to_string(),
+                    }),
+            ))
+            .child(self.caja(&self.campo_despues, window, cx));
         let entorno = div()
             .flex()
             .flex_col()
@@ -77,7 +105,15 @@ impl Panel {
             .bg(alfa(color::NEGRO, 0.25))
             .border_1()
             .border_color(rgb(color::BORDE_SUAVE))
-            .child(div().flex().flex_wrap().gap_3().child(nombre).child(listo))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_3()
+                    .child(nombre)
+                    .child(listo)
+                    .child(despues),
+            )
             .child(entorno)
             .when(!variables.is_empty() || !invalidas.is_empty(), |d| {
                 d.child(

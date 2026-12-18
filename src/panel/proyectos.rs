@@ -30,6 +30,7 @@ impl Panel {
             entorno: guardado.entorno,
             archivos_entorno: guardado.archivos_entorno,
             listo: guardado.listo,
+            despues_de: guardado.despues_de,
             reinicio_automatico: guardado.reinicio_automatico,
             al_abrir: guardado.al_abrir,
             al_guardar: guardado.al_guardar,

@@ -16,7 +16,7 @@ use crate::{
 
 /// Qué hacer con el proyecto por el que va el arranque de un grupo.
 #[derive(Debug, PartialEq)]
-enum Paso {
+pub(super) enum Paso {
     /// Está listo (o era una tarea que terminó bien): al siguiente.
     Siguiente,
     /// Arranca, se detiene o espera un reinicio: hay que esperar.
@@ -27,10 +27,12 @@ enum Paso {
     Fallo,
 }
 
-fn paso_de(estado: &Estado, lanzado: bool) -> Paso {
+pub(super) fn paso_de(estado: &Estado, lanzado: bool) -> Paso {
     match estado {
         Estado::Ejecutando => Paso::Siguiente,
-        Estado::Iniciando | Estado::Deteniendo | Estado::Reintentando(_) => Paso::Esperar,
+        Estado::Iniciando | Estado::Deteniendo | Estado::Reintentando(_) | Estado::EnEspera(_) => {
+            Paso::Esperar
+        }
         Estado::Termino(Fin::Codigo(0)) if lanzado => Paso::Siguiente,
         _ if !lanzado => Paso::Lanzar,
         Estado::Detenido => Paso::Cancelado,
@@ -153,7 +155,7 @@ impl Panel {
                         if let Some(a) = &mut self.grupos[i].arranque {
                             a.lanzado = true;
                         }
-                        self.ejecutar(id, cx);
+                        self.lanzar(id, cx);
                     }
                     que @ (Paso::Cancelado | Paso::Fallo) => {
                         self.grupo_fallo(i, id, que == Paso::Cancelado, cx);
@@ -162,6 +164,7 @@ impl Panel {
                 }
             }
         }
+        self.avanzar_cadenas(cx);
     }
 
     fn siguiente_paso(&mut self, i: usize) {

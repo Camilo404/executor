@@ -42,7 +42,10 @@ impl Panel {
     fn resumen_bandeja(&self) -> Resumen {
         let marca = |p: &Proyecto| match &p.estado {
             Estado::Ejecutando => Marca::EnMarcha,
-            Estado::Iniciando | Estado::Reintentando(_) | Estado::Deteniendo => Marca::Arrancando,
+            Estado::Iniciando
+            | Estado::Reintentando(_)
+            | Estado::Deteniendo
+            | Estado::EnEspera(_) => Marca::Arrancando,
             Estado::Error(_) | Estado::Termino(Fin::Senal(_)) => Marca::Fallo,
             Estado::Termino(Fin::Codigo(c)) if *c != 0 => Marca::Fallo,
             _ => Marca::Quieto,

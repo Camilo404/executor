@@ -350,7 +350,10 @@ impl Panel {
         cx.notify();
     }
 
-    pub(super) fn ejecutar(&mut self, id: usize, cx: &mut Context<Self>) {
+    /// Arranca el proyecto ya, sin mirar sus dependencias: lo que usan los
+    /// grupos, los reinicios y las cadenas de dependencias. Las personas y los
+    /// agentes pasan por [`Panel::ejecutar`].
+    pub(super) fn lanzar(&mut self, id: usize, cx: &mut Context<Self>) {
         let colores = self.preferencias.colores;
         let Some(p) = self.proyecto_mut(id) else {
             return;
@@ -575,7 +578,7 @@ impl Panel {
         if corriendo {
             self.reiniciar(id, cx);
         } else {
-            self.ejecutar(id, cx);
+            self.lanzar(id, cx);
         }
         cx.notify();
     }
@@ -851,7 +854,7 @@ impl Panel {
                 cx.background_executor().timer(espera).await;
                 this.update(cx, |this, cx| {
                     if this.proyecto(id).is_some_and(Proyecto::esperando) {
-                        this.ejecutar(id, cx);
+                        this.lanzar(id, cx);
                     }
                 })
                 .ok();
@@ -899,7 +902,7 @@ impl Panel {
         if reiniciar {
             // Fuera de esta tarea, que es la que está terminando.
             cx.spawn(async move |this, cx| {
-                this.update(cx, |this, cx| this.ejecutar(id, cx)).ok();
+                this.update(cx, |this, cx| this.lanzar(id, cx)).ok();
             })
             .detach();
         } else {
@@ -908,6 +911,11 @@ impl Panel {
     }
 
     pub(super) fn detener(&mut self, id: usize, cx: &mut Context<Self>) {
+        // Si espera a sus dependencias, deja de esperar: no hay proceso que detener.
+        if self.cancelar_cadena(id) {
+            cx.notify();
+            return;
+        }
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
