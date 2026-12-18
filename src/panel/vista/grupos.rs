@@ -356,5 +356,9 @@ fn senal_corta(senal: &Senal) -> String {
             let corto = recortar(texto, 18);
             tr!("listo: «{corto}»", "ready: “{corto}”")
         }
+        Senal::Http(url) => {
+            let corto = recortar(crate::formato::sin_esquema(url), 18);
+            tr!("listo: {corto}", "ready: {corto}")
+        }
     }
 }

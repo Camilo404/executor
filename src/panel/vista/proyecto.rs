@@ -11,6 +11,7 @@ use crate::{
     formato::{self, ruta_corta, sin_esquema},
     idioma::t,
     proceso::Fin,
+    salida::listo::Senal,
     tr,
     ui::{
         Tono, alfa, avatar, boton, boton_si, chip, color, minigrafica, sombra_tarjeta,
@@ -112,6 +113,26 @@ impl Panel {
             .puerto_ocupado
             .map(|puerto| self.banda_puerto_ocupado(p, puerto, cx));
         let enlace = p.tunel.as_ref().map(|t| banda_enlace(id, t, cx));
+        let sin_respuesta = p.no_responde.filter(|_| p.corriendo()).map(|desde| {
+            let url = match p.senal() {
+                Senal::Http(url) => sin_esquema(&url).to_string(),
+                _ => String::new(),
+            };
+            banda(
+                color::ROJO,
+                tr!(
+                    "No responde: GET {url} no contesta bien desde hace {}. El proceso sigue en marcha.",
+                    "Not responding: GET {url} hasn't answered well for {}. The process is still running.",
+                    formato::duracion(desde.elapsed())
+                ),
+            )
+            .child(
+                boton(("reiniciar-sin-respuesta", id), t("Reiniciar", "Restart"), Tono::Neutro)
+                    .h(px(24.))
+                    .on_click(cx.listener(move |this, _, _, cx| this.reiniciar(id, cx))),
+            )
+            .into_any_element()
+        });
 
         div()
             .flex()
@@ -130,6 +151,7 @@ impl Panel {
             .child(identidad)
             .child(self.metricas(p))
             .children(error)
+            .children(sin_respuesta)
             .children(enlace)
             .children(ocupado)
             .children(falta)

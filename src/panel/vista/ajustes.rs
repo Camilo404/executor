@@ -266,5 +266,9 @@ fn explicar_senal(senal: &Senal) -> String {
         .into(),
         Senal::Puerto(n) => tr!("cuando escuche en :{n}", "when :{n} is listening"),
         Senal::Texto(texto) => tr!("cuando aparezca «{texto}»", "when “{texto}” shows up"),
+        Senal::Http(url) => tr!(
+            "cuando {url} conteste 2xx o 3xx; después se sigue preguntando cada 5 s",
+            "when {url} answers 2xx or 3xx; then it keeps asking every 5 s"
+        ),
     }
 }

@@ -12,6 +12,9 @@ pub enum Senal {
     Puerto(u16),
     /// Que la salida contenga este texto (en minúsculas).
     Texto(String),
+    /// Que esta URL (`http://…`) conteste con 2xx o 3xx. Después, se sigue
+    /// preguntando para saber si deja de responder.
+    Http(String),
 }
 
 /// Por qué se dio por listo, para contarlo en el registro.
@@ -20,15 +23,22 @@ pub enum Motivo {
     Url(String),
     Frase,
     Puerto(u16),
+    /// La URL de la sonda contestó con este código.
+    Http(String, u16),
 }
 
 impl Senal {
     /// Lee lo escrito en los ajustes: vacío o `auto`, un puerto (`5432` o
-    /// `:5432`) o, si no, un texto que tiene que aparecer en la salida.
+    /// `:5432`), una URL que tiene que contestar (`http://localhost:3000/health`)
+    /// o, si no, un texto que tiene que aparecer en la salida.
     pub fn leer(texto: &str) -> Senal {
         let texto = texto.trim();
         if texto.is_empty() || texto.eq_ignore_ascii_case("auto") {
             return Senal::Auto;
+        }
+        if texto.len() > "http://".len() && texto[.."http://".len()].eq_ignore_ascii_case("http://")
+        {
+            return Senal::Http(format!("http://{}", &texto["http://".len()..]));
         }
         match texto.strip_prefix(':').unwrap_or(texto).parse::<u16>() {
             Ok(puerto) if puerto > 0 => Senal::Puerto(puerto),
@@ -46,7 +56,7 @@ impl Senal {
                 .to_lowercase()
                 .contains(texto)
                 .then_some(Motivo::Frase),
-            Senal::Puerto(_) => None,
+            Senal::Puerto(_) | Senal::Http(_) => None,
         }
     }
 }
@@ -157,6 +167,11 @@ mod tests {
         assert_eq!(
             Senal::leer("Compiled OK"),
             Senal::Texto("compiled ok".into())
+        );
+        // La ruta conserva sus mayúsculas.
+        assert_eq!(
+            Senal::leer(" HTTP://localhost:3000/Health "),
+            Senal::Http("http://localhost:3000/Health".into())
         );
     }
 

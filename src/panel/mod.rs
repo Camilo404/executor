@@ -146,7 +146,10 @@ impl Marcadores {
             ),
             alias: t("Nombre de la carpeta", "Folder name"),
             entorno: "PORT=4000 DEBUG=1",
-            listo: t("auto · 5432 · texto", "auto · 5432 · text"),
+            listo: t(
+                "auto · 5432 · texto · http://localhost:3000/health",
+                "auto · 5432 · text · http://localhost:3000/health",
+            ),
             grupo: t("Nombre del grupo", "Group name"),
             paleta: t(
                 "Busca un proyecto o una acción…",

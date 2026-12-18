@@ -220,6 +220,12 @@ pub(super) struct Proyecto {
     pub(super) inicio: Option<Instant>,
     /// Cuánto tardó en estar listo, si se supo.
     pub(super) listo_en: Option<Duration>,
+    /// Sondas de salud seguidas que fallaron, desde que estuvo listo, y cuándo
+    /// falló la primera de ellas.
+    pub(super) fallos_salud: u32,
+    pub(super) primer_fallo: Option<Instant>,
+    /// Desde cuándo no responde a su sonda de salud, aunque siga en marcha.
+    pub(super) no_responde: Option<Instant>,
     /// Cuándo llegó la última línea de salida.
     pub(super) ultima_salida: Option<Instant>,
     /// La salida dijo que empezó a compilar y todavía no que terminó.
@@ -278,6 +284,9 @@ impl Proyecto {
         };
         match (senal, &self.otro_puerto) {
             (Senal::Puerto(p), Some(o)) if p == o.ocupado => Senal::Puerto(o.nuevo),
+            (Senal::Http(url), Some(o)) => {
+                Senal::Http(url.replacen(&format!(":{}", o.ocupado), &format!(":{}", o.nuevo), 1))
+            }
             (senal, _) => senal,
         }
     }
@@ -289,8 +298,20 @@ impl Proyecto {
         if let Some(o) = &self.otro_puerto {
             return Some(o.nuevo);
         }
-        if let Senal::Puerto(n) = self.senal() {
-            return Some(n);
+        match self.senal() {
+            Senal::Puerto(n) => return Some(n),
+            Senal::Http(url) => {
+                let puerto = url
+                    .split("://")
+                    .nth(1)
+                    .and_then(|r| r.split(['/', '?']).next())
+                    .and_then(|a| a.rsplit_once(':'))
+                    .and_then(|(_, p)| p.parse().ok());
+                if puerto.is_some() {
+                    return puerto;
+                }
+            }
+            _ => {}
         }
         let (manuales, _) = crate::config::leer_entorno(&self.entorno);
         let del_repo = self

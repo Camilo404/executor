@@ -36,6 +36,12 @@ pub(super) const PREFIJO_NOTIFICACION: &str = "executor-";
 const ESPERA_SIN_SENAL: Duration = Duration::from_secs(10);
 const SILENCIO: Duration = Duration::from_secs(3);
 const TOPE_SIN_SENAL: Duration = Duration::from_secs(30);
+/// Cuánto se espera la respuesta de una sonda de salud.
+const LIMITE_SONDA: Duration = Duration::from_millis(1500);
+/// Cada cuántos segundos se pregunta a la sonda de un proyecto ya listo.
+const CADA_SONDA: u64 = 5;
+/// Sondas seguidas sin respuesta sana para decir que no responde.
+const FALLOS_SALUD: u32 = 3;
 
 impl Panel {
     /// Cada segundo: mide CPU, memoria y puertos de lo que corre y refresca los
@@ -46,7 +52,7 @@ impl Panel {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 vuelta += 1;
-                let Ok((grupos, esperas)) = this.update(cx, |this, _| {
+                let Ok((grupos, esperas, sondas)) = this.update(cx, |this, _| {
                     this.refrescar_bandeja();
                     let grupos: Vec<_> = this
                         .proyectos
@@ -59,7 +65,24 @@ impl Panel {
                         .filter(|p| p.iniciando())
                         .map(|p| (p.id, p.senal()))
                         .collect();
-                    (grupos, esperas)
+                    // Las sondas HTTP: cada segundo mientras arranca; cada
+                    // CADA_SONDA segundos cuando ya está listo.
+                    let sondas: Vec<(usize, String, bool)> = this
+                        .proyectos
+                        .iter()
+                        .filter(|p| p.corriendo())
+                        .filter_map(|p| match p.senal() {
+                            Senal::Http(url) if p.iniciando() => Some((p.id, url, true)),
+                            Senal::Http(url)
+                                if p.estado == Estado::Ejecutando
+                                    && vuelta.is_multiple_of(CADA_SONDA) =>
+                            {
+                                Some((p.id, url, false))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    (grupos, esperas, sondas)
                 }) else {
                     break;
                 };
@@ -77,7 +100,7 @@ impl Panel {
                 }
                 // Mientras alguno espera a escuchar en un puerto, se miran cada segundo.
                 let con_puertos = vuelta % 3 == 1 || esperas.iter().any(|(_, s)| *s == Senal::Auto);
-                let (medidas, en_su_puerto) = cx
+                let (medidas, en_su_puerto, respuestas) = cx
                     .background_executor()
                     .spawn(async move {
                         let pgids: Vec<i32> = grupos.iter().map(|&(_, g)| g).collect();
@@ -94,13 +117,23 @@ impl Panel {
                                 _ => None,
                             })
                             .collect();
-                        (medidas, en_su_puerto)
+                        let respuestas: Vec<Sonda> = sondas
+                            .into_iter()
+                            .map(|(id, url, arrancando)| Sonda {
+                                id,
+                                codigo: sistema::http::estado(&url, LIMITE_SONDA),
+                                url,
+                                arrancando,
+                            })
+                            .collect();
+                        (medidas, en_su_puerto, respuestas)
                     })
                     .await;
                 if this
                     .update(cx, |this, cx| {
                         this.actualizar_medidas(medidas, cx);
-                        this.comprobar_listos(&en_su_puerto, cx);
+                        this.comprobar_listos(&en_su_puerto, &respuestas, cx);
+                        this.anotar_salud(&respuestas, cx);
                     })
                     .is_err()
                 {
@@ -205,7 +238,12 @@ impl Panel {
     /// Da por listos los que esperan un puerto que ya escucha (`en_su_puerto`,
     /// los de puerto fijo; los automáticos, si su grupo escucha en alguno) y,
     /// sin señal, los que llevan un rato en marcha y en silencio.
-    fn comprobar_listos(&mut self, en_su_puerto: &[(usize, u16)], cx: &mut Context<Self>) {
+    fn comprobar_listos(
+        &mut self,
+        en_su_puerto: &[(usize, u16)],
+        sondas: &[Sonda],
+        cx: &mut Context<Self>,
+    ) {
         let ahora = Instant::now();
         let listos: Vec<(usize, Option<Motivo>)> = self
             .proyectos
@@ -224,10 +262,78 @@ impl Panel {
                         .then_some((p.id, None)),
                 },
                 Senal::Texto(_) => None,
+                Senal::Http(_) => sondas
+                    .iter()
+                    .find(|s| s.id == p.id && s.arrancando)
+                    .and_then(|s| {
+                        let codigo = s.codigo.filter(|c| sistema::http::sano(*c))?;
+                        Some((p.id, Some(Motivo::Http(s.url.clone(), codigo))))
+                    }),
             })
             .collect();
         for (id, motivo) in listos {
             self.marcar_listo(id, motivo, cx);
+        }
+    }
+
+    /// Lo que contestaron las sondas de los proyectos ya listos: tras
+    /// [`FALLOS_SALUD`] fallos seguidos, «no responde»; al volver a contestar
+    /// bien, se dice en el registro.
+    fn anotar_salud(&mut self, sondas: &[Sonda], cx: &mut Context<Self>) {
+        let notificar = self.preferencias.notificaciones;
+        for sonda in sondas.iter().filter(|s| !s.arrancando) {
+            let Some(p) = self.proyecto_mut(sonda.id).filter(|p| p.corriendo()) else {
+                continue;
+            };
+            let destino = crate::formato::sin_esquema(&sonda.url).to_string();
+            let respuesta = match sonda.codigo {
+                Some(c) => c.to_string(),
+                None => t("sin respuesta", "no answer").into(),
+            };
+            if sonda.codigo.is_some_and(sistema::http::sano) {
+                p.fallos_salud = 0;
+                p.primer_fallo = None;
+                if let Some(desde) = p.no_responde.take() {
+                    let duro = formato::duracion(desde.elapsed());
+                    self.linea_de_sistema(
+                        sonda.id,
+                        tr!(
+                            "✓ Vuelve a responder · GET {destino} → {respuesta} (no respondió durante {duro})",
+                            "✓ Responding again · GET {destino} → {respuesta} (it didn't for {duro})"
+                        ),
+                    );
+                }
+                continue;
+            }
+            p.fallos_salud += 1;
+            let primer_fallo = *p.primer_fallo.get_or_insert_with(Instant::now);
+            if p.fallos_salud < FALLOS_SALUD || p.no_responde.is_some() {
+                continue;
+            }
+            // «No responde desde hace…» cuenta desde la primera sonda que falló.
+            p.no_responde = Some(primer_fallo);
+            let nombre = p.nombre();
+            self.linea_de_sistema(
+                sonda.id,
+                tr!(
+                    "✗ No responde · GET {destino} → {respuesta}, {FALLOS_SALUD} veces seguidas. El proceso sigue en marcha.",
+                    "✗ Not responding · GET {destino} → {respuesta}, {FALLOS_SALUD} times in a row. The process is still running."
+                ),
+            );
+            if notificar {
+                cx.show_system_notification(SystemNotification {
+                    tag: format!("{PREFIJO_NOTIFICACION}{}", sonda.id).into(),
+                    title: tr!("{nombre} no responde", "{nombre} isn't responding").into(),
+                    body: format!("GET {destino} → {respuesta}").into(),
+                    actions: vec![SystemNotificationAction {
+                        id: "reiniciar".into(),
+                        label: t("Reiniciar", "Restart").into(),
+                    }],
+                });
+            }
+        }
+        if !sondas.is_empty() {
+            cx.notify();
         }
     }
 
@@ -300,6 +406,9 @@ impl Panel {
         p.falta_programa = None;
         p.medidas = Medidas::default();
         p.listo_en = None;
+        p.fallos_salud = 0;
+        p.primer_fallo = None;
+        p.no_responde = None;
         p.ultima_salida = None;
         p.compilando = false;
         let mut cabecera = format!("$ {linea}");
@@ -655,6 +764,9 @@ impl Panel {
         p.pgid = None;
         p.entrada = None;
         p.medidas = Medidas::default();
+        p.fallos_salud = 0;
+        p.primer_fallo = None;
+        p.no_responde = None;
         let pedido = p.estado == Estado::Deteniendo;
         let duro = p.inicio.take().map(|i| i.elapsed()).unwrap_or_default();
         p.estado = if pedido {
@@ -1142,7 +1254,21 @@ fn dar_por_listo(p: &mut Proyecto, motivo: Option<Motivo>) -> Option<String> {
             "✓ Ready in {tardo} · listening on port {n}"
         ),
         Motivo::Frase => tr!("✓ Listo en {tardo}", "✓ Ready in {tardo}"),
+        Motivo::Http(url, codigo) => tr!(
+            "✓ Listo en {tardo} · GET {} → {codigo}",
+            "✓ Ready in {tardo} · GET {} → {codigo}",
+            formato::sin_esquema(&url)
+        ),
     })
+}
+
+/// Lo que contestó la sonda de salud de un proyecto en una vuelta del pulso.
+struct Sonda {
+    id: usize,
+    url: String,
+    /// Si el proyecto estaba arrancando (la sonda decide cuándo está listo).
+    arrancando: bool,
+    codigo: Option<u16>,
 }
 
 /// ¿Lleva [`ESPERA_SIN_SENAL`] en marcha y [`SILENCIO`] sin escribir, o ya

@@ -349,27 +349,34 @@ fn resumen_proyecto(p: &Proyecto) -> ResumenProyecto {
     if let Estado::Error(motivo) = &p.estado {
         detalle.push_str(&format!(": {motivo}"));
     }
-    let problema = if let Some(programa) = &p.falta_programa {
-        Some(tr!(
-            "No está instalado: {programa}",
-            "Not installed: {programa}"
-        ))
-    } else {
-        p.puerto_ocupado.map(|puerto| {
-            let quien = p
-                .dueno_puerto
-                .as_ref()
-                .map(|d| format!(" ({} {})", d.nombre, d.pid))
-                .unwrap_or_default();
-            match puerto {
-                Some(n) => tr!(
-                    "El puerto {n} ya está en uso{quien}",
-                    "Port {n} is already in use{quien}"
-                ),
-                None => t("Un puerto ya está en uso", "A port is already in use").into(),
-            }
-        })
-    };
+    let problema =
+        if let (Some(desde), crate::salida::listo::Senal::Http(url)) = (p.no_responde, p.senal()) {
+            Some(tr!(
+                "No responde a GET {url} desde hace {} s",
+                "Not responding to GET {url} for {} s",
+                desde.elapsed().as_secs()
+            ))
+        } else if let Some(programa) = &p.falta_programa {
+            Some(tr!(
+                "No está instalado: {programa}",
+                "Not installed: {programa}"
+            ))
+        } else {
+            p.puerto_ocupado.map(|puerto| {
+                let quien = p
+                    .dueno_puerto
+                    .as_ref()
+                    .map(|d| format!(" ({} {})", d.nombre, d.pid))
+                    .unwrap_or_default();
+                match puerto {
+                    Some(n) => tr!(
+                        "El puerto {n} ya está en uso{quien}",
+                        "Port {n} is already in use{quien}"
+                    ),
+                    None => t("Un puerto ya está en uso", "A port is already in use").into(),
+                }
+            })
+        };
     ResumenProyecto {
         nombre: p.nombre().to_string(),
         ruta: p.ruta.display().to_string(),

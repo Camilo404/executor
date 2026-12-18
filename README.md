@@ -15,7 +15,7 @@ behind.
 - **Detection**: suggests the commands to run each folder, the most likely one first. Pick another, or write your own.
 - **Processes**: each command runs in your login shell (so it picks up mise, nvm, asdf…) in its own process group; on Windows, through `cmd.exe` in a job object. **Stop** sends <kbd>Ctrl</kbd> <kbd>C</kbd> and escalates if needed. Quitting Executor stops everything it started, and if it crashes, it closes the leftovers the next time it opens.
 - **Logs**: each program's own colors (or Executor's highlighting of levels, URLs, paths and status codes where it has none); long stack traces fold to their useful frames; filter to warnings or errors; search; jump between errors with <kbd>F8</kbd>; <kbd>Ctrl</kbd>-click a URL or a `file:line:col` path to open it. Keeps the last 10,000 lines per project, and the last 2,000 across restarts of Executor.
-- **Ready, not just running**: a project shows *Starting…* until it prints its local URL, says something like `ready in 300 ms`, `listening on` or `ready to accept connections`, or starts listening on a port; then the log notes how long it took. Under **Ready when** in its settings you can pin it to a port (`5432`) or to text from its output. Without any signal it counts as started after 10 s of silence, or after 30 s.
+- **Ready, not just running**: a project shows *Starting…* until it prints its local URL, says something like `ready in 300 ms`, `listening on` or `ready to accept connections`, or starts listening on a port; then the log notes how long it took. Under **Ready when** in its settings you can pin it to a port (`5432`), to text from its output, or to a **health URL** (`http://localhost:3000/health`): it's ready when that answers 2xx or 3xx, and Executor keeps asking every 5 s afterwards; after three bad answers in a row it flags the project as *not responding* (with a desktop notification and a **Restart** button), even though the process is still running. Without any signal it counts as started after 10 s of silence, or after 30 s.
 - **Groups**: start several projects in order with one click, each one when the previous one is ready (`db → migrations → api → web`). A task that exits with code 0, like migrations, counts as done. Drag to reorder them, and stop them all together.
 - **Metrics**: uptime, time to ready, CPU, memory, processes and listening ports, with a 30-second chart. Click the address to open it in the browser.
 - **Problems**: flags a port already in use, and offers to close whoever holds it and retry, or to **use another port**: it runs again on the next free one, with `PORT` and, for tools that don't read it (Vite, Angular, uvicorn, Django, `http.server`…), their own option, until you close Executor. It also flags a program that isn't installed. A desktop notification tells you when something fails out of sight.
@@ -36,7 +36,7 @@ behind.
 A repository can carry its own settings, so the whole team gets the same commands. Its commands come first; what each person sets under **Settings** wins over the file.
 
 ```toml
-ready = "5173"                     # like "Ready when": a port or text from the output
+ready = "5173"                     # like "Ready when": a port, text from the output or a health URL
 env_files = [".env", ".env.local"]
 
 [env]

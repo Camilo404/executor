@@ -2,7 +2,7 @@
 //! equipo herede los mismos comandos, entorno y señal de listo:
 //!
 //! ```toml
-//! ready = "5173"                     # como «Listo cuando»: auto, un puerto o un texto
+//! ready = "5173"                     # como «Listo cuando»: auto, un puerto, un texto o una URL
 //! env_files = [".env", ".env.local"]
 //!
 //! [env]

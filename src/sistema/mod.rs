@@ -3,6 +3,7 @@
 
 mod abrir;
 pub mod git;
+pub mod http;
 mod medidas;
 
 /// Para instalar actualizaciones con pacman; en Windows se instalan sin terminal.
