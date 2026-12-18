@@ -53,45 +53,47 @@ fn main() {
     actualizacion::limpiar_restos();
     // Lo que dejó abierto una sesión anterior que terminó sin poder cerrarlo.
     let huerfanos = huerfanos::cerrar_los_que_quedaron();
-    application().run(move |cx: &mut App| {
-        cx.set_app_identity("executor", "Executor");
-        ui::campo::registrar_atajos(cx);
-        panel::registrar_atajos(cx);
-        let (config, config_apartada) = config::cargar();
-        idioma::poner(
-            config
-                .preferencias
-                .idioma
-                .unwrap_or_else(idioma::del_sistema),
-        );
-        let tamano = config.preferencias.ventana.unwrap_or((1180., 760.));
-        ventana::abrir(tamano, cx, move |window, cx| {
-            let mut panel = panel::Panel::new(config, window, cx);
-            panel.avisar_huerfanos(huerfanos, cx);
-            if let Some(ruta) = config_apartada {
-                panel.avisar_config_apartada(&ruta, cx);
-            }
-            panel
+    application()
+        .with_assets(ui::Iconos)
+        .run(move |cx: &mut App| {
+            cx.set_app_identity("executor", "Executor");
+            ui::campo::registrar_atajos(cx);
+            panel::registrar_atajos(cx);
+            let (config, config_apartada) = config::cargar();
+            idioma::poner(
+                config
+                    .preferencias
+                    .idioma
+                    .unwrap_or_else(idioma::del_sistema),
+            );
+            let tamano = config.preferencias.ventana.unwrap_or((1180., 760.));
+            ventana::abrir(tamano, cx, move |window, cx| {
+                let mut panel = panel::Panel::new(config, window, cx);
+                panel.avisar_huerfanos(huerfanos, cx);
+                if let Some(ruta) = config_apartada {
+                    panel.avisar_config_apartada(&ruta, cx);
+                }
+                panel
+            });
+            // Con bandeja, cerrar la ventana solo la esconde: los procesos siguen y
+            // se sale desde el menú del icono. Sin bandeja, cerrar es salir.
+            cx.on_window_closed(|cx, _| {
+                let en_bandeja = ventana::panel(cx).is_some_and(|p| p.read(cx).tiene_bandeja());
+                if cx.windows().is_empty() && !en_bandeja {
+                    cx.quit();
+                }
+            })
+            .detach();
+            cx.on_app_quit(|cx| {
+                if let Some(panel) = ventana::panel(cx) {
+                    panel.read(cx).guardar_historiales();
+                }
+                detener_procesos();
+                async {}
+            })
+            .detach();
+            cx.activate(true);
         });
-        // Con bandeja, cerrar la ventana solo la esconde: los procesos siguen y
-        // se sale desde el menú del icono. Sin bandeja, cerrar es salir.
-        cx.on_window_closed(|cx, _| {
-            let en_bandeja = ventana::panel(cx).is_some_and(|p| p.read(cx).tiene_bandeja());
-            if cx.windows().is_empty() && !en_bandeja {
-                cx.quit();
-            }
-        })
-        .detach();
-        cx.on_app_quit(|cx| {
-            if let Some(panel) = ventana::panel(cx) {
-                panel.read(cx).guardar_historiales();
-            }
-            detener_procesos();
-            async {}
-        })
-        .detach();
-        cx.activate(true);
-    });
 }
 
 /// Si la app recibe SIGTERM, SIGINT o SIGHUP (cerrar sesión, `kill`, Ctrl+C en la

@@ -14,8 +14,8 @@ use crate::{
     salida::listo::Senal,
     tr,
     ui::{
-        Tono, alfa, avatar, boton, boton_si, chip, color, minigrafica, pista, sombra_tarjeta,
-        tarjeta_metrica,
+        Icono, Tono, alfa, avatar, boton, boton_con, boton_con_si, boton_icono, chip, color, icono,
+        minigrafica, pista, sombra_tarjeta, tarjeta_metrica,
     },
 };
 
@@ -129,8 +129,13 @@ impl Panel {
                 ),
             )
             .child(
-                boton(("reiniciar-sin-respuesta", id), t("Reiniciar", "Restart"), Tono::Neutro)
-                    .h(px(24.))
+                boton_con(
+                    ("reiniciar-sin-respuesta", id),
+                    Icono::Reiniciar,
+                    t("Reiniciar", "Restart"),
+                    Tono::Neutro,
+                )
+                .h(px(24.))
                     .on_click(cx.listener(move |this, _, _, cx| this.reiniciar(id, cx))),
             )
             .into_any_element()
@@ -300,7 +305,7 @@ impl Panel {
             .items_center()
             .gap_1()
             .child(
-                boton("abrir-editor", "Editor", Tono::Fantasma)
+                boton_con("abrir-editor", Icono::Editor, "Editor", Tono::Fantasma)
                     .tooltip(pista(
                         t("Abrir en el editor", "Open in the editor"),
                         Some("Ctrl E"),
@@ -308,17 +313,26 @@ impl Panel {
                     .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Editor, cx))),
             )
             .child(
-                boton("abrir-terminal", "Terminal", Tono::Fantasma)
-                    .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Terminal, cx))),
+                boton_con(
+                    "abrir-terminal",
+                    Icono::Terminal,
+                    "Terminal",
+                    Tono::Fantasma,
+                )
+                .tooltip(pista(
+                    t(
+                        "Abrir una terminal en la carpeta",
+                        "Open a terminal in the folder",
+                    ),
+                    None,
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Terminal, cx))),
             )
             .child(
-                boton(
+                boton_con(
                     "ajustes",
-                    if self.ajustes {
-                        t("Ajustes ▴", "Settings ▴")
-                    } else {
-                        t("Ajustes ▾", "Settings ▾")
-                    },
+                    Icono::Ajustes,
+                    t("Ajustes", "Settings"),
                     if self.ajustes {
                         Tono::Neutro
                     } else {
@@ -327,22 +341,26 @@ impl Panel {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.alternar_ajustes(window, cx))),
             )
-            .child(
-                boton(
+            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(rgb(color::BORDE)))
+            .child(if confirmar {
+                boton_con(
                     ("quitar", id),
-                    if confirmar {
-                        t("¿Quitar? Clic otra vez", "Remove? Click again")
-                    } else {
-                        t("Quitar", "Remove")
-                    },
-                    if confirmar {
-                        Tono::Peligro
-                    } else {
-                        Tono::Fantasma
-                    },
+                    Icono::Quitar,
+                    t("¿Quitar? Clic otra vez", "Remove? Click again"),
+                    Tono::Peligro,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.pedir_quitar(id, cx))),
-            )
+                .on_click(cx.listener(move |this, _, _, cx| this.pedir_quitar(id, cx)))
+            } else {
+                boton_icono(("quitar", id), Icono::Quitar, 28., Tono::Fantasma)
+                    .tooltip(pista(
+                        t(
+                            "Quitar de Executor (la carpeta no se toca)",
+                            "Remove from Executor (the folder stays)",
+                        ),
+                        None,
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pedir_quitar(id, cx)))
+            })
     }
 
     /// El aviso de puerto ocupado: quién lo tiene, el botón para usar otro
@@ -500,20 +518,15 @@ impl Panel {
                 )))
             })
             .when(!m.puertos.is_empty(), |d| {
-                d.child(
-                    celda(tarjeta_metrica(
-                        t("PUERTOS", "PORTS"),
-                        "",
-                        color::TEXTO,
-                        None,
-                    ))
-                    .gap_1p5()
+                let puertos = div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .children(m.puertos.iter().map(|&puerto| {
                         let url = format!("http://localhost:{puerto}");
                         div()
                             .id(("puerto", puerto as usize))
                             .px_1p5()
-                            .py_0p5()
                             .rounded_md()
                             .bg(alfa(color::VERDE, 0.10))
                             .border_1()
@@ -524,8 +537,13 @@ impl Panel {
                             .cursor_pointer()
                             .hover(|s| s.bg(alfa(color::VERDE, 0.2)))
                             .child(format!(":{puerto}"))
+                            .tooltip(pista(sin_esquema(&url).to_string(), None))
                             .on_click(move |_, _, cx| cx.open_url(&url))
-                    })),
+                    }));
+                d.child(
+                    // Del ancho de sus puertos: sola en una fila no se estira vacía.
+                    tarjeta_metrica(t("PUERTOS", "PORTS"), puertos, color::TEXTO, None)
+                        .min_w(px(118.)),
                 )
             })
             .into_any_element()
@@ -657,16 +675,24 @@ impl Panel {
                         .cursor_pointer()
                         .hover(|s| s.bg(alfa(color::VERDE, 0.18)))
                         .child(sin_esquema(&url).trim_end_matches('/').to_string())
-                        .child("↗")
+                        .child(icono(Icono::Abrir, 11., rgb(color::VERDE)))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             });
         let compartir = Panel::se_puede_compartir(p).then(|| {
-            boton(
+            boton_con(
                 ("compartir", id),
-                t("⇪  Compartir", "⇪  Share"),
+                Icono::Compartir,
+                t("Compartir", "Share"),
                 Tono::Fantasma,
             )
+            .tooltip(pista(
+                t(
+                    "Abrir un enlace público (cloudflared o ngrok)",
+                    "Open a public link (cloudflared or ngrok)",
+                ),
+                None,
+            ))
             .on_click(cx.listener(move |this, _, _, cx| this.compartir(id, cx)))
         });
         let acciones = div()
@@ -676,10 +702,11 @@ impl Panel {
             .gap_2()
             .children(compartir)
             .child(
-                boton_si(
+                boton_con_si(
                     tiene_comando,
                     ("reiniciar", id),
-                    t("↻  Reiniciar", "↻  Restart"),
+                    Icono::Reiniciar,
+                    t("Reiniciar", "Restart"),
                     Tono::Neutro,
                 )
                 .when(tiene_comando, |b| {
@@ -687,22 +714,24 @@ impl Panel {
                 }),
             )
             .child(if corriendo || esperando {
-                boton(
+                boton_con(
                     ("detener", id),
+                    Icono::Detener,
                     if esperando {
-                        t("■  Cancelar", "■  Cancel")
+                        t("Cancelar", "Cancel")
                     } else {
-                        t("■  Detener", "■  Stop")
+                        t("Detener", "Stop")
                     },
                     Tono::Peligro,
                 )
                 .tooltip(pista(t("Detener", "Stop"), Some("⇧ F5")))
                 .on_click(cx.listener(move |this, _, _, cx| this.detener(id, cx)))
             } else {
-                boton_si(
+                boton_con_si(
                     tiene_comando,
                     ("ejecutar", id),
-                    t("▶  Ejecutar", "▶  Run"),
+                    Icono::Ejecutar,
+                    t("Ejecutar", "Run"),
                     Tono::Primario,
                 )
                 .tooltip(pista(t("Ejecutar", "Run"), Some("F5")))
@@ -726,32 +755,38 @@ fn celda(tarjeta: Div) -> Div {
     tarjeta.flex_1().min_w(px(118.))
 }
 
-/// «⇣ Traer 3» junto a la rama, cuando el remoto tiene commits que aquí no.
+/// «Traer 3» junto a la rama, cuando el remoto tiene commits que aquí no.
 fn boton_traer(p: &Proyecto, cx: &mut Context<Panel>) -> Option<AnyElement> {
     let s = p.sincronia.as_ref().filter(|s| s.por_traer > 0)?;
     let id = p.id;
     let texto = if p.git_ocupado {
         t("Trayendo…", "Pulling…").to_string()
     } else {
-        tr!("⇣ Traer {}", "⇣ Pull {}", s.por_traer)
+        tr!("Traer {}", "Pull {}", s.por_traer)
     };
     Some(
-        boton_si(!p.git_ocupado, ("traer", id), texto, Tono::Neutro)
-            .h(px(22.))
-            .px_2()
-            .tooltip(pista(
-                tr!(
-                    "Traer {} commits de {} (git pull --ff-only)",
-                    "Pull {} commits from {} (git pull --ff-only)",
-                    s.por_traer,
-                    s.remota
-                ),
-                None,
-            ))
-            .when(!p.git_ocupado, |b| {
-                b.on_click(cx.listener(move |this, _, _, cx| this.traer_cambios(id, cx)))
-            })
-            .into_any_element(),
+        boton_con_si(
+            !p.git_ocupado,
+            ("traer", id),
+            Icono::Traer,
+            texto,
+            Tono::Neutro,
+        )
+        .h(px(22.))
+        .px_2()
+        .tooltip(pista(
+            tr!(
+                "Traer {} commits de {} (git pull --ff-only)",
+                "Pull {} commits from {} (git pull --ff-only)",
+                s.por_traer,
+                s.remota
+            ),
+            None,
+        ))
+        .when(!p.git_ocupado, |b| {
+            b.on_click(cx.listener(move |this, _, _, cx| this.traer_cambios(id, cx)))
+        })
+        .into_any_element(),
     )
 }
 
@@ -810,9 +845,14 @@ fn banda_enlace(id: usize, tunel: &Tunel, cx: &mut Context<Panel>) -> AnyElement
                         .on_click(move |_, _, cx| cx.open_url(&abrir)),
                 )
                 .child(
-                    boton(("copiar-enlace", id), t("Copiar", "Copy"), Tono::Neutro)
-                        .h(px(24.))
-                        .on_click(cx.listener(move |this, _, _, cx| this.copiar_enlace(id, cx))),
+                    boton_con(
+                        ("copiar-enlace", id),
+                        Icono::Copiar,
+                        t("Copiar", "Copy"),
+                        Tono::Neutro,
+                    )
+                    .h(px(24.))
+                    .on_click(cx.listener(move |this, _, _, cx| this.copiar_enlace(id, cx))),
                 )
                 .child(
                     boton(

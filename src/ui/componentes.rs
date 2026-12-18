@@ -7,6 +7,7 @@ use gpui::{
     SharedString, Stateful, Window, div, prelude::*, pulsating_between, px, rgb,
 };
 
+use super::iconos::{Icono, icono};
 use super::tema::{alfa, color, degradado, resplandor};
 
 #[derive(Clone, Copy)]
@@ -32,8 +33,67 @@ pub fn boton_si(
     texto: impl Into<SharedString>,
     tono: Tono,
 ) -> Stateful<Div> {
+    base_boton(habilitado, id, tono).child(texto.into())
+}
+
+/// Botón con un icono delante del texto.
+pub fn boton_con(
+    id: impl Into<ElementId>,
+    simbolo: Icono,
+    texto: impl Into<SharedString>,
+    tono: Tono,
+) -> Stateful<Div> {
+    boton_con_si(true, id, simbolo, texto, tono)
+}
+
+/// [`boton_con`] que, si no está habilitado, se ve apagado.
+pub fn boton_con_si(
+    habilitado: bool,
+    id: impl Into<ElementId>,
+    simbolo: Icono,
+    texto: impl Into<SharedString>,
+    tono: Tono,
+) -> Stateful<Div> {
+    base_boton(habilitado, id, tono)
+        .gap_1p5()
+        .child(icono_de_boton(simbolo, 13., habilitado, tono))
+        .child(texto.into())
+}
+
+/// Botón cuadrado de `lado` píxeles con solo un icono (el nombre va en el tooltip).
+pub fn boton_icono(
+    id: impl Into<ElementId>,
+    simbolo: Icono,
+    lado: f32,
+    tono: Tono,
+) -> Stateful<Div> {
+    base_boton(true, id, tono)
+        .size(px(lado))
+        .px_0()
+        .child(icono_de_boton(simbolo, (lado * 0.5).round(), true, tono))
+}
+
+/// El icono de un botón, con el mismo color que su texto también al pasar el mouse.
+fn icono_de_boton(simbolo: Icono, tamano: f32, habilitado: bool, tono: Tono) -> gpui::Svg {
+    let (normal, encima) = if !habilitado {
+        (color::TENUE, color::TENUE)
+    } else {
+        match tono {
+            Tono::Primario => (color::BLANCO, color::BLANCO),
+            Tono::Peligro => (color::ROJO, color::ROJO),
+            Tono::Neutro => (color::TEXTO, color::TEXTO),
+            Tono::Fantasma => (color::SECUNDARIO, color::TEXTO),
+        }
+    };
+    icono(simbolo, tamano, rgb(normal)).group_hover(GRUPO_BOTON, move |s| s.text_color(rgb(encima)))
+}
+
+const GRUPO_BOTON: &str = "boton";
+
+fn base_boton(habilitado: bool, id: impl Into<ElementId>, tono: Tono) -> Stateful<Div> {
     let base = div()
         .id(id.into())
+        .group(GRUPO_BOTON)
         .flex_none()
         .flex()
         .items_center()
@@ -44,8 +104,7 @@ pub fn boton_si(
         .rounded_lg()
         .border_1()
         .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .child(texto.into());
+        .font_weight(FontWeight::MEDIUM);
     if !habilitado {
         return base
             .bg(rgb(color::ELEVADO))
@@ -81,11 +140,35 @@ pub fn boton_si(
     }
 }
 
-pub fn boton_icono(id: impl Into<ElementId>, icono: &'static str, tono: Tono) -> Stateful<Div> {
-    boton(id, icono, tono)
+/// Botón cuadrado de la barra del registro con solo un icono; `activo` lo
+/// deja resaltado y `hex`, si se da, le pone ese color.
+pub fn boton_barra_icono(
+    id: impl Into<ElementId>,
+    simbolo: Icono,
+    activo: bool,
+    hex: Option<u32>,
+) -> Stateful<Div> {
+    let (normal, encima) = match hex {
+        Some(hex) => (hex, hex),
+        None if activo => (color::ACENTO_SUAVE, color::ACENTO_SUAVE),
+        None => (color::SECUNDARIO, color::TEXTO),
+    };
+    div()
+        .id(id.into())
+        .group(GRUPO_BOTON)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
         .size(px(24.))
-        .px_0()
-        .text_size(px(9.))
+        .rounded_md()
+        .cursor_pointer()
+        .when(activo, |d| d.bg(alfa(color::ACENTO, 0.14)))
+        .when(!activo, |d| d.hover(|s| s.bg(rgb(color::ELEVADO))))
+        .child(
+            icono(simbolo, 14., rgb(normal))
+                .group_hover(GRUPO_BOTON, move |s| s.text_color(rgb(encima))),
+        )
 }
 
 /// Botón pequeño de la barra del registro; `activo` lo deja resaltado.
@@ -116,25 +199,32 @@ pub fn boton_barra(
         .child(texto.into())
 }
 
-/// Botón de la barra del registro con un color propio (rojo para los errores, por ejemplo).
+/// Botón de la barra del registro con icono, texto y un color propio (rojo
+/// para los errores, por ejemplo).
 pub fn boton_barra_de(
     id: impl Into<ElementId>,
+    simbolo: Icono,
     texto: impl Into<SharedString>,
     hex: u32,
 ) -> Stateful<Div> {
     div()
         .id(id.into())
+        .group(GRUPO_BOTON)
         .flex_none()
         .flex()
         .items_center()
         .gap_1p5()
-        .h(px(22.))
+        .h(px(24.))
         .px_2()
         .rounded_md()
         .text_xs()
         .cursor_pointer()
         .text_color(alfa(hex, 0.85))
         .hover(move |s| s.bg(alfa(hex, 0.12)).text_color(rgb(hex)))
+        .child(
+            icono(simbolo, 13., alfa(hex, 0.85))
+                .group_hover(GRUPO_BOTON, move |s| s.text_color(rgb(hex))),
+        )
         .child(texto.into())
 }
 
@@ -270,18 +360,21 @@ pub fn indicador(hex: u32, periodo: Option<u64>, id: impl Into<ElementId>) -> An
 /// nueva. Siempre ocupa `huecos` barras; si hay menos valores, se alinean a la
 /// derecha. Las barras viejas se ven más apagadas.
 pub fn minigrafica(valores: &[f32], huecos: usize, hex: u32) -> Div {
-    const ALTO: f32 = 16.;
+    const ALTO: f32 = 20.;
     let vacios = huecos.saturating_sub(valores.len());
     let n = valores.len().max(1) as f32;
     div()
-        .flex_none()
+        .flex_1()
+        .min_w_0()
+        .max_w(px(huecos as f32 * 3.))
         .flex()
         .items_end()
         .gap(px(1.))
         .h(px(ALTO))
         .children((0..vacios).map(|_| {
             div()
-                .w(px(2.))
+                .flex_1()
+                .min_w(px(1.))
                 .h(px(1.))
                 .rounded(px(1.))
                 .bg(alfa(color::BORDE, 0.6))
@@ -289,7 +382,8 @@ pub fn minigrafica(valores: &[f32], huecos: usize, hex: u32) -> Div {
         .children(valores.iter().enumerate().map(|(i, v)| {
             let alto = (v.clamp(0., 1.) * ALTO).max(1.5);
             div()
-                .w(px(2.))
+                .flex_1()
+                .min_w(px(1.))
                 .h(px(alto))
                 .rounded(px(1.))
                 .bg(alfa(hex, 0.3 + 0.7 * (i as f32 + 1.) / n))
@@ -297,10 +391,10 @@ pub fn minigrafica(valores: &[f32], huecos: usize, hex: u32) -> Div {
 }
 
 /// Recuadro de una métrica: etiqueta arriba, valor abajo y, si hay, una
-/// minigráfica a la derecha.
+/// minigráfica que ocupa el resto, pegada a la derecha.
 pub fn tarjeta_metrica(
     etiqueta: &'static str,
-    valor: impl Into<SharedString>,
+    valor: impl IntoElement,
     hex: u32,
     grafica: Option<Div>,
 ) -> Div {
@@ -309,7 +403,7 @@ pub fn tarjeta_metrica(
         .flex()
         .items_center()
         .gap_3()
-        .h(px(40.))
+        .h(px(46.))
         .px_3()
         .rounded_lg()
         .bg(alfa(color::NEGRO, 0.22))
@@ -317,8 +411,10 @@ pub fn tarjeta_metrica(
         .border_color(rgb(color::BORDE_SUAVE))
         .child(
             div()
+                .flex_none()
                 .flex()
                 .flex_col()
+                .gap(px(2.))
                 .child(
                     div()
                         .text_size(px(9.5))
@@ -328,13 +424,16 @@ pub fn tarjeta_metrica(
                 )
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(hex))
-                        .child(valor.into()),
+                        .child(valor),
                 ),
         )
-        .children(grafica)
+        .children(grafica.map(|g| div().flex_1().min_w_0().flex().justify_end().child(g)))
 }
 
 /// Interruptor de encendido/apagado.

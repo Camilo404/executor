@@ -17,7 +17,10 @@ use crate::{
         seleccion,
     },
     tr,
-    ui::{alfa, boton_barra, boton_barra_de, caja_campo, color, interruptor},
+    ui::{
+        Icono, alfa, boton_barra, boton_barra_de, boton_barra_icono, caja_campo, color, icono,
+        interruptor,
+    },
 };
 
 /// Medidas de una fila, que dependen del tamaño de letra.
@@ -300,17 +303,21 @@ impl Panel {
             .gap_1()
             .when(errores > 0, |d| {
                 d.child(
-                    boton_barra_de("ir-error", t("⚠ Ir al error", "⚠ Go to error"), color::ROJO)
-                        .tooltip(crate::ui::pista(
-                            t("Error siguiente", "Next error"),
-                            Some("F8"),
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
+                    boton_barra_de(
+                        "ir-error",
+                        Icono::Alerta,
+                        t("Ir al error", "Go to error"),
+                        color::ROJO,
+                    )
+                    .tooltip(crate::ui::pista(
+                        t("Error siguiente", "Next error"),
+                        Some("F8"),
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
                 )
             })
             .child(
-                boton_barra("buscar", "⌕", self.buscando)
-                    .text_size(px(14.))
+                boton_barra_icono("buscar", Icono::Buscar, self.buscando, None)
                     .tooltip(crate::ui::pista(t("Buscar", "Search"), Some("Ctrl F")))
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.buscando {
@@ -321,8 +328,7 @@ impl Panel {
                     })),
             )
             .child(
-                boton_barra("horas", "◷", self.preferencias.horas)
-                    .text_size(px(14.))
+                boton_barra_icono("horas", Icono::Reloj, self.preferencias.horas, None)
                     .tooltip(crate::ui::pista(
                         t("Mostrar horas", "Show times"),
                         Some("Ctrl H"),
@@ -352,22 +358,28 @@ impl Panel {
                     })),
             )
             .child(
-                boton_barra(("copiar", id), if self.copiado { "✓" } else { "⧉" }, false)
-                    .text_size(px(14.))
-                    .tooltip(crate::ui::pista(
-                        if self.seleccion_visible().is_some() {
-                            t("Copiar la selección", "Copy the selection")
-                        } else {
-                            t("Copiar todo el registro", "Copy the whole output")
-                        },
-                        Some("Ctrl C"),
-                    ))
-                    .when(self.copiado, |b| b.text_color(rgb(color::VERDE)))
-                    .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
+                boton_barra_icono(
+                    ("copiar", id),
+                    if self.copiado {
+                        Icono::Hecho
+                    } else {
+                        Icono::Copiar
+                    },
+                    false,
+                    self.copiado.then_some(color::VERDE),
+                )
+                .tooltip(crate::ui::pista(
+                    if self.seleccion_visible().is_some() {
+                        t("Copiar la selección", "Copy the selection")
+                    } else {
+                        t("Copiar todo el registro", "Copy the whole output")
+                    },
+                    Some("Ctrl C"),
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
             )
             .child(
-                boton_barra(("guardar", id), "⤓", false)
-                    .text_size(px(14.))
+                boton_barra_icono(("guardar", id), Icono::Guardar, false, None)
                     .tooltip(crate::ui::pista(
                         t("Guardar el registro", "Save the output"),
                         Some("Ctrl S"),
@@ -375,8 +387,7 @@ impl Panel {
                     .on_click(cx.listener(|this, _, _, cx| this.exportar(cx))),
             )
             .child(
-                boton_barra(("limpiar", id), "⌫", false)
-                    .text_size(px(14.))
+                boton_barra_icono(("limpiar", id), Icono::Limpiar, false, None)
                     .tooltip(crate::ui::pista(t("Limpiar", "Clear"), Some("Ctrl L")))
                     .on_click(cx.listener(|this, _, _, cx| this.limpiar(cx))),
             )
@@ -443,7 +454,7 @@ impl Panel {
                 caja_campo(enfocado)
                     .flex_1()
                     .max_w(px(420.))
-                    .child(div().text_color(rgb(color::TENUE)).child("⌕"))
+                    .child(icono(Icono::Buscar, 13., rgb(color::TENUE)))
                     .child(self.campo_busqueda.clone())
                     .child(
                         div()

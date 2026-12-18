@@ -13,8 +13,8 @@ use crate::{
     proceso::Fin,
     tr,
     ui::{
-        Tono, alfa, avatar, boton, boton_icono, color, icono_grupo, indicador, insignia, logo,
-        pista, sombra_tarjeta,
+        Icono, Tono, alfa, avatar, boton, boton_icono, color, icono, icono_grupo, indicador,
+        insignia, logo, pista, sombra_tarjeta,
     },
 };
 
@@ -156,7 +156,7 @@ impl Panel {
                     s.border_color(rgb(color::BORDE))
                         .text_color(rgb(color::SECUNDARIO))
                 })
-                .child("⌕")
+                .child(icono(Icono::Buscar, 13., rgb(color::TENUE)))
                 .child(
                     div()
                         .flex_1()
@@ -189,7 +189,7 @@ impl Panel {
             })
             .child(div().flex_1())
             .child(
-                accion_lateral("nuevo-grupo", t("+ nuevo", "+ new"), color::ACENTO)
+                accion_lateral("nuevo-grupo", Icono::Mas, t("nuevo", "new"), color::ACENTO)
                     .on_click(cx.listener(|this, _, window, cx| this.nuevo_grupo(window, cx))),
             );
         Some(
@@ -282,22 +282,25 @@ impl Panel {
             )
             .when(puede_arrancar, |d| {
                 d.child(
-                    boton_icono(("arrancar-grupo", gid), "▶", Tono::Fantasma).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.arrancar_grupo(gid, cx);
-                        }),
-                    ),
+                    boton_icono(
+                        ("arrancar-grupo", gid),
+                        Icono::Ejecutar,
+                        24.,
+                        Tono::Fantasma,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.arrancar_grupo(gid, cx);
+                    })),
                 )
             })
             .when(puede_detener, |d| {
                 d.child(
-                    boton_icono(("detener-grupo", gid), "■", Tono::Peligro).on_click(cx.listener(
-                        move |this, _, _, cx| {
+                    boton_icono(("detener-grupo", gid), Icono::Detener, 24., Tono::Peligro)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.detener_grupo(gid, cx);
-                        },
-                    )),
+                        })),
                 )
             })
             .into_any_element()
@@ -325,14 +328,24 @@ impl Panel {
             .child(div().flex_1())
             .when(hay_ejecutables && self.proyectos.len() > 1, |d| {
                 d.child(
-                    accion_lateral("ejecutar-todos", t("▶ todos", "▶ all"), color::VERDE)
-                        .on_click(cx.listener(|this, _, _, cx| this.ejecutar_todos(cx))),
+                    accion_lateral(
+                        "ejecutar-todos",
+                        Icono::Ejecutar,
+                        t("todos", "all"),
+                        color::VERDE,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.ejecutar_todos(cx))),
                 )
             })
             .when(hay_activos, |d| {
                 d.child(
-                    accion_lateral("detener-todos", t("■ todos", "■ all"), color::ROJO)
-                        .on_click(cx.listener(|this, _, _, cx| this.detener_todos(cx))),
+                    accion_lateral(
+                        "detener-todos",
+                        Icono::Detener,
+                        t("todos", "all"),
+                        color::ROJO,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.detener_todos(cx))),
                 )
             })
     }
@@ -373,6 +386,7 @@ impl Panel {
             .child(
                 div()
                     .id("agregar")
+                    .group("agregar")
                     .flex()
                     .items_center()
                     .justify_center()
@@ -391,7 +405,11 @@ impl Panel {
                             .bg(alfa(color::ACENTO, 0.08))
                             .text_color(rgb(color::TEXTO))
                     })
-                    .child(t("+  Agregar carpeta", "+  Add folder"))
+                    .child(
+                        icono(Icono::Carpeta, 14., rgb(color::SECUNDARIO))
+                            .group_hover("agregar", |s| s.text_color(rgb(color::TEXTO))),
+                    )
+                    .child(t("Agregar carpeta", "Add folder"))
                     .tooltip(pista(t("Agregar carpeta", "Add folder"), Some("Ctrl O")))
                     .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
             )
@@ -739,7 +757,12 @@ impl Panel {
                 d.child(
                     boton_icono(
                         ("accion", id),
-                        if activo { "■" } else { "▶" },
+                        if activo {
+                            Icono::Detener
+                        } else {
+                            Icono::Ejecutar
+                        },
+                        24.,
                         if activo {
                             Tono::Peligro
                         } else {
@@ -848,9 +871,18 @@ fn resumen_grupo(g: &Grupo, miembros: &[&Proyecto]) -> ResumenGrupo {
     }
 }
 
-fn accion_lateral(id: &'static str, texto: &'static str, hex: u32) -> gpui::Stateful<gpui::Div> {
+fn accion_lateral(
+    id: &'static str,
+    simbolo: Icono,
+    texto: &'static str,
+    hex: u32,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .group("accion-lateral")
+        .flex()
+        .items_center()
+        .gap_1()
         .px_1p5()
         .py_0p5()
         .rounded_md()
@@ -859,6 +891,10 @@ fn accion_lateral(id: &'static str, texto: &'static str, hex: u32) -> gpui::Stat
         .text_color(alfa(hex, 0.85))
         .cursor_pointer()
         .hover(move |s| s.bg(alfa(hex, 0.14)).text_color(rgb(hex)))
+        .child(
+            icono(simbolo, 10., alfa(hex, 0.85))
+                .group_hover("accion-lateral", move |s| s.text_color(rgb(hex))),
+        )
         .child(texto)
 }
 
