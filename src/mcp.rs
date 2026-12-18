@@ -354,6 +354,9 @@ enum Veredicto {
     Listo,
     /// Falló, con los nombres de los proyectos que fallaron.
     Fallo(Vec<String>),
+    /// Hay proyectos detenidos. Puede ser el instante entre que un reinicio
+    /// detiene el proceso y lo vuelve a lanzar: falla si sigue así a la vuelta.
+    Detenido(Vec<String>),
     Sigue,
 }
 
@@ -363,18 +366,21 @@ fn veredicto(r: &Resumen) -> Veredicto {
     }
     // Mientras un grupo arranca, sus proyectos siguientes esperan detenidos.
     let arrancando = r.grupos.iter().any(|g| g.arrancando);
-    let fallidos: Vec<String> = r
-        .proyectos
-        .iter()
-        .filter(|p| match p.estado {
-            EstadoResumen::Failed | EstadoResumen::Restarting => true,
-            EstadoResumen::Stopped | EstadoResumen::Stopping => !arrancando,
-            _ => false,
-        })
-        .map(|p| p.nombre.clone())
-        .collect();
+    let nombres = |estados: &[EstadoResumen]| -> Vec<String> {
+        r.proyectos
+            .iter()
+            .filter(|p| estados.contains(&p.estado))
+            .map(|p| p.nombre.clone())
+            .collect()
+    };
+    let fallidos = nombres(&[EstadoResumen::Failed, EstadoResumen::Restarting]);
     if !fallidos.is_empty() {
         return Veredicto::Fallo(fallidos);
+    }
+    // «Stopping» no cuenta: es también el primer paso de un reinicio.
+    let detenidos = nombres(&[EstadoResumen::Stopped]);
+    if !detenidos.is_empty() && !arrancando {
+        return Veredicto::Detenido(detenidos);
     }
     let listos = r
         .proyectos
@@ -419,9 +425,21 @@ fn esperar(
     pausa: Duration,
 ) -> Result<String, String> {
     let hasta = Instant::now() + limite;
+    let mut detenido_antes = false;
     loop {
         let r = resumen(Some(nombre.to_string()), pedir)?;
-        match veredicto(&r) {
+        let veredicto = match veredicto(&r) {
+            Veredicto::Detenido(nombres) if detenido_antes => Veredicto::Fallo(nombres),
+            Veredicto::Detenido(_) => {
+                detenido_antes = true;
+                Veredicto::Sigue
+            }
+            otro => {
+                detenido_antes = false;
+                otro
+            }
+        };
+        match veredicto {
             Veredicto::Listo => return Ok(describir(&r)),
             Veredicto::Fallo(fallidos) if fallidos.is_empty() => {
                 return Err(t("El grupo no tiene proyectos.", "The group has no projects.").into());
@@ -442,7 +460,7 @@ fn esperar(
                 }
                 return Err(texto);
             }
-            Veredicto::Sigue => {}
+            Veredicto::Sigue | Veredicto::Detenido(_) => {}
         }
         if Instant::now() >= hasta {
             return Err(tr!(
@@ -632,7 +650,10 @@ mod tests {
         let r = resumen(vec![proyecto("db", Ready), proyecto("api", Stopped)], true);
         assert_eq!(veredicto(&r), Veredicto::Sigue);
         let r = resumen(vec![proyecto("api", Stopped)], false);
-        assert_eq!(veredicto(&r), Veredicto::Fallo(vec!["api".into()]));
+        assert_eq!(veredicto(&r), Veredicto::Detenido(vec!["api".into()]));
+        // Deteniéndose puede ser un reinicio: se sigue esperando.
+        let r = resumen(vec![proyecto("api", Stopping)], false);
+        assert_eq!(veredicto(&r), Veredicto::Sigue);
         let r = resumen(
             vec![proyecto("db", Ready), proyecto("api", Restarting)],
             false,
@@ -671,6 +692,38 @@ mod tests {
         estado.set(EstadoResumen::Failed);
         let fallo = esperar("api", Duration::from_secs(5), &pedir, Duration::ZERO).unwrap_err();
         assert!(fallo.contains("EADDRINUSE"), "{fallo}");
+
+        // Detenido un instante (un reinicio) no es un fallo; detenido dos veces seguidas, sí.
+        let secuencia = RefCell::new(vec![
+            EstadoResumen::Ready,
+            EstadoResumen::Starting,
+            EstadoResumen::Stopped,
+            EstadoResumen::Stopping,
+        ]);
+        let reinicio = |orden: Orden| match orden {
+            Orden::Resumen { .. } => {
+                let mut s = secuencia.borrow_mut();
+                let ahora = if s.len() > 1 { s.pop().unwrap() } else { s[0] };
+                let r = Resumen {
+                    proyectos: vec![proyecto("api", ahora)],
+                    grupos: Vec::new(),
+                };
+                bien(serde_json::to_string(&r).unwrap())
+            }
+            _ => bien(""),
+        };
+        assert!(esperar("api", Duration::from_secs(5), &reinicio, Duration::ZERO).is_ok());
+        let quieto = |orden: Orden| match orden {
+            Orden::Resumen { .. } => bien(
+                serde_json::to_string(&Resumen {
+                    proyectos: vec![proyecto("api", EstadoResumen::Stopped)],
+                    grupos: Vec::new(),
+                })
+                .unwrap(),
+            ),
+            _ => bien(""),
+        };
+        assert!(esperar("api", Duration::from_secs(5), &quieto, Duration::ZERO).is_err());
 
         // Si nunca llega, se rinde al pasar el tiempo.
         vueltas.set(-100);
