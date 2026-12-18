@@ -746,6 +746,9 @@ impl Panel {
             }));
         }
 
+        // Si no va a volver a arrancar, el enlace público ya no lleva a nada.
+        let vuelve = reiniciar || espera.is_some();
+
         if fallo && notificar {
             let nombre = p.nombre();
             let detalle = p
@@ -778,6 +781,9 @@ impl Panel {
                 },
             });
         }
+        if !vuelve {
+            self.cerrar_tunel(id, cx);
+        }
         if reiniciar {
             // Fuera de esta tarea, que es la que está terminando.
             cx.spawn(async move |this, cx| {
@@ -793,8 +799,10 @@ impl Panel {
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
-        // Detenerlo a mano (no para reiniciar) deja de vigilar su carpeta.
-        if !p.reiniciar {
+        // Detenerlo a mano (no para reiniciar) deja de vigilar su carpeta y
+        // cierra su enlace público.
+        let a_mano = !p.reiniciar;
+        if a_mano {
             p._vigia = None;
         }
         if p.esperando() {
@@ -802,6 +810,9 @@ impl Panel {
         } else if let Some(pgid) = p.pgid {
             proceso::detener(pgid);
             p.estado = Estado::Deteniendo;
+        }
+        if a_mano {
+            self.cerrar_tunel(id, cx);
         }
         cx.notify();
     }

@@ -10,6 +10,7 @@
 //! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
 //! - `paleta`: la paleta de comandos (Ctrl K).
 //! - `puertos`: la ventana con todo lo que escucha en la máquina.
+//! - `tunel`: el enlace público de un proyecto.
 //! - `vista`: cómo se dibuja todo.
 
 mod acciones;
@@ -24,6 +25,7 @@ mod paleta;
 mod proyectos;
 mod puertos;
 mod registro;
+mod tunel;
 mod vista;
 
 use std::time::Duration;

@@ -20,6 +20,7 @@ behind.
 - **Metrics**: uptime, time to ready, CPU, memory, processes and listening ports, with a 30-second chart. Click the address to open it in the browser.
 - **Problems**: flags a port already in use, and offers to close whoever holds it and retry, or to **use another port**: it runs again on the next free one, with `PORT` and, for tools that don't read it (Vite, Angular, uvicorn, Django, `http.server`…), their own option, until you close Executor. It also flags a program that isn't installed. A desktop notification tells you when something fails out of sight.
 - **Ports in use** (<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd>): everything listening on the machine, whether only this machine or the network can reach it, which program and project has it, and which project it blocks; open it in the browser, stop the project or close the program.
+- **Public link**: **Share** opens a tunnel to the project's port with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) (no account) or, if that isn't installed, ngrok, to try a webhook or show your work. Copy the link or close it; it survives restarts and closes when the project stops or Executor quits.
 - **Tray** (Linux): closing the window keeps Executor and its processes running in the system tray (Waybar, quickshell, KDE…); its menu starts or stops each project and group, opens the window again or quits. Opening Executor again brings back the window instead of starting a second copy.
 - **Several commands from one folder**: run another of its commands alongside (Vite and Tailwind, an API and its worker) in an entry of its own, with its own log, status and history.
 - **Restart on save**: optionally restarts a project when a file in its folder changes (ignoring `node_modules`, `target`, build output, logs and local databases), or starts it again if it had crashed.
@@ -56,7 +57,7 @@ With Executor open, the same binary controls it from a terminal: `executor statu
 
 | Tool | |
 | --- | --- |
-| `list_projects` | State of each project and group: `ready`, `starting`, `failed`…, URL, ports, uptime, time to ready, errors and warnings, and known problems (port in use, program not installed) |
+| `list_projects` | State of each project and group: `ready`, `starting`, `failed`…, URL, public link, ports, uptime, time to ready, errors and warnings, and known problems (port in use, program not installed) |
 | `start` · `stop` · `restart` | A project, or a group in order |
 | `use_another_port` | Runs again on the next free port a project whose port is in use |
 | `logs` | Its last lines, only warnings or errors, or just what's new since the last call |

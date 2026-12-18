@@ -111,6 +111,7 @@ impl Panel {
         let ocupado = p
             .puerto_ocupado
             .map(|puerto| self.banda_puerto_ocupado(p, puerto, cx));
+        let enlace = p.tunel.as_ref().map(|t| banda_enlace(id, t, cx));
 
         div()
             .flex()
@@ -129,6 +130,7 @@ impl Panel {
             .child(identidad)
             .child(self.metricas(p))
             .children(error)
+            .children(enlace)
             .children(ocupado)
             .children(falta)
             .children(repo_roto)
@@ -601,11 +603,20 @@ impl Panel {
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             });
+        let compartir = Panel::se_puede_compartir(p).then(|| {
+            boton(
+                ("compartir", id),
+                t("⇪  Compartir", "⇪  Share"),
+                Tono::Fantasma,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.compartir(id, cx)))
+        });
         let acciones = div()
             .flex_none()
             .flex()
             .items_center()
             .gap_2()
+            .children(compartir)
             .child(
                 boton_si(
                     tiene_comando,
@@ -649,6 +660,83 @@ impl Panel {
             .child(linea)
             .child(acciones)
     }
+}
+
+/// El enlace público: abriéndose, o la URL con copiar y cerrar.
+fn banda_enlace(id: usize, tunel: &Tunel, cx: &mut Context<Panel>) -> AnyElement {
+    let Some(url) = tunel.url.clone() else {
+        let con = tunel.herramienta.unwrap_or("cloudflared / ngrok");
+        return banda(
+            color::ACENTO,
+            tr!(
+                "Abriendo un enlace público con {con}…",
+                "Opening a public link with {con}…"
+            ),
+        )
+        .child(div().flex_1())
+        .child(
+            boton(
+                ("cancelar-enlace", id),
+                t("Cancelar", "Cancel"),
+                Tono::Fantasma,
+            )
+            .h(px(24.))
+            .on_click(cx.listener(move |this, _, _, cx| this.cerrar_tunel(id, cx))),
+        )
+        .into_any_element();
+    };
+    let abrir = url.clone();
+    // En dos filas, para que la URL y los botones quepan en una ventana estrecha.
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .bg(alfa(color::ACENTO, 0.08))
+        .border_1()
+        .border_color(alfa(color::ACENTO, 0.25))
+        .text_xs()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(chip(t("Público", "Public")))
+                .child(
+                    div()
+                        .id(("enlace-publico", id))
+                        .flex_1()
+                        .min_w(px(80.))
+                        .truncate()
+                        .text_color(rgb(color::ACENTO_SUAVE))
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .child(sin_esquema(&url).to_string())
+                        .on_click(move |_, _, cx| cx.open_url(&abrir)),
+                )
+                .child(
+                    boton(("copiar-enlace", id), t("Copiar", "Copy"), Tono::Neutro)
+                        .h(px(24.))
+                        .on_click(cx.listener(move |this, _, _, cx| this.copiar_enlace(id, cx))),
+                )
+                .child(
+                    boton(
+                        ("cerrar-enlace", id),
+                        t("Cerrar enlace", "Close link"),
+                        Tono::Fantasma,
+                    )
+                    .h(px(24.))
+                    .on_click(cx.listener(move |this, _, _, cx| this.cerrar_tunel(id, cx))),
+                ),
+        )
+        .child(div().text_color(rgb(color::TENUE)).child(tr!(
+            "→ localhost:{} · cualquiera con el enlace puede abrirlo",
+            "→ localhost:{} · anyone with the link can open it",
+            tunel.puerto
+        )))
+        .into_any_element()
 }
 
 fn banda(hex: u32, texto: impl Into<SharedString>) -> gpui::Div {

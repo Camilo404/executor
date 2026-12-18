@@ -79,6 +79,19 @@ impl Estado {
     }
 }
 
+/// El enlace público de un proyecto: el túnel en marcha y lo que dijo.
+pub(super) struct Tunel {
+    pub(super) pgid: i32,
+    pub(super) puerto: u16,
+    /// La URL pública, cuando la herramienta la dice.
+    pub(super) url: Option<String>,
+    /// cloudflared o ngrok, cuando se sabe cuál.
+    pub(super) herramienta: Option<&'static str>,
+    /// Las últimas líneas de su salida, por si falla.
+    pub(super) ultimas: VecDeque<String>,
+    pub(super) _lector: Task<()>,
+}
+
 /// La ventana «Puertos en uso», mientras está abierta.
 pub(super) struct MapaPuertos {
     /// Lo que escucha, de menor a mayor puerto; `None` hasta la primera mirada.
@@ -196,6 +209,8 @@ pub(super) struct Proyecto {
     pub(super) dueno_puerto: Option<Dueno>,
     /// Otro puerto elegido en esta sesión porque el suyo estaba ocupado.
     pub(super) otro_puerto: Option<OtroPuerto>,
+    /// Su enlace público, si se abrió uno.
+    pub(super) tunel: Option<Tunel>,
     pub(super) pgid: Option<i32>,
     /// Entrada estándar del proceso en marcha.
     pub(super) entrada: Option<Entrada>,
@@ -567,6 +582,9 @@ pub(super) enum AccionPaleta {
     Reiniciar(usize),
     LiberarPuerto(usize),
     Puertos,
+    Compartir(usize),
+    CopiarEnlace(usize),
+    CerrarEnlace(usize),
     UsarOtroPuerto(usize),
     VolverAlPuerto(usize),
     Navegador(String),

@@ -97,6 +97,9 @@ pub struct ResumenProyecto {
     pub url: Option<String>,
     #[serde(rename = "ports")]
     pub puertos: Vec<u16>,
+    /// Su enlace público, si la persona abrió uno desde Executor.
+    #[serde(rename = "public_url")]
+    pub url_publica: Option<String>,
     #[serde(rename = "uptime_seconds")]
     pub en_marcha: Option<u64>,
     #[serde(rename = "ready_after_ms")]

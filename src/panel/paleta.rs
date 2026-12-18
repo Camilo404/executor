@@ -716,6 +716,9 @@ impl Panel {
             }
             AccionPaleta::LiberarPuerto(id) => self.liberar_puerto(id, cx),
             AccionPaleta::Puertos => self.abrir_puertos(cx),
+            AccionPaleta::Compartir(id) => self.compartir(id, cx),
+            AccionPaleta::CopiarEnlace(id) => self.copiar_enlace(id, cx),
+            AccionPaleta::CerrarEnlace(id) => self.cerrar_tunel(id, cx),
             AccionPaleta::UsarOtroPuerto(id) => self.usar_otro_puerto(id, cx),
             AccionPaleta::VolverAlPuerto(id) => self.volver_al_puerto(id, cx),
             AccionPaleta::Navegador(url) => cx.open_url(&url),
@@ -894,6 +897,49 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
             "⚡",
             AccionPaleta::LiberarPuerto(p.id),
         ));
+    }
+    match p.tunel.as_ref().map(|t| t.url.clone()) {
+        Some(Some(url)) => {
+            v.push(entrada(
+                t("Copiar el enlace público", "Copy the public link").into(),
+                &url,
+                None,
+                "⧉",
+                AccionPaleta::CopiarEnlace(p.id),
+            ));
+            v.push(entrada(
+                t("Cerrar el enlace público", "Close the public link").into(),
+                t(
+                    "Deja de estar accesible desde internet",
+                    "It stops being reachable from the internet",
+                ),
+                None,
+                "⊘",
+                AccionPaleta::CerrarEnlace(p.id),
+            ));
+        }
+        Some(None) => v.push(entrada(
+            t("Cancelar el enlace público", "Cancel the public link").into(),
+            t("Todavía se está abriendo", "It's still opening"),
+            None,
+            "⊘",
+            AccionPaleta::CerrarEnlace(p.id),
+        )),
+        None if Panel::se_puede_compartir(p) => v.push(entrada(
+            t(
+                "Compartir con un enlace público",
+                "Share with a public link",
+            )
+            .into(),
+            t(
+                "Un túnel de cloudflared o ngrok: cualquiera con el enlace puede abrirlo",
+                "A cloudflared or ngrok tunnel: anyone with the link can open it",
+            ),
+            None,
+            "⇪",
+            AccionPaleta::Compartir(p.id),
+        )),
+        None => {}
     }
     if let Some(Some(puerto)) = p.puerto_ocupado {
         v.push(entrada(

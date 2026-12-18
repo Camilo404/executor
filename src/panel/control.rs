@@ -382,6 +382,7 @@ fn resumen_proyecto(p: &Proyecto) -> ResumenProyecto {
         } else {
             Vec::new()
         },
+        url_publica: p.tunel.as_ref().and_then(|t| t.url.clone()),
         en_marcha: p
             .inicio
             .filter(|_| p.corriendo())

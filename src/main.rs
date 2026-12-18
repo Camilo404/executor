@@ -17,6 +17,7 @@ mod panel;
 mod proceso;
 mod salida;
 mod sistema;
+mod tunel;
 mod ui;
 mod ventana;
 mod vigia;

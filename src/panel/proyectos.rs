@@ -42,6 +42,7 @@ impl Panel {
             falta_programa: None,
             dueno_puerto: None,
             otro_puerto: None,
+            tunel: None,
             pgid: None,
             entrada: None,
             historial_entrada: Vec::new(),
