@@ -290,8 +290,8 @@ impl Panel {
             )
     }
 
-    /// El aviso de puerto ocupado: quién lo tiene y, si se sabe, el botón para
-    /// cerrarlo y reintentar.
+    /// El aviso de puerto ocupado: quién lo tiene, el botón para usar otro
+    /// puerto y, si se sabe quién lo tiene, el de cerrarlo y reintentar.
     fn banda_puerto_ocupado(
         &self,
         p: &Proyecto,
@@ -324,9 +324,8 @@ impl Panel {
         };
         let texto = match puerto {
             Some(n) => tr!(
-                "El puerto {n} ya está en uso: {quien}. Ciérralo o usa otro puerto (p. ej. PORT={} en Ajustes).",
-                "Port {n} is already in use: {quien}. Close it or use another port (e.g. PORT={} in Settings).",
-                n.saturating_add(1)
+                "El puerto {n} ya está en uso: {quien}.",
+                "Port {n} is already in use: {quien}."
             ),
             None => t(
                 "Un puerto que necesita el proceso ya está en uso.",
@@ -348,10 +347,20 @@ impl Panel {
                 .h(px(24.))
                 .on_click(cx.listener(move |this, _, _, cx| this.liberar_puerto(id, cx)))
         });
+        let boton_otro = puerto.map(|_| {
+            boton(
+                ("otro-puerto", id),
+                t("Usar otro puerto", "Use another port"),
+                Tono::Neutro,
+            )
+            .h(px(24.))
+            .on_click(cx.listener(move |this, _, _, cx| this.usar_otro_puerto(id, cx)))
+        });
         banda(color::AMARILLO, texto)
             .flex()
             .items_center()
             .gap_3()
+            .children(boton_otro)
             .children(boton_liberar)
             .into_any_element()
     }

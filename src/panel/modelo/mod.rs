@@ -79,6 +79,15 @@ impl Estado {
     }
 }
 
+/// El puerto que usa un proyecto en lugar del suyo, que estaba ocupado. Vale
+/// mientras siga con el mismo comando.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct OtroPuerto {
+    pub(super) ocupado: u16,
+    pub(super) nuevo: u16,
+    pub(super) comando: String,
+}
+
 /// Cómo acabó la última ejecución.
 pub(super) struct Ultima {
     pub(super) cuando: Instant,
@@ -175,6 +184,8 @@ pub(super) struct Proyecto {
     pub(super) falta_programa: Option<String>,
     /// Quién tiene el puerto ocupado, si es un proceso de este usuario.
     pub(super) dueno_puerto: Option<Dueno>,
+    /// Otro puerto elegido en esta sesión porque el suyo estaba ocupado.
+    pub(super) otro_puerto: Option<OtroPuerto>,
     pub(super) pgid: Option<i32>,
     /// Entrada estándar del proceso en marcha.
     pub(super) entrada: Option<Entrada>,
@@ -234,11 +245,44 @@ impl Proyecto {
     }
 
     /// Cuándo está listo: lo de los ajustes o, si está vacío, lo de `executor.toml`.
+    /// Si espera el puerto que estaba ocupado, espera el que se usa en su lugar.
     pub(super) fn senal(&self) -> Senal {
-        match (&self.deteccion.repo, self.listo.trim()) {
+        let senal = match (&self.deteccion.repo, self.listo.trim()) {
             (Some(repo), "") => Senal::leer(repo.listo.as_deref().unwrap_or_default()),
             _ => Senal::leer(&self.listo),
+        };
+        match (senal, &self.otro_puerto) {
+            (Senal::Puerto(p), Some(o)) if p == o.ocupado => Senal::Puerto(o.nuevo),
+            (senal, _) => senal,
         }
+    }
+
+    /// El puerto en que debería escuchar, si se sabe: el que usa en lugar del
+    /// suyo, el de «Listo cuando», `PORT` en sus variables, o lo que dice su
+    /// comando (ver [`crate::deteccion::puerto::de_la_linea`]).
+    pub(super) fn puerto_esperado(&self) -> Option<u16> {
+        if let Some(o) = &self.otro_puerto {
+            return Some(o.nuevo);
+        }
+        if let Senal::Puerto(n) = self.senal() {
+            return Some(n);
+        }
+        let (manuales, _) = crate::config::leer_entorno(&self.entorno);
+        let del_repo = self
+            .deteccion
+            .repo
+            .iter()
+            .flat_map(|r| r.entorno.iter().cloned());
+        let port = manuales
+            .into_iter()
+            .chain(del_repo)
+            .find(|(clave, _)| clave == "PORT")
+            .and_then(|(_, valor)| valor.parse().ok());
+        port.or_else(|| {
+            let linea = self.comando_activo()?;
+            let guion = crate::deteccion::puerto::guion(&self.ruta, linea);
+            crate::deteccion::puerto::de_la_linea(linea, guion.as_deref())
+        })
     }
 
     /// Los archivos `.env` que se cargan: los de `executor.toml` y los elegidos.
@@ -512,6 +556,8 @@ pub(super) enum AccionPaleta {
     Detener(usize),
     Reiniciar(usize),
     LiberarPuerto(usize),
+    UsarOtroPuerto(usize),
+    VolverAlPuerto(usize),
     Navegador(String),
     Abrir(Abrir),
     Agregar,

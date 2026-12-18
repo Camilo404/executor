@@ -41,6 +41,7 @@ impl Panel {
             puerto_ocupado: None,
             falta_programa: None,
             dueno_puerto: None,
+            otro_puerto: None,
             pgid: None,
             entrada: None,
             historial_entrada: Vec::new(),

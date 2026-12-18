@@ -40,6 +40,10 @@ pub enum Orden {
     Reiniciar {
         nombre: String,
     },
+    /// Vuelve a arrancar un proyecto en otro puerto, porque el suyo está ocupado.
+    OtroPuerto {
+        nombre: String,
+    },
     /// Las líneas del registro desde la absoluta `desde` o, sin ella, las últimas `lineas`.
     Registro {
         nombre: String,

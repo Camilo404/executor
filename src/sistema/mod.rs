@@ -13,5 +13,5 @@ pub use abrir::{abrir_carpeta, abrir_en_editor, abrir_terminal, resolver_ruta, r
 pub use medidas::nombre_de_proceso;
 pub use medidas::{
     Dueno, Uso, cpu, dueno_puerto, grupo_e_inicio, medir_grupos, memoria_total, procesos_de_grupo,
-    puerto_en_uso, terminar,
+    puerto_en_uso, puerto_libre, terminar,
 };

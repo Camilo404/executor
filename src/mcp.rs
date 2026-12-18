@@ -163,6 +163,15 @@ fn herramientas() -> Value {
             "Restart a project, or stop a group and start it again in order.",
         ),
         {
+            "name": "use_another_port",
+            "title": "Use another port",
+            "description": "When a project can't start because its port is in use (list_projects \
+    shows it as its problem), start it again on the next free port, until Executor closes. Executor sets \
+    PORT and, for tools that don't read it (Vite, Angular, uvicorn, Django…), passes their port option. \
+    Then call wait_until_ready.",
+            "inputSchema": solo_nombre,
+        },
+        {
             "name": "logs",
             "title": "Read log",
             "description": "Read a project's output in Executor (Executor keeps the last 10,000 \
@@ -250,6 +259,9 @@ fn llamar(
         "start" => objetivo().and_then(|nombre| texto(pedir(Orden::Ejecutar { nombre }))),
         "stop" => objetivo().and_then(|nombre| texto(pedir(Orden::Detener { nombre }))),
         "restart" => objetivo().and_then(|nombre| texto(pedir(Orden::Reiniciar { nombre }))),
+        "use_another_port" => {
+            objetivo().and_then(|nombre| texto(pedir(Orden::OtroPuerto { nombre })))
+        }
         "logs" => objetivo().and_then(|nombre| {
             let solo = match argumentos.get("level").and_then(Value::as_str) {
                 None | Some("all") => Solo::Todo,
@@ -522,6 +534,7 @@ mod tests {
                 "start",
                 "stop",
                 "restart",
+                "use_another_port",
                 "logs",
                 "wait_until_ready"
             ]

@@ -112,6 +112,27 @@ impl Panel {
                 },
                 cx,
             ),
+            Orden::OtroPuerto { nombre } => match self.buscar(&nombre) {
+                Ok(Objetivo::Proyecto(id)) => {
+                    let Some(Some(puerto)) = self.proyecto(id).and_then(|p| p.puerto_ocupado)
+                    else {
+                        return Respuesta::mal(t(
+                            "No se sabe de ningún puerto ocupado en ese proyecto",
+                            "No port in use is known for that project",
+                        ));
+                    };
+                    self.usar_otro_puerto(id, cx);
+                    Respuesta::bien(tr!(
+                        "⇢ buscando un puerto libre después del {puerto}",
+                        "⇢ looking for a free port after {puerto}"
+                    ))
+                }
+                Ok(Objetivo::Grupo(_)) => Respuesta::mal(t(
+                    "Es para un proyecto, no para un grupo",
+                    "It's for a project, not a group",
+                )),
+                Err(e) => Respuesta::mal(e),
+            },
             Orden::Registro {
                 nombre,
                 desde,

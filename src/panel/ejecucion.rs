@@ -9,6 +9,7 @@ use gpui::{Context, SystemNotification, SystemNotificationAction, Task, Window};
 use super::{Panel, modelo::*};
 use crate::{
     config::{self, dotenv},
+    deteccion::puerto,
     formato,
     idioma::t,
     proceso::{self, Evento, Fin},
@@ -257,6 +258,18 @@ impl Panel {
             cx.notify();
             return;
         };
+        // El puerto que usa en lugar del suyo, mientras no cambie de comando.
+        if p.otro_puerto.as_ref().is_some_and(|o| o.comando != comando) {
+            p.otro_puerto = None;
+        }
+        let otro_puerto = p.otro_puerto.clone();
+        let comando = match &otro_puerto {
+            Some(o) => {
+                let guion = puerto::guion(&p.ruta, &comando);
+                puerto::cambiar(&comando, guion.as_deref(), o.ocupado, o.nuevo).linea
+            }
+            None => comando,
+        };
         let linea = match p.deteccion.necesita_instalar(&p.ruta) {
             Some(instalar) => format!("{instalar} && {comando}"),
             None => comando,
@@ -277,6 +290,9 @@ impl Panel {
         let claves_manuales: Vec<String> = manuales.iter().map(|(k, _)| k.clone()).collect();
         for (clave, valor) in manuales {
             dotenv::poner(&mut entorno, clave, valor);
+        }
+        if let Some(o) = &otro_puerto {
+            dotenv::poner(&mut entorno, "PORT".into(), o.nuevo.to_string());
         }
         p.url = None;
         p.puerto_ocupado = None;
@@ -305,6 +321,14 @@ impl Panel {
         .collect();
         if !origen.is_empty() {
             cabecera.push_str(&tr!("   [entorno: {}]", "   [env: {}]", origen.join(" · ")));
+        }
+        if let Some(o) = &otro_puerto {
+            cabecera.push_str(&tr!(
+                "   [puerto {} en vez del {}]",
+                "   [port {} instead of {}]",
+                o.nuevo,
+                o.ocupado
+            ));
         }
         p.registro.agregar(cabecera, TipoLinea::Sistema);
         for fallo in ilegibles {
@@ -479,7 +503,9 @@ impl Panel {
                         p.url = diagnostico::extraer_url(&texto);
                     }
                     if p.puerto_ocupado.is_none() {
-                        p.puerto_ocupado = diagnostico::puerto_ocupado(&texto);
+                        // Si el aviso no dice cuál (Python, Django), se deduce del proyecto.
+                        p.puerto_ocupado = diagnostico::puerto_ocupado(&texto)
+                            .map(|puerto| puerto.or_else(|| p.puerto_esperado()));
                         if let Some(Some(puerto)) = p.puerto_ocupado {
                             buscar_dueno = Some(puerto);
                         }
@@ -824,6 +850,82 @@ impl Panel {
         for id in ids {
             self.detener(id, cx);
         }
+    }
+
+    /// Vuelve a arrancar el proyecto en el siguiente puerto libre, en vez del que
+    /// está ocupado: con `PORT` y, si la herramienta no lo lee, con su opción
+    /// (ver [`puerto::cambiar`]). Vale para esta sesión de Executor.
+    pub(super) fn usar_otro_puerto(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.proyecto(id) else {
+            return;
+        };
+        let (Some(Some(ocupado)), Some(comando)) =
+            (p.puerto_ocupado, p.comando_activo().map(str::to_string))
+        else {
+            return;
+        };
+        // Si ya usaba otro y también está ocupado, se sigue contando el original.
+        let original = p
+            .otro_puerto
+            .as_ref()
+            .filter(|o| o.comando == comando)
+            .map_or(ocupado, |o| o.ocupado);
+        cx.spawn(async move |this, cx| {
+            let libre = cx
+                .background_executor()
+                .spawn(async move { sistema::puerto_libre(ocupado.saturating_add(1)) })
+                .await;
+            this.update(cx, |this, cx| {
+                let Some(nuevo) = libre else {
+                    this.avisar(
+                        tr!(
+                            "No hay un puerto libre cerca del {ocupado}",
+                            "There's no free port near {ocupado}"
+                        ),
+                        TipoAviso::Alerta,
+                        cx,
+                    );
+                    return;
+                };
+                let Some(p) = this.proyecto_mut(id) else {
+                    return;
+                };
+                p.otro_puerto = Some(OtroPuerto {
+                    ocupado: original,
+                    nuevo,
+                    comando,
+                });
+                p.puerto_ocupado = None;
+                p.dueno_puerto = None;
+                this.linea_de_sistema(
+                    id,
+                    tr!(
+                        "El puerto {ocupado} está ocupado: se usa el {nuevo} hasta que cierres Executor",
+                        "Port {ocupado} is in use: using {nuevo} until you close Executor"
+                    ),
+                );
+                this.reiniciar(id, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Deja de usar el otro puerto y, si está en marcha, lo reinicia en el suyo.
+    pub(super) fn volver_al_puerto(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(p) = self.proyecto_mut(id) else {
+            return;
+        };
+        let Some(o) = p.otro_puerto.take() else {
+            return;
+        };
+        let corriendo = p.corriendo();
+        self.linea_de_sistema(id, tr!("Vuelve al puerto {}", "Back to port {}", o.ocupado));
+        if corriendo {
+            self.reiniciar(id, cx);
+        }
+        cx.notify();
     }
 
     /// Cierra el proceso que tiene ocupado el puerto y, cuando se libera, vuelve

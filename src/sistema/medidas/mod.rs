@@ -24,6 +24,11 @@ pub use plataforma::{
 #[cfg(windows)]
 pub use windows::nombre_de_proceso;
 
+/// El primer puerto desde `desde` en el que no escucha nadie (mira hasta 100).
+pub fn puerto_libre(desde: u16) -> Option<u16> {
+    (desde.max(1)..=desde.saturating_add(99)).find(|p| !puerto_en_uso(*p))
+}
+
 /// Consumo de un grupo de procesos en un momento dado.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Uso {

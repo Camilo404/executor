@@ -18,7 +18,7 @@ behind.
 - **Ready, not just running**: a project shows *Starting…* until it prints its local URL, says something like `ready in 300 ms`, `listening on` or `ready to accept connections`, or starts listening on a port; then the log notes how long it took. Under **Ready when** in its settings you can pin it to a port (`5432`) or to text from its output. Without any signal it counts as started after 10 s of silence, or after 30 s.
 - **Groups**: start several projects in order with one click, each one when the previous one is ready (`db → migrations → api → web`). A task that exits with code 0, like migrations, counts as done. Drag to reorder them, and stop them all together.
 - **Metrics**: uptime, time to ready, CPU, memory, processes and listening ports, with a 30-second chart. Click the address to open it in the browser.
-- **Problems**: flags a port already in use (and offers to close whoever holds it and retry) or a program that isn't installed. A desktop notification tells you when something fails out of sight.
+- **Problems**: flags a port already in use, and offers to close whoever holds it and retry, or to **use another port**: it runs again on the next free one, with `PORT` and, for tools that don't read it (Vite, Angular, uvicorn, Django, `http.server`…), their own option, until you close Executor. It also flags a program that isn't installed. A desktop notification tells you when something fails out of sight.
 - **Tray** (Linux): closing the window keeps Executor and its processes running in the system tray (Waybar, quickshell, KDE…); its menu starts or stops each project and group, opens the window again or quits. Opening Executor again brings back the window instead of starting a second copy.
 - **Several commands from one folder**: run another of its commands alongside (Vite and Tailwind, an API and its worker) in an entry of its own, with its own log, status and history.
 - **Restart on save**: optionally restarts a project when a file in its folder changes (ignoring `node_modules`, `target`, build output, logs and local databases), or starts it again if it had crashed.
@@ -57,6 +57,7 @@ With Executor open, the same binary controls it from a terminal: `executor statu
 | --- | --- |
 | `list_projects` | State of each project and group: `ready`, `starting`, `failed`…, URL, ports, uptime, time to ready, errors and warnings, and known problems (port in use, program not installed) |
 | `start` · `stop` · `restart` | A project, or a group in order |
+| `use_another_port` | Runs again on the next free port a project whose port is in use |
 | `logs` | Its last lines, only warnings or errors, or just what's new since the last call |
 | `wait_until_ready` | Waits until it's ready (or a group is); if it fails, returns the end of its log |
 

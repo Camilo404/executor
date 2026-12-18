@@ -705,6 +705,8 @@ impl Panel {
                 self.reiniciar(id, cx);
             }
             AccionPaleta::LiberarPuerto(id) => self.liberar_puerto(id, cx),
+            AccionPaleta::UsarOtroPuerto(id) => self.usar_otro_puerto(id, cx),
+            AccionPaleta::VolverAlPuerto(id) => self.volver_al_puerto(id, cx),
             AccionPaleta::Navegador(url) => cx.open_url(&url),
             AccionPaleta::Abrir(que) => self.abrir(que, cx),
             AccionPaleta::Agregar => self.elegir_carpetas(cx),
@@ -880,6 +882,32 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
             None,
             "⚡",
             AccionPaleta::LiberarPuerto(p.id),
+        ));
+    }
+    if let Some(Some(puerto)) = p.puerto_ocupado {
+        v.push(entrada(
+            t("Usar otro puerto", "Use another port").into(),
+            &tr!(
+                "Vuelve a ejecutar en el siguiente puerto libre después del {puerto}",
+                "Runs again on the next free port after {puerto}"
+            ),
+            None,
+            "⇢",
+            AccionPaleta::UsarOtroPuerto(p.id),
+        ));
+    }
+    if let Some(o) = &p.otro_puerto {
+        v.push(entrada(
+            tr!("Volver al puerto {}", "Back to port {}", o.ocupado),
+            &tr!(
+                "Ahora usa el {} porque el {} estaba ocupado",
+                "It uses {} now because {} was in use",
+                o.nuevo,
+                o.ocupado
+            ),
+            None,
+            "⇠",
+            AccionPaleta::VolverAlPuerto(p.id),
         ));
     }
     acciones_de(p, true, v);
