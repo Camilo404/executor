@@ -14,8 +14,8 @@ use crate::{
     salida::listo::Senal,
     tr,
     ui::{
-        Tono, alfa, avatar, boton, boton_si, chip, color, minigrafica, sombra_tarjeta,
-        tarjeta_metrica, tecla,
+        Tono, alfa, avatar, boton, boton_si, chip, color, minigrafica, pista, sombra_tarjeta,
+        tarjeta_metrica,
     },
 };
 
@@ -72,8 +72,10 @@ impl Panel {
             return div().into_any_element();
         };
         let nombre = p.nombre();
+        // Si no cabe todo, los botones bajan a otra línea: el nombre no se esconde.
         let identidad = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_3()
             .child(avatar(&nombre, 36.))
@@ -168,7 +170,7 @@ impl Panel {
         let (id, nombre) = (p.id, p.nombre());
         div()
             .flex_1()
-            .min_w_0()
+            .min_w(px(220.))
             .flex()
             .flex_col()
             .gap_1p5()
@@ -201,11 +203,8 @@ impl Panel {
                     .min_w_0()
                     .child(pastilla_estado(&p.estado, ("punto-encabezado", id)))
                     .children(p.deteccion.tecnologias.iter().map(|t| chip(t.clone())))
-                    .children(
-                        p.rama
-                            .as_ref()
-                            .map(|rama| self.chip_rama(p.id, rama, p.cambios, cx)),
-                    )
+                    .children(p.rama.as_ref().map(|rama| self.chip_rama(p, rama, cx)))
+                    .children(boton_traer(p, cx))
                     .child(
                         div()
                             .id(("ruta", id))
@@ -224,13 +223,27 @@ impl Panel {
 
     /// La rama de git y, si hay, cuántos archivos tienen cambios sin confirmar.
     /// Un clic abre la lista de ramas para cambiar a otra (también Ctrl B).
-    fn chip_rama(
-        &self,
-        id: usize,
-        rama: &str,
-        cambios: Option<usize>,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<Div> {
+    fn chip_rama(&self, p: &Proyecto, rama: &str, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let (id, cambios) = (p.id, p.cambios);
+        let (por_traer, por_subir) = p
+            .sincronia
+            .as_ref()
+            .map_or((0, 0), |s| (s.por_traer, s.por_subir));
+        let remota = p.sincronia.as_ref().map(|s| s.remota.clone());
+        let explicacion = match (&remota, por_traer, por_subir) {
+            (None, _, _) => tr!(
+                "Rama «{rama}» · sin rama del remoto · clic para cambiar",
+                "Branch “{rama}” · no remote branch · click to switch"
+            ),
+            (Some(r), 0, 0) => tr!(
+                "Al día con {r} · clic para cambiar de rama",
+                "Up to date with {r} · click to switch branch"
+            ),
+            (Some(r), traer, subir) => tr!(
+                "{traer} por traer y {subir} por subir respecto a {r} · clic para cambiar de rama",
+                "{traer} to pull and {subir} to push against {r} · click to switch branch"
+            ),
+        };
         div()
             .id(("rama", id))
             .flex_none()
@@ -259,7 +272,22 @@ impl Panel {
                         .child(format!("±{n}")),
                 )
             })
+            .when(por_traer > 0, |d| {
+                d.child(
+                    div()
+                        .text_color(rgb(color::LOG_INFO))
+                        .child(format!("↓{por_traer}")),
+                )
+            })
+            .when(por_subir > 0, |d| {
+                d.child(
+                    div()
+                        .text_color(rgb(color::VERDE))
+                        .child(format!("↑{por_subir}")),
+                )
+            })
             .child(div().text_color(alfa(color::ACENTO_2, 0.6)).child("▾"))
+            .tooltip(pista(explicacion, Some("Ctrl B")))
             .on_click(cx.listener(move |this, _, window, cx| this.abrir_ramas(id, window, cx)))
     }
 
@@ -273,7 +301,10 @@ impl Panel {
             .gap_1()
             .child(
                 boton("abrir-editor", "Editor", Tono::Fantasma)
-                    .child(tecla("Ctrl E"))
+                    .tooltip(pista(
+                        t("Abrir en el editor", "Open in the editor"),
+                        Some("Ctrl E"),
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.abrir(Abrir::Editor, cx))),
             )
             .child(
@@ -421,7 +452,7 @@ impl Panel {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(tarjeta_metrica(
+            .child(celda(tarjeta_metrica(
                 if p.iniciando() {
                     t("INICIANDO", "STARTING")
                 } else {
@@ -431,16 +462,16 @@ impl Panel {
                     .map_or("—".into(), |i| formato::duracion(i.elapsed())),
                 color::TEXTO,
                 None,
-            ))
+            )))
             .when_some(p.listo_en, |d, tardo| {
-                d.child(tarjeta_metrica(
+                d.child(celda(tarjeta_metrica(
                     t("LISTO EN", "READY IN"),
                     formato::duracion_precisa(tardo),
                     color::TEXTO,
                     None,
-                ))
+                )))
             })
-            .child(tarjeta_metrica(
+            .child(celda(tarjeta_metrica(
                 "CPU",
                 cpu,
                 cpu_color,
@@ -449,8 +480,8 @@ impl Panel {
                     MUESTRAS,
                     grafica_cpu.unwrap_or(color::ACENTO),
                 )),
-            ))
-            .child(tarjeta_metrica(
+            )))
+            .child(celda(tarjeta_metrica(
                 t("MEMORIA", "MEMORY"),
                 memoria.map_or("—".into(), formato::bytes),
                 memoria_color,
@@ -459,37 +490,42 @@ impl Panel {
                     MUESTRAS,
                     grafica_memoria.unwrap_or(color::ACENTO_2),
                 )),
-            ))
+            )))
             .when_some(m.uso.filter(|u| u.procesos > 1), |d, u| {
-                d.child(tarjeta_metrica(
+                d.child(celda(tarjeta_metrica(
                     t("PROCESOS", "PROCESSES"),
                     u.procesos.to_string(),
                     color::TEXTO,
                     None,
-                ))
+                )))
             })
             .when(!m.puertos.is_empty(), |d| {
                 d.child(
-                    tarjeta_metrica(t("PUERTOS", "PORTS"), "", color::TEXTO, None)
-                        .gap_1p5()
-                        .children(m.puertos.iter().map(|&puerto| {
-                            let url = format!("http://localhost:{puerto}");
-                            div()
-                                .id(("puerto", puerto as usize))
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_md()
-                                .bg(alfa(color::VERDE, 0.10))
-                                .border_1()
-                                .border_color(alfa(color::VERDE, 0.2))
-                                .text_xs()
-                                .font_family(self.fuente_mono.clone())
-                                .text_color(rgb(color::VERDE))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(alfa(color::VERDE, 0.2)))
-                                .child(format!(":{puerto}"))
-                                .on_click(move |_, _, cx| cx.open_url(&url))
-                        })),
+                    celda(tarjeta_metrica(
+                        t("PUERTOS", "PORTS"),
+                        "",
+                        color::TEXTO,
+                        None,
+                    ))
+                    .gap_1p5()
+                    .children(m.puertos.iter().map(|&puerto| {
+                        let url = format!("http://localhost:{puerto}");
+                        div()
+                            .id(("puerto", puerto as usize))
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(alfa(color::VERDE, 0.10))
+                            .border_1()
+                            .border_color(alfa(color::VERDE, 0.2))
+                            .text_xs()
+                            .font_family(self.fuente_mono.clone())
+                            .text_color(rgb(color::VERDE))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(alfa(color::VERDE, 0.2)))
+                            .child(format!(":{puerto}"))
+                            .on_click(move |_, _, cx| cx.open_url(&url))
+                    })),
                 )
             })
             .into_any_element()
@@ -660,7 +696,7 @@ impl Panel {
                     },
                     Tono::Peligro,
                 )
-                .child(tecla("⇧F5"))
+                .tooltip(pista(t("Detener", "Stop"), Some("⇧ F5")))
                 .on_click(cx.listener(move |this, _, _, cx| this.detener(id, cx)))
             } else {
                 boton_si(
@@ -669,7 +705,7 @@ impl Panel {
                     t("▶  Ejecutar", "▶  Run"),
                     Tono::Primario,
                 )
-                .child(tecla("F5"))
+                .tooltip(pista(t("Ejecutar", "Run"), Some("F5")))
                 .when(tiene_comando, |b| {
                     b.on_click(cx.listener(move |this, _, _, cx| this.ejecutar(id, cx)))
                 })
@@ -682,6 +718,41 @@ impl Panel {
             .child(linea)
             .child(acciones)
     }
+}
+
+/// Una tarjeta de métrica que se estira con las demás: todas del mismo ancho
+/// en cada fila, se vea la ventana ancha o estrecha.
+fn celda(tarjeta: Div) -> Div {
+    tarjeta.flex_1().min_w(px(118.))
+}
+
+/// «⇣ Traer 3» junto a la rama, cuando el remoto tiene commits que aquí no.
+fn boton_traer(p: &Proyecto, cx: &mut Context<Panel>) -> Option<AnyElement> {
+    let s = p.sincronia.as_ref().filter(|s| s.por_traer > 0)?;
+    let id = p.id;
+    let texto = if p.git_ocupado {
+        t("Trayendo…", "Pulling…").to_string()
+    } else {
+        tr!("⇣ Traer {}", "⇣ Pull {}", s.por_traer)
+    };
+    Some(
+        boton_si(!p.git_ocupado, ("traer", id), texto, Tono::Neutro)
+            .h(px(22.))
+            .px_2()
+            .tooltip(pista(
+                tr!(
+                    "Traer {} commits de {} (git pull --ff-only)",
+                    "Pull {} commits from {} (git pull --ff-only)",
+                    s.por_traer,
+                    s.remota
+                ),
+                None,
+            ))
+            .when(!p.git_ocupado, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| this.traer_cambios(id, cx)))
+            })
+            .into_any_element(),
+    )
 }
 
 /// El enlace público: abriéndose, o la URL con copiar y cerrar.

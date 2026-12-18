@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::panel::{Panel, modelo::*};
-use crate::ui::{Tono, alfa, boton, color, etiqueta_seccion, tecla};
+use crate::ui::{Tono, alfa, boton, color, etiqueta_seccion};
 use crate::{idioma::t, tr};
 
 impl Panel {
@@ -127,11 +127,9 @@ impl Panel {
                     )
                     .child(self.caja(&self.campo_etiqueta, window, cx).w(px(180.)))
                     .child(
-                        boton("guardar-comando", t("Guardar", "Save"), Tono::Primario)
-                            .child(tecla("Enter"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.guardar_formulario(window, cx)
-                            })),
+                        boton("guardar-comando", t("Guardar", "Save"), Tono::Primario).on_click(
+                            cx.listener(|this, _, window, cx| this.guardar_formulario(window, cx)),
+                        ),
                     )
                     .child(
                         boton("cancelar-comando", t("Cancelar", "Cancel"), Tono::Fantasma)

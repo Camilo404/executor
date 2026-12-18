@@ -29,8 +29,8 @@ use gpui::{
 use super::{Panel, acciones::CONTEXTO, modelo::*};
 use crate::idioma::t;
 use crate::ui::{
-    Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, indicador, logo, sombra_tarjeta,
-    tecla,
+    Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, indicador, logo, pista,
+    sombra_tarjeta,
 };
 
 /// Ancho de la barra lateral.
@@ -60,7 +60,10 @@ impl Panel {
                 .flex()
                 .items_center()
                 .gap_2p5()
+                // Hasta 560 px, pero nunca más ancho que el área del contenido.
                 .max_w(px(560.))
+                .min_w_0()
+                .flex_shrink(1.)
                 .pl_3()
                 .pr_4()
                 .py_2p5()
@@ -178,7 +181,7 @@ impl Panel {
                         .h(px(32.))
                         .px_5()
                         .text_xs()
-                        .child(tecla("Ctrl O"))
+                        .tooltip(pista(t("Agregar carpeta", "Add folder"), Some("Ctrl O")))
                         .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
                     )
                     .child(div().text_xs().text_color(rgb(color::TENUE)).child(t(
@@ -232,6 +235,7 @@ impl Render for Panel {
                 .bottom_5()
                 .left(px(ANCHO_LATERAL))
                 .right_0()
+                .px_6()
                 .flex()
                 .justify_center()
                 .child(aviso)

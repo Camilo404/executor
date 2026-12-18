@@ -25,7 +25,7 @@ behind.
 - **Dependencies**: under **Starts after** in a project's settings (or `depends_on` in its `executor.toml`), name what it needs (`db, migrations`). Running it starts those first, in order and each one when the previous one is ready, while it shows *Waiting for "db"*; a task that exits with code 0 counts as done. Unknown names and circular dependencies are noted in its log and skipped; stopping it while it waits cancels the wait.
 - **Several commands from one folder**: run another of its commands alongside (Vite and Tailwind, an API and its worker) in an entry of its own, with its own log, status and history.
 - **Restart on save**: optionally restarts a project when a file in its folder changes (ignoring `node_modules`, `target`, build output, logs and local databases), or starts it again if it had crashed.
-- **Git**: the branch of each project and, for the one in view, how many files have uncommitted changes.
+- **Git**: the branch of each project and, for the one in view, how many files have uncommitted changes and how many commits there are to pull (↓) and to push (↑). Opening the branch list (<kbd>Ctrl</kbd> <kbd>B</kbd>) looks for changes on the remote; **Pull** brings them with `git pull --ff-only`, so it never creates a merge commit or leaves conflicts, and tells you how many commits and files arrived and whether the dependencies changed (a lockfile, `requirements.txt`…). Git never waits for a password: if the remote asks for one, it says so.
 - **Per project**: display name, environment variables (`PORT=4000 DEBUG=1`), its `.env` files (`.env`, `.env.local`, `.env.development`… one click each, applied in Vite's order and under the variables you type), restart on crash (with a growing delay) and run when Executor opens.
 - **Write to the process**: send a line to its standard input, e.g. `r` to reload Vite.
 - **Command palette** (<kbd>Ctrl</kbd> <kbd>K</kbd>): jump to a project or run any action with a few letters; `stpay` finds *Stop payments-api*.
@@ -125,7 +125,7 @@ install -Dm644 pkgbuild/executor.svg ~/.local/share/icons/hicolor/scalable/apps/
 | <kbd>Ctrl</kbd> <kbd>E</kbd> · <kbd>Ctrl</kbd> <kbd>T</kbd> | Open editor · terminal | <kbd>Ctrl</kbd> <kbd>,</kbd> | Project settings |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd> | Ports in use | | |
 
-Press <kbd>F1</kbd> or <kbd>Ctrl</kbd> <kbd>/</kbd> to see them all.
+Shortcuts aren't drawn on screen: hover a button to see its shortcut, or press <kbd>F1</kbd> or <kbd>Ctrl</kbd> <kbd>/</kbd> to see them all.
 
 ## Configuration
 

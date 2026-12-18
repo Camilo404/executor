@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, Div, ElementId, FontWeight, SharedString, Stateful, div,
-    prelude::*, pulsating_between, px, rgb,
+    Animation, AnimationExt, AnyElement, AnyView, App, Context, Div, ElementId, FontWeight,
+    SharedString, Stateful, Window, div, prelude::*, pulsating_between, px, rgb,
 };
 
 use super::tema::{alfa, color, degradado, resplandor};
@@ -150,6 +150,48 @@ pub fn tecla(texto: impl Into<SharedString>) -> Div {
         .text_size(px(10.))
         .line_height(px(15.))
         .child(texto.into())
+}
+
+/// El cartelito que aparece al dejar el mouse encima: qué hace y, si tiene,
+/// su atajo. Los atajos no se dibujan en pantalla; viven aquí y en la ayuda (F1).
+struct Pista {
+    texto: SharedString,
+    teclas: Option<&'static str>,
+}
+
+impl Render for Pista {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(color::ELEVADO))
+            .border_1()
+            .border_color(rgb(color::BORDE))
+            .shadow(super::tema::sombra_tarjeta())
+            .text_size(px(11.))
+            .text_color(rgb(color::TEXTO))
+            .child(self.texto.clone())
+            .children(
+                self.teclas
+                    .map(|t| div().text_color(rgb(color::TENUE)).child(t)),
+            )
+    }
+}
+
+/// Para `.tooltip(…)`: `boton(…).tooltip(pista("Ejecutar", Some("F5")))`.
+pub fn pista(
+    texto: impl Into<SharedString>,
+    teclas: Option<&'static str>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let texto = texto.into();
+    move |_, cx| {
+        let texto = texto.clone();
+        cx.new(|_| Pista { texto, teclas }).into()
+    }
 }
 
 pub fn etiqueta_seccion(texto: &'static str) -> Div {

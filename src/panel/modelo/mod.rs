@@ -245,6 +245,10 @@ pub(super) struct Proyecto {
     pub(super) rama: Option<String>,
     /// Archivos con cambios sin confirmar (solo se mira en el proyecto a la vista).
     pub(super) cambios: Option<usize>,
+    /// Cómo va su rama frente a la del remoto (también solo el de la vista).
+    pub(super) sincronia: Option<crate::sistema::git::Sincronia>,
+    /// Hay un fetch o un pull en marcha.
+    pub(super) git_ocupado: bool,
     pub(super) reintentos: u32,
     pub(super) medidas: Medidas,
     pub(super) _reintento: Option<Task<()>>,
@@ -633,6 +637,8 @@ pub(super) enum AccionPaleta {
     LiberarPuerto(usize),
     Puertos,
     Compartir(usize),
+    TraerCambios(usize),
+    BuscarCambios(usize),
     CopiarEnlace(usize),
     CerrarEnlace(usize),
     UsarOtroPuerto(usize),
@@ -708,7 +714,6 @@ pub(super) enum EstadoActualizacion {
 pub(super) struct EntradaPaleta {
     pub(super) titulo: String,
     pub(super) detalle: SharedString,
-    pub(super) teclas: Option<&'static str>,
     /// Proyecto al que se refiere, para dibujar su avatar.
     pub(super) proyecto: Option<(SharedString, Estado)>,
     pub(super) icono: &'static str,

@@ -8,6 +8,7 @@
 //! - `ajustes`: comandos propios y ajustes de cada proyecto.
 //! - `grupos`: proyectos que se arrancan juntos y en orden.
 //! - `dependencias`: lo que arranca antes de un proyecto al ejecutarlo.
+//! - `git`: buscar cambios en el remoto y traerlos (pull).
 //! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
 //! - `paleta`: la paleta de comandos (Ctrl K).
 //! - `puertos`: la ventana con todo lo que escucha en la máquina.
@@ -21,6 +22,7 @@ mod bandeja;
 mod control;
 mod dependencias;
 mod ejecucion;
+mod git;
 mod grupos;
 mod modelo;
 mod paleta;

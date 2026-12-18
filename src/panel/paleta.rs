@@ -3,7 +3,7 @@
 
 use gpui::{Context, Entity, ScrollStrategy, UniformListScrollHandle, Window};
 
-use super::{Panel, acciones::TECLAS_IR_A, modelo::*};
+use super::{Panel, modelo::*};
 use crate::{
     difuso,
     formato::{ruta_corta, sin_esquema},
@@ -25,7 +25,7 @@ impl Panel {
             ..
         }) = &self.paleta
         {
-            return entradas_ramas(*proyecto, ramas);
+            return entradas_ramas(*proyecto, ramas, self.proyecto(*proyecto));
         }
         if let Some(Paleta {
             modo: ModoPaleta::Comandos { proyecto },
@@ -35,7 +35,7 @@ impl Panel {
             return self.entradas_comandos(*proyecto);
         }
         let mut v = Vec::new();
-        for (i, p) in self.proyectos.iter().enumerate() {
+        for p in &self.proyectos {
             let detalle = if p.corriendo() {
                 p.direccion()
                     .map(|u| sin_esquema(&u).trim_end_matches('/').to_string())
@@ -46,7 +46,6 @@ impl Panel {
             v.push(EntradaPaleta {
                 titulo: p.nombre().to_string(),
                 detalle: detalle.into(),
-                teclas: TECLAS_IR_A.get(i).copied(),
                 proyecto: Some((p.nombre(), p.estado.clone())),
                 icono: "",
                 accion: AccionPaleta::IrA(p.id),
@@ -63,7 +62,6 @@ impl Panel {
                         "Also run “{etiqueta}” alongside"
                     ),
                     &linea,
-                    None,
                     "⧉",
                     AccionPaleta::OtroALaVez(p.id),
                 ));
@@ -75,7 +73,7 @@ impl Panel {
             .iter()
             .filter(|p| Some(p.id) != self.seleccionado)
         {
-            acciones_de(p, false, &mut v);
+            acciones_de(p, &mut v);
         }
         v
     }
@@ -100,7 +98,6 @@ impl Panel {
                 v.push(entrada(
                     tr!("Detener el grupo {nombre}", "Stop the {nombre} group"),
                     &orden,
-                    None,
                     "■",
                     AccionPaleta::DetenerGrupo(g.id),
                 ));
@@ -109,7 +106,6 @@ impl Panel {
                 v.push(entrada(
                     tr!("Arrancar el grupo {nombre}", "Start the {nombre} group"),
                     &orden,
-                    None,
                     "▶",
                     AccionPaleta::ArrancarGrupo(g.id),
                 ));
@@ -120,7 +116,6 @@ impl Panel {
                     "Nombre, proyectos y orden de arranque",
                     "Name, projects and start order",
                 ),
-                None,
                 "✎",
                 AccionPaleta::EditarGrupo(g.id),
             ));
@@ -134,7 +129,6 @@ impl Panel {
             entrada(
                 t("Agregar carpeta", "Add folder").into(),
                 t("Detecta cómo ejecutarla", "Detects how to run it"),
-                Some("Ctrl O"),
                 "+",
                 AccionPaleta::Agregar,
             ),
@@ -144,7 +138,6 @@ impl Panel {
                     "Proyectos que arrancan juntos, cada uno cuando el anterior está listo",
                     "Projects that start together, each when the previous one is ready",
                 ),
-                None,
                 "⧉",
                 AccionPaleta::NuevoGrupo,
             ),
@@ -154,14 +147,12 @@ impl Panel {
                     "Los que tienen comando y están detenidos",
                     "Those with a command that are stopped",
                 ),
-                Some("Ctrl F5"),
                 "▶",
                 AccionPaleta::EjecutarTodos,
             ),
             entrada(
                 t("Detener todos", "Stop all").into(),
                 t("Todo lo que está en marcha", "Everything that is running"),
-                Some("Ctrl Alt F5"),
                 "■",
                 AccionPaleta::DetenerTodos,
             ),
@@ -172,7 +163,6 @@ impl Panel {
                     t("Mostrar las horas", "Show times").into()
                 },
                 t("Hora de llegada de cada línea", "Arrival time of each line"),
-                Some("Ctrl H"),
                 "◷",
                 AccionPaleta::Horas,
             ),
@@ -186,7 +176,6 @@ impl Panel {
                     "Aviso del escritorio cuando algo falla sin que lo veas",
                     "Desktop alert when something fails while you're not looking",
                 ),
-                None,
                 "◉",
                 AccionPaleta::Notificaciones,
             ),
@@ -208,7 +197,6 @@ impl Panel {
                     "Colores de la salida; se aplica al reiniciar el proceso",
                     "Output colors; applies when the process restarts",
                 ),
-                None,
                 "◐",
                 AccionPaleta::Colores,
             ),
@@ -218,14 +206,12 @@ impl Panel {
                     "Todo lo que escucha en la máquina, de quién es y cómo cerrarlo",
                     "Everything listening on this machine, whose it is and how to close it",
                 ),
-                Some("Ctrl Alt P"),
                 "⇄",
                 AccionPaleta::Puertos,
             ),
             entrada(
                 t("Atajos de teclado", "Keyboard shortcuts").into(),
                 t("Todos los atajos", "All the shortcuts"),
-                Some("Ctrl /"),
                 "?",
                 AccionPaleta::Atajos,
             ),
@@ -239,7 +225,6 @@ impl Panel {
                     "To use version {}",
                     a.release.version
                 ),
-                None,
                 "↻",
                 AccionPaleta::ReiniciarApp,
             )),
@@ -253,7 +238,6 @@ impl Panel {
                     "Descarga el paquete y lo instala en una terminal",
                     "Downloads the package and installs it in a terminal",
                 ),
-                None,
                 "↑",
                 AccionPaleta::Actualizar,
             )),
@@ -266,7 +250,6 @@ impl Panel {
                 "You have version {}",
                 crate::actualizacion::VERSION
             ),
-            None,
             "↑",
             AccionPaleta::BuscarActualizaciones,
         ));
@@ -283,7 +266,6 @@ impl Panel {
                 "Idioma de la interfaz · language",
                 "Interface language · idioma",
             ),
-            None,
             "Aa",
             AccionPaleta::Idioma(Some(otro)),
         ));
@@ -299,7 +281,6 @@ impl Panel {
                     "Ahora está elegido a mano · language",
                     "Currently chosen by hand · idioma",
                 ),
-                None,
                 "Aa",
                 AccionPaleta::Idioma(None),
             ));
@@ -359,7 +340,6 @@ impl Panel {
                 entrada: entrada(
                     tr!("Crear la rama «{consulta}»", "Create branch “{consulta}”"),
                     &tr!("desde «{desde}»", "from “{desde}”"),
-                    None,
                     "+",
                     AccionPaleta::CambiarRama {
                         proyecto: *proyecto,
@@ -386,8 +366,11 @@ impl Panel {
                 entrada(
                     etiqueta.to_string(),
                     linea,
-                    (activo == Some(linea)).then_some("✓"),
-                    if propio { "✦" } else { "$" },
+                    match (activo == Some(linea), propio) {
+                        (true, _) => "✓",
+                        (false, true) => "✦",
+                        (false, false) => "$",
+                    },
                     AccionPaleta::ElegirComando {
                         proyecto: id,
                         linea: linea.to_string(),
@@ -401,7 +384,6 @@ impl Panel {
                 "Escribe uno propio, p. ej. npm run dev -- --port 4000",
                 "Write your own, e.g. npm run dev -- --port 4000",
             ),
-            None,
             "+",
             AccionPaleta::NuevoComando(id),
         ));
@@ -412,7 +394,6 @@ impl Panel {
                     "Also run “{etiqueta}” alongside"
                 ),
                 &linea,
-                None,
                 "⧉",
                 AccionPaleta::OtroALaVez(id),
             ));
@@ -421,7 +402,6 @@ impl Panel {
             v.push(entrada(
                 tr!("Editar «{}»", "Edit “{}”", c.etiqueta),
                 &c.linea,
-                None,
                 "✎",
                 AccionPaleta::EditarComando {
                     proyecto: id,
@@ -431,7 +411,6 @@ impl Panel {
             v.push(entrada(
                 tr!("Borrar «{}»", "Delete “{}”", c.etiqueta),
                 &c.linea,
-                None,
                 "×",
                 AccionPaleta::BorrarComando {
                     proyecto: id,
@@ -445,7 +424,6 @@ impl Panel {
                 "Lee otra vez package.json, Cargo.toml, executor.toml…",
                 "Reads package.json, Cargo.toml, executor.toml… again",
             ),
-            None,
             "↻",
             AccionPaleta::Detectar(id),
         ));
@@ -504,7 +482,12 @@ impl Panel {
                 .spawn(async move { crate::sistema::git::ramas(&ruta) })
                 .await;
             this.update_in(cx, |this, window, cx| match ramas {
-                Ok(ramas) => this.mostrar_ramas(id, ramas, window, cx),
+                Ok(ramas) => {
+                    this.mostrar_ramas(id, ramas, window, cx);
+                    // En silencio: al terminar se ve lo que hay por traer y
+                    // las ramas nuevas del remoto.
+                    this.buscar_cambios(id, false, cx);
+                }
                 Err(e) => this.avisar(
                     tr!(
                         "No se pudieron leer las ramas: {e}",
@@ -513,6 +496,44 @@ impl Panel {
                     TipoAviso::Alerta,
                     cx,
                 ),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Si la lista de ramas de `id` está abierta, la vuelve a leer (tras un
+    /// fetch pueden aparecer ramas del remoto) sin tocar lo escrito.
+    pub(super) fn refrescar_ramas_abiertas(&mut self, id: usize, cx: &mut Context<Self>) {
+        let abierta = matches!(
+            &self.paleta,
+            Some(Paleta { modo: ModoPaleta::Ramas { proyecto, .. }, .. }) if *proyecto == id
+        );
+        let Some(ruta) = self
+            .proyecto(id)
+            .map(|p| p.ruta.clone())
+            .filter(|_| abierta)
+        else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let ramas = cx
+                .background_executor()
+                .spawn(async move { crate::sistema::git::ramas(&ruta) })
+                .await;
+            this.update(cx, |this, cx| {
+                if let (
+                    Ok(nuevas),
+                    Some(Paleta {
+                        modo: ModoPaleta::Ramas { proyecto, ramas },
+                        ..
+                    }),
+                ) = (ramas, &mut this.paleta)
+                    && *proyecto == id
+                {
+                    *ramas = nuevas.into();
+                    this.refrescar_paleta(cx);
+                }
             })
             .ok();
         })
@@ -598,8 +619,8 @@ impl Panel {
                 for p in &mut this.proyectos {
                     p.rama = crate::sistema::git::rama(&p.ruta);
                 }
-                if let Some(p) = this.proyecto_mut(id) {
-                    p.cambios = crate::sistema::git::cambios(&p.ruta);
+                if let Some(ruta) = this.proyecto(id).map(|p| p.ruta.clone()) {
+                    this.poner_estado_git(id, crate::sistema::git::estado(&ruta));
                 }
                 cx.notify();
             })
@@ -717,6 +738,8 @@ impl Panel {
             AccionPaleta::LiberarPuerto(id) => self.liberar_puerto(id, cx),
             AccionPaleta::Puertos => self.abrir_puertos(cx),
             AccionPaleta::Compartir(id) => self.compartir(id, cx),
+            AccionPaleta::TraerCambios(id) => self.traer_cambios(id, cx),
+            AccionPaleta::BuscarCambios(id) => self.buscar_cambios(id, true, cx),
             AccionPaleta::CopiarEnlace(id) => self.copiar_enlace(id, cx),
             AccionPaleta::CerrarEnlace(id) => self.cerrar_tunel(id, cx),
             AccionPaleta::UsarOtroPuerto(id) => self.usar_otro_puerto(id, cx),
@@ -786,25 +809,21 @@ impl Panel {
 fn entrada(
     titulo: String,
     detalle: &str,
-    teclas: Option<&'static str>,
     icono: &'static str,
     accion: AccionPaleta,
 ) -> EntradaPaleta {
     EntradaPaleta {
         titulo,
         detalle: detalle.to_string().into(),
-        teclas,
         proyecto: None,
         icono,
         accion,
     }
 }
 
-/// Ejecutar o detener, reiniciar y abrir en el navegador. Las teclas solo se
-/// muestran para el proyecto a la vista (`actual`), que es al que van.
-fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
+/// Ejecutar o detener, reiniciar y abrir en el navegador.
+fn acciones_de(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     let nombre = p.nombre();
-    let teclas = |t| actual.then_some(t);
     if p.corriendo() || p.esperando() {
         v.push(entrada(
             tr!("Detener {nombre}", "Stop {nombre}"),
@@ -812,7 +831,6 @@ fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
                 "Ctrl C al proceso; si no sale, se fuerza",
                 "Ctrl C to the process; forced if it doesn't exit",
             ),
-            teclas("⇧ F5"),
             "■",
             AccionPaleta::Detener(p.id),
         ));
@@ -820,7 +838,6 @@ fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             tr!("Ejecutar {nombre}", "Run {nombre}"),
             comando,
-            teclas("F5"),
             "▶",
             AccionPaleta::Ejecutar(p.id),
         ));
@@ -829,7 +846,6 @@ fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             tr!("Reiniciar {nombre}", "Restart {nombre}"),
             p.comando_activo().unwrap_or(""),
-            teclas("Ctrl R"),
             "↻",
             AccionPaleta::Reiniciar(p.id),
         ));
@@ -840,7 +856,6 @@ fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
                     "Open {nombre} in the browser"
                 ),
                 sin_esquema(&url),
-                None,
                 "↗",
                 AccionPaleta::Navegador(url.clone()),
             ));
@@ -848,38 +863,97 @@ fn acciones_de(p: &Proyecto, actual: bool, v: &mut Vec<EntradaPaleta>) {
     }
 }
 
-/// Una fila por rama: la actual (no hace nada), las locales y las remotas.
-fn entradas_ramas(proyecto: usize, ramas: &[crate::sistema::git::Rama]) -> Vec<EntradaPaleta> {
+/// Traer y buscar cambios arriba; después una fila por rama: la actual (no
+/// hace nada), las locales y las remotas.
+fn entradas_ramas(
+    proyecto: usize,
+    ramas: &[crate::sistema::git::Rama],
+    p: Option<&Proyecto>,
+) -> Vec<EntradaPaleta> {
     let ahora = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    ramas
-        .iter()
-        .map(|r| {
-            let cuando = crate::formato::hace(std::time::Duration::from_secs(
-                ahora.saturating_sub(r.fecha),
-            ));
-            let detalle = match (&r.remoto, r.actual) {
-                (_, true) => tr!("rama actual · {cuando}", "current branch · {cuando}"),
-                (Some(remoto), _) => tr!(
-                    "{remoto} · solo en el remoto · {cuando}",
-                    "{remoto} · remote only · {cuando}"
-                ),
-                (None, false) => cuando,
-            };
-            entrada(
-                r.nombre.clone(),
-                &detalle,
-                r.actual.then_some("✓"),
-                if r.remoto.is_some() { "↓" } else { "⑂" },
-                AccionPaleta::CambiarRama {
-                    proyecto,
-                    nombre: r.nombre.clone(),
-                    crear: false,
-                },
+    let mut v = Vec::new();
+    if let Some(p) = p {
+        acciones_git(p, &mut v);
+    }
+    v.extend(ramas.iter().map(|r| {
+        let cuando = crate::formato::hace(std::time::Duration::from_secs(
+            ahora.saturating_sub(r.fecha),
+        ));
+        let detalle = match (&r.remoto, r.actual) {
+            (_, true) => tr!("rama actual · {cuando}", "current branch · {cuando}"),
+            (Some(remoto), _) => tr!(
+                "{remoto} · solo en el remoto · {cuando}",
+                "{remoto} · remote only · {cuando}"
+            ),
+            (None, false) => cuando,
+        };
+        entrada(
+            r.nombre.clone(),
+            &detalle,
+            match (r.actual, &r.remoto) {
+                (true, _) => "✓",
+                (false, Some(_)) => "↓",
+                (false, None) => "⑂",
+            },
+            AccionPaleta::CambiarRama {
+                proyecto,
+                nombre: r.nombre.clone(),
+                crear: false,
+            },
+        )
+    }));
+    v
+}
+
+/// Traer cambios (si la rama sigue a una del remoto) y buscarlos.
+fn acciones_git(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
+    if p.rama.is_none() {
+        return;
+    }
+    let ocupado = if p.git_ocupado {
+        t(" · trabajando…", " · working…")
+    } else {
+        ""
+    };
+    if let Some(s) = &p.sincronia {
+        let detalle = match (s.por_traer, s.por_subir) {
+            (0, 0) => tr!("al día con {}", "up to date with {}", s.remota),
+            (0, subir) => tr!(
+                "nada por traer · {subir} por subir a {}",
+                "nothing to pull · {subir} to push to {}",
+                s.remota
+            ),
+            (traer, _) => tr!(
+                "{traer} commits por traer de {}",
+                "{traer} commits to pull from {}",
+                s.remota
+            ),
+        };
+        v.push(entrada(
+            t("Traer cambios (pull)", "Pull changes").into(),
+            &format!("{detalle}{ocupado}"),
+            "⇣",
+            AccionPaleta::TraerCambios(p.id),
+        ));
+    }
+    v.push(entrada(
+        t(
+            "Buscar cambios en el remoto (fetch)",
+            "Look for changes on the remote (fetch)",
+        )
+        .into(),
+        &format!(
+            "{}{ocupado}",
+            t(
+                "para saber qué hay por traer y ver ramas nuevas",
+                "to see what there is to pull and any new branches"
             )
-        })
-        .collect()
+        ),
+        "↻",
+        AccionPaleta::BuscarCambios(p.id),
+    ));
 }
 
 /// Lo que se puede hacer con el proyecto a la vista.
@@ -893,7 +967,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 d.nombre,
                 d.pid
             ),
-            None,
             "⚡",
             AccionPaleta::LiberarPuerto(p.id),
         ));
@@ -903,7 +976,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
             v.push(entrada(
                 t("Copiar el enlace público", "Copy the public link").into(),
                 &url,
-                None,
                 "⧉",
                 AccionPaleta::CopiarEnlace(p.id),
             ));
@@ -913,7 +985,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                     "Deja de estar accesible desde internet",
                     "It stops being reachable from the internet",
                 ),
-                None,
                 "⊘",
                 AccionPaleta::CerrarEnlace(p.id),
             ));
@@ -921,7 +992,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         Some(None) => v.push(entrada(
             t("Cancelar el enlace público", "Cancel the public link").into(),
             t("Todavía se está abriendo", "It's still opening"),
-            None,
             "⊘",
             AccionPaleta::CerrarEnlace(p.id),
         )),
@@ -935,7 +1005,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Un túnel de cloudflared o ngrok: cualquiera con el enlace puede abrirlo",
                 "A cloudflared or ngrok tunnel: anyone with the link can open it",
             ),
-            None,
             "⇪",
             AccionPaleta::Compartir(p.id),
         )),
@@ -948,7 +1017,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Vuelve a ejecutar en el siguiente puerto libre después del {puerto}",
                 "Runs again on the next free port after {puerto}"
             ),
-            None,
             "⇢",
             AccionPaleta::UsarOtroPuerto(p.id),
         ));
@@ -962,17 +1030,15 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 o.nuevo,
                 o.ocupado
             ),
-            None,
             "⇠",
             AccionPaleta::VolverAlPuerto(p.id),
         ));
     }
-    acciones_de(p, true, v);
+    acciones_de(p, v);
     if let Some(comando) = p.comando_activo() {
         v.push(entrada(
             t("Elegir comando", "Choose command").into(),
             comando,
-            Some("Ctrl M"),
             "$",
             AccionPaleta::Comandos,
         ));
@@ -981,9 +1047,20 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             t("Cambiar de rama", "Switch branch").into(),
             &tr!("Ahora en «{rama}»", "Now on “{rama}”"),
-            Some("Ctrl B"),
             "⑂",
             AccionPaleta::Ramas,
+        ));
+    }
+    if let Some(s) = p.sincronia.as_ref().filter(|s| s.por_traer > 0) {
+        v.push(entrada(
+            tr!("Traer cambios de {}", "Pull from {}", s.remota),
+            &tr!(
+                "{} commits por traer (git pull --ff-only)",
+                "{} commits to pull (git pull --ff-only)",
+                s.por_traer
+            ),
+            "⇣",
+            AccionPaleta::TraerCambios(p.id),
         ));
     }
     let ruta = ruta_corta(&p.ruta);
@@ -991,21 +1068,18 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         entrada(
             t("Abrir en el editor", "Open in the editor").into(),
             &ruta,
-            Some("Ctrl E"),
             "✎",
             AccionPaleta::Abrir(Abrir::Editor),
         ),
         entrada(
             t("Abrir una terminal", "Open a terminal").into(),
             &ruta,
-            Some("Ctrl T"),
             ">_",
             AccionPaleta::Abrir(Abrir::Terminal),
         ),
         entrada(
             t("Abrir la carpeta", "Open the folder").into(),
             &ruta,
-            None,
             "▤",
             AccionPaleta::Abrir(Abrir::Carpeta),
         ),
@@ -1015,21 +1089,18 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Nombre, entorno y .env, cuándo está listo, reinicio automático",
                 "Name, environment and .env, when it's ready, automatic restart",
             ),
-            Some("Ctrl ,"),
             "⚙",
             AccionPaleta::Ajustes,
         ),
         entrada(
             t("Ir al siguiente error", "Go to the next error").into(),
             t("En la salida del proyecto", "In the project output"),
-            Some("F8"),
             "⚠",
             AccionPaleta::SiguienteError,
         ),
         entrada(
             t("Limpiar la salida", "Clear the output").into(),
             t("Vacía el registro del proyecto", "Empties the project log"),
-            Some("Ctrl L"),
             "⌫",
             AccionPaleta::Limpiar,
         ),
@@ -1040,7 +1111,6 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
             )
             .into(),
             t("Como texto, en un .log", "As text, in a .log"),
-            Some("Ctrl S"),
             "⤓",
             AccionPaleta::Exportar,
         ),

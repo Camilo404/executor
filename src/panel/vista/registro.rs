@@ -167,26 +167,6 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let enfocado = self.campo_entrada.read(cx).enfocado(window);
-        let pista = if enfocado {
-            div()
-                .flex_none()
-                .text_size(px(10.5))
-                .text_color(rgb(color::TENUE))
-                .child(t(
-                    "Enter envía · ↑ ↓ historial · Esc sale",
-                    "Enter sends · ↑ ↓ history · Esc leaves",
-                ))
-        } else {
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_size(px(10.5))
-                .text_color(rgb(color::TENUE))
-                .child(t("entrada del proceso", "process input"))
-                .child(crate::ui::tecla("Ctrl I"))
-        };
         div()
             .id("barra-entrada")
             .flex()
@@ -226,7 +206,6 @@ impl Panel {
                     .font_family(self.fuente_mono.clone())
                     .child(self.campo_entrada.clone()),
             )
-            .child(pista)
     }
 
     /// Todo, avisos o errores, con cuántas líneas hay de cada cosa.
@@ -322,23 +301,32 @@ impl Panel {
             .when(errores > 0, |d| {
                 d.child(
                     boton_barra_de("ir-error", t("⚠ Ir al error", "⚠ Go to error"), color::ROJO)
-                        .child(crate::ui::tecla("F8"))
+                        .tooltip(crate::ui::pista(
+                            t("Error siguiente", "Next error"),
+                            Some("F8"),
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| this.saltar_error(1, cx))),
                 )
             })
             .child(
-                boton_barra("buscar", t("⌕ Buscar", "⌕ Search"), self.buscando).on_click(
-                    cx.listener(|this, _, window, cx| {
+                boton_barra("buscar", "⌕", self.buscando)
+                    .text_size(px(14.))
+                    .tooltip(crate::ui::pista(t("Buscar", "Search"), Some("Ctrl F")))
+                    .on_click(cx.listener(|this, _, window, cx| {
                         if this.buscando {
                             this.cerrar_busqueda(window, cx)
                         } else {
                             this.abrir_busqueda(window, cx)
                         }
-                    }),
-                ),
+                    })),
             )
             .child(
-                boton_barra("horas", t("◷ Horas", "◷ Times"), self.preferencias.horas)
+                boton_barra("horas", "◷", self.preferencias.horas)
+                    .text_size(px(14.))
+                    .tooltip(crate::ui::pista(
+                        t("Mostrar horas", "Show times"),
+                        Some("Ctrl H"),
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.alternar_horas(cx))),
             )
             .child(self.control_letra(cx))
@@ -364,26 +352,32 @@ impl Panel {
                     })),
             )
             .child(
-                boton_barra(
-                    ("copiar", id),
-                    if self.copiado {
-                        t("✓ Copiado", "✓ Copied")
-                    } else if self.seleccion_visible().is_some() {
-                        t("Copiar selección", "Copy selection")
-                    } else {
-                        t("Copiar", "Copy")
-                    },
-                    false,
-                )
-                .when(self.copiado, |b| b.text_color(rgb(color::VERDE)))
-                .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
+                boton_barra(("copiar", id), if self.copiado { "✓" } else { "⧉" }, false)
+                    .text_size(px(14.))
+                    .tooltip(crate::ui::pista(
+                        if self.seleccion_visible().is_some() {
+                            t("Copiar la selección", "Copy the selection")
+                        } else {
+                            t("Copiar todo el registro", "Copy the whole output")
+                        },
+                        Some("Ctrl C"),
+                    ))
+                    .when(self.copiado, |b| b.text_color(rgb(color::VERDE)))
+                    .on_click(cx.listener(|this, _, _, cx| this.copiar(true, cx))),
             )
             .child(
-                boton_barra(("guardar", id), t("Guardar", "Save"), false)
+                boton_barra(("guardar", id), "⤓", false)
+                    .text_size(px(14.))
+                    .tooltip(crate::ui::pista(
+                        t("Guardar el registro", "Save the output"),
+                        Some("Ctrl S"),
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.exportar(cx))),
             )
             .child(
-                boton_barra(("limpiar", id), t("Limpiar", "Clear"), false)
+                boton_barra(("limpiar", id), "⌫", false)
+                    .text_size(px(14.))
+                    .tooltip(crate::ui::pista(t("Limpiar", "Clear"), Some("Ctrl L")))
                     .on_click(cx.listener(|this, _, _, cx| this.limpiar(cx))),
             )
     }
@@ -466,15 +460,6 @@ impl Panel {
             .child(
                 boton_barra("siguiente", "↓", false)
                     .on_click(cx.listener(|this, _, _, cx| this.ir_a_coincidencia(1, cx))),
-            )
-            .child(
-                div()
-                    .text_size(px(10.5))
-                    .text_color(rgb(color::TENUE))
-                    .child(t(
-                        "Enter sube · ⇧Enter baja · mayúsculas = exacta",
-                        "Enter up · ⇧Enter down · uppercase = case-sensitive",
-                    )),
             )
             .child(div().flex_1())
             .child(
@@ -743,6 +728,9 @@ fn boton_ir_al_final(cx: &mut Context<Panel>) -> Stateful<Div> {
         .cursor_pointer()
         .hover(|s| s.bg(rgb(color::HOVER)))
         .child(t("↓  Ir al final", "↓  Jump to end"))
-        .child(crate::ui::tecla("Ctrl End"))
+        .tooltip(crate::ui::pista(
+            t("Ir al final y seguir", "Jump to end and follow"),
+            Some("Ctrl End"),
+        ))
         .on_click(cx.listener(|this, _, _, cx| this.ir_al_final(cx)))
 }

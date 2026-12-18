@@ -172,7 +172,7 @@ impl Panel {
                             .filter(|(id, _)| {
                                 con_cambios && ramas.iter().any(|(i, r)| i == id && r.is_some())
                             })
-                            .map(|(id, ruta)| (id, sistema::git::cambios(&ruta)));
+                            .map(|(id, ruta)| (id, sistema::git::estado(&ruta)));
                         (ramas, cambios)
                     })
                     .await;
@@ -186,12 +186,8 @@ impl Panel {
                             cambio = true;
                         }
                     }
-                    if let Some((id, cambios)) = cambios
-                        && let Some(p) = this.proyecto_mut(id)
-                        && p.cambios != cambios
-                    {
-                        p.cambios = cambios;
-                        cambio = true;
+                    if let Some((id, estado)) = cambios {
+                        cambio |= this.poner_estado_git(id, estado);
                     }
                     if cambio {
                         cx.notify();

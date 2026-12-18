@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::{ANCHO_LATERAL, indicador_estado};
-use crate::panel::{Panel, acciones::TECLAS_IR_A, modelo::*};
+use crate::panel::{Panel, modelo::*};
 use crate::{
     formato::{self, sin_esquema},
     idioma::{self, t},
@@ -14,7 +14,7 @@ use crate::{
     tr,
     ui::{
         Tono, alfa, avatar, boton, boton_icono, color, icono_grupo, indicador, insignia, logo,
-        sombra_tarjeta, tecla,
+        pista, sombra_tarjeta,
     },
 };
 
@@ -162,7 +162,10 @@ impl Panel {
                         .flex_1()
                         .child(t("Buscar o ejecutar…", "Search or run…")),
                 )
-                .child(tecla("Ctrl K"))
+                .tooltip(pista(
+                    t("Paleta de comandos", "Command palette"),
+                    Some("Ctrl K"),
+                ))
                 .on_click(cx.listener(|this, _, window, cx| this.abrir_paleta(window, cx))),
         )
     }
@@ -345,12 +348,7 @@ impl Panel {
             .flex()
             .flex_col()
             .gap_1()
-            .children(
-                self.proyectos
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| self.elemento_lista(i, p, cx)),
-            )
+            .children(self.proyectos.iter().map(|p| self.elemento_lista(p, cx)))
             .when(self.proyectos.is_empty(), |d| {
                 d.child(
                     div()
@@ -394,7 +392,7 @@ impl Panel {
                             .text_color(rgb(color::TEXTO))
                     })
                     .child(t("+  Agregar carpeta", "+  Add folder"))
-                    .child(tecla("Ctrl O"))
+                    .tooltip(pista(t("Agregar carpeta", "Add folder"), Some("Ctrl O")))
                     .on_click(cx.listener(|this, _, _, cx| this.elegir_carpetas(cx))),
             )
             .child(
@@ -422,20 +420,6 @@ impl Panel {
                             ),
                     )
                     .child(self.boton_idioma(cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_1()
-                    .text_size(px(10.))
-                    .text_color(rgb(color::TENUE))
-                    .child(tecla("F5"))
-                    .child(t("ejecutar", "run"))
-                    .child(div().w_2())
-                    .child(tecla("F1"))
-                    .child(t("atajos", "shortcuts")),
             )
     }
 
@@ -686,7 +670,7 @@ impl Panel {
             )
     }
 
-    fn elemento_lista(&self, posicion: usize, p: &Proyecto, cx: &mut Context<Self>) -> AnyElement {
+    fn elemento_lista(&self, p: &Proyecto, cx: &mut Context<Self>) -> AnyElement {
         let id = p.id;
         let seleccionado = self.seleccionado == Some(id);
         let corriendo = p.corriendo();
@@ -737,28 +721,13 @@ impl Panel {
                     .flex()
                     .flex_col()
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(nombre.clone()),
-                            )
-                            .when_some(TECLAS_IR_A.get(posicion), |d, teclas| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .invisible()
-                                        .group_hover("proyecto", |s| s.visible())
-                                        .text_size(px(9.5))
-                                        .text_color(rgb(color::TENUE))
-                                        .child(*teclas),
-                                )
-                            }),
+                        div().flex().items_center().gap_1p5().child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(nombre.clone()),
+                        ),
                     )
                     .child(subtitulo.text_size(px(11.)).truncate()),
             )

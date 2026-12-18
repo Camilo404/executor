@@ -9,7 +9,7 @@ use gpui::{
 
 use super::indicador_estado;
 use crate::panel::{Panel, modelo::Resultado};
-use crate::ui::{alfa, avatar, color, sombra_tarjeta, tecla};
+use crate::ui::{alfa, avatar, color, sombra_tarjeta};
 use crate::{idioma::t, tr};
 
 /// Alto de cada fila y cuántas se ven sin desplazar.
@@ -101,8 +101,7 @@ impl Panel {
                                         .text_color(rgb(color::ACENTO_SUAVE))
                                         .child("⌕"),
                                 )
-                                .child(div().flex_1().min_w_0().child(self.campo_paleta.clone()))
-                                .child(tecla("Esc").text_color(rgb(color::TENUE))),
+                                .child(div().flex_1().min_w_0().child(self.campo_paleta.clone())),
                         )
                         .child(lista)
                         .child(
@@ -117,9 +116,6 @@ impl Panel {
                                 .bg(alfa(color::NEGRO, 0.18))
                                 .text_size(px(10.5))
                                 .text_color(rgb(color::TENUE))
-                                .child(pista("↑ ↓", t("moverse", "move")))
-                                .child(pista("Enter", t("elegir", "choose")))
-                                .child(pista("Esc", t("cerrar", "close")))
                                 .child(div().flex_1())
                                 .child(crate::formato::plural(
                                     total,
@@ -158,15 +154,6 @@ impl Panel {
             })
             .collect()
     }
-}
-
-fn pista(teclas: &'static str, que: &'static str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .child(tecla(teclas))
-        .child(que)
 }
 
 fn fila_paleta(i: usize, r: &Resultado, elegido: bool) -> Div {
@@ -252,10 +239,6 @@ fn fila_paleta(i: usize, r: &Resultado, elegido: bool) -> Div {
                         .text_color(rgb(color::TENUE))
                         .child(e.detalle.clone()),
                 ),
-        )
-        .children(
-            e.teclas
-                .map(|t| tecla(t).text_color(rgb(color::SECUNDARIO))),
         );
     div()
         .w_full()

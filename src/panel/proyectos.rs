@@ -59,6 +59,8 @@ impl Panel {
             anterior: None,
             rama,
             cambios: None,
+            sincronia: None,
+            git_ocupado: false,
             reintentos: 0,
             medidas: Medidas::default(),
             _reintento: None,

@@ -56,11 +56,6 @@ actions!(
 #[action(namespace = panel, no_json)]
 pub(super) struct IrA(usize);
 
-/// Las teclas de [`IrA`], para mostrarlas junto a cada proyecto.
-pub(super) const TECLAS_IR_A: [&str; 9] = [
-    "Ctrl 1", "Ctrl 2", "Ctrl 3", "Ctrl 4", "Ctrl 5", "Ctrl 6", "Ctrl 7", "Ctrl 8", "Ctrl 9",
-];
-
 /// Atajos que se muestran en la ayuda, por grupo: (título, [(teclas, qué hacen)]).
 pub(super) fn atajos() -> [(&'static str, Vec<(&'static str, &'static str)>); 4] {
     [

@@ -12,7 +12,7 @@ use crate::{
     idioma::t,
     salida::listo::Senal,
     tr,
-    ui::{Tono, alfa, avatar, boton, color, etiqueta_seccion, icono_grupo, sombra_tarjeta, tecla},
+    ui::{Tono, alfa, avatar, boton, color, etiqueta_seccion, icono_grupo, sombra_tarjeta},
 };
 
 impl Panel {
@@ -46,8 +46,7 @@ impl Panel {
                     .h(px(32.))
                     .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(tecla("Esc").text_color(rgb(color::TENUE)));
+            );
 
         let orden = div()
             .flex()
@@ -338,11 +337,9 @@ impl Panel {
             .child(div().flex_1())
             .children(accion)
             .child(
-                boton("cerrar-grupo", t("Cerrar", "Done"), Tono::Primario)
-                    .child(tecla("Enter"))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.cerrar_editor_grupo(window, cx)),
-                    ),
+                boton("cerrar-grupo", t("Cerrar", "Done"), Tono::Primario).on_click(
+                    cx.listener(|this, _, window, cx| this.cerrar_editor_grupo(window, cx)),
+                ),
             )
     }
 }
