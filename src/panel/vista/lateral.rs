@@ -247,7 +247,7 @@ impl Panel {
                                 .p(px(2.5))
                                 .rounded_full()
                                 .bg(rgb(color::LATERAL))
-                                .child(indicador(hex, latido, ("punto-grupo", gid))),
+                                .child(indicador(hex, latido)),
                         )
                     }),
             )
@@ -927,6 +927,6 @@ fn avatar_con_estado(p: &Proyecto) -> Div {
                 .p(px(2.5))
                 .rounded_full()
                 .bg(rgb(color::LATERAL))
-                .child(indicador_estado(&p.estado, ("punto-lista", p.id))),
+                .child(indicador_estado(&p.estado)),
         )
 }

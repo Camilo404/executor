@@ -211,7 +211,7 @@ impl Panel {
                             .p(px(2.))
                             .rounded_full()
                             .bg(rgb(color::LOGS))
-                            .child(indicador_estado(&p.estado, ("punto-miembro", id))),
+                            .child(indicador_estado(&p.estado)),
                     ),
             )
             .child(

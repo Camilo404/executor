@@ -136,7 +136,7 @@ impl Panel {
             .skip(rango.start)
             .take(rango.len())
             .map(|(i, r)| {
-                fila_paleta(i, r, i == elegido)
+                fila_paleta(r, i == elegido)
                     .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                         this.elegir_en_paleta(i, cx)
                     }))
@@ -152,7 +152,7 @@ impl Panel {
     }
 }
 
-fn fila_paleta(i: usize, r: &Resultado, elegido: bool) -> Div {
+fn fila_paleta(r: &Resultado, elegido: bool) -> Div {
     let e = &r.entrada;
     let icono = match &e.proyecto {
         Some((nombre, estado)) => div()
@@ -167,7 +167,7 @@ fn fila_paleta(i: usize, r: &Resultado, elegido: bool) -> Div {
                     .p(px(2.))
                     .rounded_full()
                     .bg(rgb(color::SUPERFICIE))
-                    .child(indicador_estado(estado, ("punto-paleta", i))),
+                    .child(indicador_estado(estado)),
             ),
         None => div()
             .size(px(24.))

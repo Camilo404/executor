@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, Context, Div, ElementId, FontWeight,
-    SharedString, Stateful, Window, div, prelude::*, pulsating_between, px, rgb,
+    AnyElement, AnyView, App, Context, Div, Easing, ElementId, FontWeight, SharedString, Stateful,
+    TimedTransformation, Transformation, Window, div, prelude::*, px, rgb,
 };
 
 use super::iconos::{Icono, icono};
@@ -322,18 +322,23 @@ pub fn punto(hex: u32) -> Div {
     div().size_2().flex_none().rounded_full().bg(rgb(hex))
 }
 
-pub fn indicador(hex: u32, periodo: Option<u64>, id: impl Into<ElementId>) -> AnyElement {
+pub fn indicador(hex: u32, periodo: Option<u64>) -> AnyElement {
     let Some(periodo) = periodo else {
         return punto(hex).into_any_element();
     };
-    punto(hex)
-        .shadow(resplandor(hex, 0.7, 8., 0.))
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(periodo))
-                .repeat()
-                .with_easing(pulsating_between(0.35, 1.)),
-            |d, t| d.opacity(t),
+    div()
+        .size_2()
+        .flex_none()
+        .rounded_full()
+        .shadow(resplandor(hex, 0.5, 8., 0.))
+        .child(
+            icono(Icono::Punto, 8., rgb(hex)).with_timed_transformation(
+                TimedTransformation::new(Duration::from_millis(periodo))
+                    .from(Transformation::alpha(1.))
+                    .to(Transformation::alpha(0.35))
+                    .with_easing(Easing::EaseInOut)
+                    .alternate(),
+            ),
         )
         .into_any_element()
 }

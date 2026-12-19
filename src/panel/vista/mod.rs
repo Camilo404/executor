@@ -25,8 +25,8 @@ use crate::ui::{
 
 pub(super) const ANCHO_LATERAL: f32 = 248.;
 
-fn indicador_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> AnyElement {
-    indicador(estado.color(), estado.latido(), id)
+fn indicador_estado(estado: &Estado) -> AnyElement {
+    indicador(estado.color(), estado.latido())
 }
 
 impl Panel {

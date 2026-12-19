@@ -29,6 +29,7 @@ pub enum Icono {
     Hecho,
     Limpiar,
     Mas,
+    Punto,
     Quitar,
     Reiniciar,
     Reloj,
@@ -36,7 +37,7 @@ pub enum Icono {
     Traer,
 }
 
-const TODOS: [Icono; 19] = [
+const TODOS: [Icono; 20] = [
     Icono::Abrir,
     Icono::Ajustes,
     Icono::Alerta,
@@ -51,6 +52,7 @@ const TODOS: [Icono; 19] = [
     Icono::Hecho,
     Icono::Limpiar,
     Icono::Mas,
+    Icono::Punto,
     Icono::Quitar,
     Icono::Reiniciar,
     Icono::Reloj,
@@ -75,6 +77,7 @@ impl Icono {
             Icono::Hecho => "hecho",
             Icono::Limpiar => "limpiar",
             Icono::Mas => "mas",
+            Icono::Punto => "punto",
             Icono::Quitar => "quitar",
             Icono::Reiniciar => "reiniciar",
             Icono::Reloj => "reloj",
@@ -123,6 +126,7 @@ impl Icono {
             Icono::Hecho => trazo!("<path d='m5 12.5 4.5 4.5L19 7'/>"),
             Icono::Limpiar => trazo!("<path d='M4 6h16M4 12h8M4 18h7M15 13l5 5M20 13l-5 5'/>"),
             Icono::Mas => trazo!("<path d='M12 5v14M5 12h14'/>"),
+            Icono::Punto => trazo!("<circle cx='12' cy='12' r='12' fill='#000' stroke='none'/>"),
             Icono::Quitar => trazo!(
                 "<path d='M4 7h16M10 7V4.5h4V7M6.5 7l.8 12.1a1 1 0 0 0 1 .9h7.4a1 1 0 0 0 1-.9L17.5 7M10 11v5M14 11v5'/>"
             ),

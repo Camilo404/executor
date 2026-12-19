@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-fn pastilla_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> gpui::Div {
+fn pastilla_estado(estado: &Estado) -> gpui::Div {
     let hex = estado.color();
     div()
         .flex_none()
@@ -33,7 +33,7 @@ fn pastilla_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> gpui::Div
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(hex))
-        .child(indicador_estado(estado, id))
+        .child(indicador_estado(estado))
         .child(estado.texto())
 }
 
@@ -201,7 +201,7 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(pastilla_estado(&p.estado, ("punto-encabezado", id)))
+                    .child(pastilla_estado(&p.estado))
                     .children(p.deteccion.tecnologias.iter().map(|t| chip(t.clone())))
                     .children(p.rama.as_ref().map(|rama| self.chip_rama(p, rama, cx)))
                     .children(boton_traer(p, cx))
