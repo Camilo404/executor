@@ -154,8 +154,12 @@ fn leer_de(dir: &Path, proyecto: &Path, clave: Option<&str>) -> Option<Anterior>
 
 pub fn borrar(proyecto: &Path, clave: Option<&str>) {
     if let Some(dir) = carpeta() {
-        let _ = fs::remove_file(dir.join(nombre_archivo(proyecto, clave)));
+        borrar_de(&dir, proyecto, clave);
     }
+}
+
+fn borrar_de(dir: &Path, proyecto: &Path, clave: Option<&str>) {
+    let _ = fs::remove_file(dir.join(nombre_archivo(proyecto, clave)));
 }
 
 #[cfg(test)]
@@ -218,5 +222,20 @@ mod tests {
     fn un_archivo_ajeno_no_se_lee() {
         assert_eq!(interpretar("hola\nN\t1\tx"), None);
         assert_eq!(interpretar(""), None);
+    }
+
+    #[test]
+    fn lo_borrado_no_vuelve() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let proyecto = Path::new("/home/x/api");
+        let anterior = Anterior {
+            cuando: UNIX_EPOCH,
+            como: "se detuvo".into(),
+            lineas: vec![linea(Tipo::Normal, "listo")],
+        };
+        guardar_en(dir.path(), proyecto, None, &anterior).unwrap();
+        borrar_de(dir.path(), proyecto, None);
+        assert_eq!(leer_de(dir.path(), proyecto, None), None);
+        borrar_de(dir.path(), proyecto, None);
     }
 }

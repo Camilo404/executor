@@ -56,6 +56,10 @@ impl Panel {
             && let Some(p) = self.proyecto_mut(id)
         {
             p.limpiar();
+            let (ruta, clave) = (p.ruta.clone(), p.clave.clone());
+            cx.background_executor()
+                .spawn(async move { crate::historial::borrar(&ruta, clave.as_deref()) })
+                .detach();
         }
         self.seleccion = None;
         self.salto_error = None;
