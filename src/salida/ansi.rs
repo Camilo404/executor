@@ -102,15 +102,22 @@ impl Trozo {
 }
 
 pub fn limpiar(entrada: &str) -> (String, Vec<(Range<usize>, Estilo)>) {
-    let mut trozos = vec![Trozo::default()];
+    let contenido = entrada
+        .strip_suffix('\n')
+        .map_or(entrada, |l| l.strip_suffix('\r').unwrap_or(l));
+    if !contenido.chars().any(char::is_control) {
+        return (contenido.trim_end().to_string(), Vec::new());
+    }
+    let mut trozo = Trozo::default();
+    let mut ultimo = Trozo::default();
+    let mut parametros = String::new();
     let mut estilo = Estilo::default();
     let mut chars = entrada.chars().peekable();
     while let Some(c) = chars.next() {
-        let trozo = trozos.last_mut().expect("siempre hay uno");
         match c {
             '\x1b' => match chars.next() {
                 Some('[') => {
-                    let mut parametros = String::new();
+                    parametros.clear();
                     for c in chars.by_ref() {
                         if ('\x40'..='\x7e').contains(&c) {
                             if c == 'm' {
@@ -139,18 +146,25 @@ pub fn limpiar(entrada: &str) -> (String, Vec<(Range<usize>, Estilo)>) {
                     trozo.empujar(' ', estilo);
                 }
             }
-            '\r' => trozos.push(Trozo::default()),
+            '\r' => {
+                if !trozo.texto.trim().is_empty() {
+                    std::mem::swap(&mut trozo, &mut ultimo);
+                }
+                trozo.texto.clear();
+                trozo.tramos.clear();
+            }
             c if c.is_control() => {}
             c => trozo.empujar(c, estilo),
         }
     }
-    let Some(mut trozo) = trozos
-        .into_iter()
-        .rev()
-        .find(|t| !t.texto.trim().is_empty())
-    else {
-        return (String::new(), Vec::new());
+    let mut trozo = if trozo.texto.trim().is_empty() {
+        ultimo
+    } else {
+        trozo
     };
+    if trozo.texto.trim().is_empty() {
+        return (String::new(), Vec::new());
+    }
     let largo = trozo.texto.trim_end().len();
     trozo.texto.truncate(largo);
     trozo.tramos.retain_mut(|(r, _)| {
@@ -230,5 +244,27 @@ mod tests {
             "enlace"
         );
         assert_eq!(limpiar("\r\r").0, "");
+    }
+
+    #[test]
+    fn lineas_sin_control_salen_por_el_atajo() {
+        for (entrada, esperado) in [
+            ("hola mundo\n", "hola mundo"),
+            ("con windows\r\n", "con windows"),
+            (
+                "  sangría y espacios al final   \n",
+                "  sangría y espacios al final",
+            ),
+            ("   \n", ""),
+            ("\r\n", ""),
+            ("sin salto", "sin salto"),
+            ("a\rb\r\n", "b"),
+        ] {
+            assert_eq!(
+                limpiar(entrada),
+                (esperado.to_string(), Vec::new()),
+                "{entrada:?}"
+            );
+        }
     }
 }

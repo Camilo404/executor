@@ -1,55 +1,86 @@
 use std::ops::Range;
 
-pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
-    if consulta.is_empty() {
-        return Vec::new();
-    }
-    let exacta = consulta.chars().any(char::is_uppercase);
-    if exacta {
-        return texto
-            .match_indices(consulta)
-            .map(|(i, m)| i..i + m.len())
-            .collect();
-    }
-    if consulta.is_ascii() && texto.is_ascii() {
-        return coincidencias_ascii(texto.as_bytes(), consulta.as_bytes());
-    }
-    let buscada: Vec<char> = consulta.chars().flat_map(char::to_lowercase).collect();
-    let letras: Vec<(usize, char)> = texto.char_indices().collect();
-    let mut resultado = Vec::new();
-    let mut i = 0;
-    'fuera: while i < letras.len() {
-        let mut j = i;
-        let mut k = 0;
-        while k < buscada.len() {
-            let Some(&(_, c)) = letras.get(j) else {
-                break 'fuera;
-            };
-            let mut coincide = true;
-            for m in c.to_lowercase() {
-                if buscada.get(k) == Some(&m) {
-                    k += 1;
-                } else {
-                    coincide = false;
-                    break;
-                }
-            }
-            if !coincide {
-                i += 1;
-                continue 'fuera;
-            }
-            j += 1;
+struct Consulta<'a> {
+    texto: &'a str,
+    exacta: bool,
+    ascii: bool,
+    buscada: Vec<char>,
+    letras: Vec<(usize, char)>,
+}
+
+impl<'a> Consulta<'a> {
+    fn nueva(texto: &'a str) -> Self {
+        let exacta = texto.chars().any(char::is_uppercase);
+        Consulta {
+            texto,
+            exacta,
+            ascii: texto.is_ascii(),
+            buscada: if exacta {
+                Vec::new()
+            } else {
+                texto.chars().flat_map(char::to_lowercase).collect()
+            },
+            letras: Vec::new(),
         }
-        let inicio = letras[i].0;
-        let fin = letras.get(j).map_or(texto.len(), |(b, _)| *b);
-        resultado.push(inicio..fin);
-        i = j.max(i + 1);
     }
+
+    fn buscar(&mut self, texto: &str, mut encontrada: impl FnMut(Range<usize>)) {
+        if self.texto.is_empty() {
+            return;
+        }
+        if self.exacta {
+            for (i, m) in texto.match_indices(self.texto) {
+                encontrada(i..i + m.len());
+            }
+            return;
+        }
+        if self.ascii && texto.is_ascii() {
+            coincidencias_ascii(texto.as_bytes(), self.texto.as_bytes(), encontrada);
+            return;
+        }
+        let buscada = &self.buscada;
+        let letras = &mut self.letras;
+        letras.clear();
+        letras.extend(texto.char_indices());
+        let mut i = 0;
+        'fuera: while i < letras.len() {
+            let mut j = i;
+            let mut k = 0;
+            while k < buscada.len() {
+                let Some(&(_, c)) = letras.get(j) else {
+                    break 'fuera;
+                };
+                let mut coincide = true;
+                for m in c.to_lowercase() {
+                    if buscada.get(k) == Some(&m) {
+                        k += 1;
+                    } else {
+                        coincide = false;
+                        break;
+                    }
+                }
+                if !coincide {
+                    i += 1;
+                    continue 'fuera;
+                }
+                j += 1;
+            }
+            let inicio = letras[i].0;
+            let fin = letras.get(j).map_or(texto.len(), |(b, _)| *b);
+            encontrada(inicio..fin);
+            i = j.max(i + 1);
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
+    let mut resultado = Vec::new();
+    Consulta::nueva(consulta).buscar(texto, |r| resultado.push(r));
     resultado
 }
 
-fn coincidencias_ascii(texto: &[u8], consulta: &[u8]) -> Vec<Range<usize>> {
-    let mut resultado = Vec::new();
+fn coincidencias_ascii(texto: &[u8], consulta: &[u8], mut encontrada: impl FnMut(Range<usize>)) {
     let (n, m) = (texto.len(), consulta.len());
     let primera = consulta[0].to_ascii_lowercase();
     let mut i = 0;
@@ -57,13 +88,12 @@ fn coincidencias_ascii(texto: &[u8], consulta: &[u8]) -> Vec<Range<usize>> {
         if texto[i].to_ascii_lowercase() == primera
             && texto[i..i + m].eq_ignore_ascii_case(consulta)
         {
-            resultado.push(i..i + m);
+            encontrada(i..i + m);
             i += m;
         } else {
             i += 1;
         }
     }
-    resultado
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,13 +126,15 @@ impl Busqueda {
 
     pub fn agregar<'a>(&mut self, base: usize, lineas: impl IntoIterator<Item = &'a str>) {
         let vacia = self.resultados.is_empty();
+        let mut consulta = Consulta::nueva(&self.consulta);
+        let resultados = &mut self.resultados;
         for (i, texto) in lineas.into_iter().enumerate() {
-            for rango in coincidencias(texto, &self.consulta) {
-                self.resultados.push(Resultado {
+            consulta.buscar(texto, |rango| {
+                resultados.push(Resultado {
                     linea: base + i,
                     rango,
-                });
-            }
+                })
+            });
         }
         if vacia && !self.resultados.is_empty() && self.actual.is_none() {
             self.actual = Some(self.resultados.len() - 1);
