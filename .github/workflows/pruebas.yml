@@ -1,6 +1,3 @@
-# Pruebas y lints en Linux y en Windows con cada push y pull request. Lo que
-# depende del sistema (procesos, señales o consola, medidas, rutas) tiene
-# pruebas en los dos.
 name: Pruebas
 
 on:
@@ -16,8 +13,6 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    # `--init`: las pruebas que detienen grupos esperan a que alguien recoja
-    # a los nietos huérfanos, como hace systemd fuera del contenedor.
     container:
       image: archlinux:latest
       options: --init

@@ -1,5 +1,3 @@
-// En Windows, sin la consola que se abriría junto a la ventana. En las
-// compilaciones de desarrollo se deja, para ver lo que imprime.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod actualizacion;
@@ -26,14 +24,10 @@ use gpui::App;
 use gpui_platform::application;
 
 fn main() {
-    // `executor status`, `executor run api`…: se cumple la orden y se sale.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if !args.is_empty() {
-        // Con `mcp`, la entrada y la salida son las tuberías que abrió el
-        // cliente: engancharse a una consola podría cambiarlas por las suyas.
         #[cfg(windows)]
         if args[0] != "mcp" {
-            // SAFETY: solo engancha este proceso a la consola de quien lo lanzó.
             unsafe {
                 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
                 AttachConsole(ATTACH_PARENT_PROCESS);
@@ -44,14 +38,11 @@ fn main() {
             std::process::exit(codigo);
         }
     }
-    // Si ya hay una ventana de Executor (quizá escondida en la bandeja), se
-    // trae al frente en vez de abrir otra instancia con sus propios procesos.
     if control::pedir(control::Orden::Mostrar).is_ok_and(|r| r.ok) {
         return;
     }
     vigilar_senales();
     actualizacion::limpiar_restos();
-    // Lo que dejó abierto una sesión anterior que terminó sin poder cerrarlo.
     let huerfanos = huerfanos::cerrar_los_que_quedaron();
     application()
         .with_assets(ui::Iconos)
@@ -75,8 +66,6 @@ fn main() {
                 }
                 panel
             });
-            // Con bandeja, cerrar la ventana solo la esconde: los procesos siguen y
-            // se sale desde el menú del icono. Sin bandeja, cerrar es salir.
             cx.on_window_closed(|cx, _| {
                 let en_bandeja = ventana::panel(cx).is_some_and(|p| p.read(cx).tiene_bandeja());
                 if cx.windows().is_empty() && !en_bandeja {
@@ -96,8 +85,6 @@ fn main() {
         });
 }
 
-/// Si la app recibe SIGTERM, SIGINT o SIGHUP (cerrar sesión, `kill`, Ctrl+C en la
-/// terminal), detiene los procesos que lanzó antes de salir, para no dejar huérfanos.
 #[cfg(unix)]
 fn vigilar_senales() {
     use signal_hook::{
@@ -115,8 +102,6 @@ fn vigilar_senales() {
     });
 }
 
-/// En Windows, lo mismo con los eventos de consola: Ctrl+C o cerrar la
-/// terminal desde la que se abrió Executor.
 #[cfg(windows)]
 fn vigilar_senales() {
     proceso::vigilar_consola();

@@ -1,13 +1,3 @@
-//! Cómo se dibuja el panel. Cada archivo dibuja una zona:
-//! - `lateral`: la barra con la lista de proyectos.
-//! - `proyecto`: el encabezado del proyecto elegido, métricas y herramientas.
-//! - `comandos` y `ajustes`: la lista de comandos y el panel de ajustes.
-//! - `grupos`: la ventana para editar un grupo.
-//! - `registro`: la salida del proceso.
-//! - `ayuda`: la ventana con los atajos.
-//! - `paleta`: la paleta de comandos.
-//! - `puertos`: la ventana con los puertos en uso.
-
 mod ajustes;
 mod ayuda;
 mod comandos;
@@ -33,7 +23,6 @@ use crate::ui::{
     sombra_tarjeta,
 };
 
-/// Ancho de la barra lateral.
 pub(super) const ANCHO_LATERAL: f32 = 248.;
 
 fn indicador_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> AnyElement {
@@ -49,7 +38,6 @@ impl Panel {
             TipoAviso::Exito => "✓",
             TipoAviso::Alerta => "!",
         };
-        // Cada aviso nuevo vuelve a animarse: el id depende del texto.
         let clave = aviso
             .texto
             .bytes()
@@ -60,7 +48,6 @@ impl Panel {
                 .flex()
                 .items_center()
                 .gap_2p5()
-                // Hasta 560 px, pero nunca más ancho que el área del contenido.
                 .max_w(px(560.))
                 .min_w_0()
                 .flex_shrink(1.)
@@ -209,7 +196,6 @@ impl Panel {
             )
     }
 
-    /// Campo de texto dentro de su caja, con el borde resaltado si tiene el foco.
     pub(super) fn caja(
         &self,
         campo: &Entity<Campo>,
@@ -228,7 +214,6 @@ impl Render for Panel {
         let puertos = self.puertos.is_some().then(|| self.mapa_puertos(cx));
         let grupo = self.ventana_grupo(window, cx);
         let paleta = self.paleta(window, cx);
-        // El aviso flota abajo, centrado sobre el contenido (no sobre la barra lateral).
         let aviso = self.aviso(cx).map(|aviso| {
             div()
                 .absolute()

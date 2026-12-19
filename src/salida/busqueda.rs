@@ -1,9 +1,5 @@
-//! Búsqueda de texto en el registro. Ignora mayúsculas salvo que la consulta
-//! tenga alguna («mayúsculas inteligentes», como en los editores).
-
 use std::ops::Range;
 
-/// Rangos (en bytes) donde aparece `consulta` dentro de `texto`, sin solaparse.
 pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
     if consulta.is_empty() {
         return Vec::new();
@@ -23,7 +19,6 @@ pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
     let mut resultado = Vec::new();
     let mut i = 0;
     'fuera: while i < letras.len() {
-        // Compara letra a letra en minúsculas (una letra puede dar varias, como İ).
         let mut j = i;
         let mut k = 0;
         while k < buscada.len() {
@@ -53,8 +48,6 @@ pub fn coincidencias(texto: &str, consulta: &str) -> Vec<Range<usize>> {
     resultado
 }
 
-/// Lo mismo que [`coincidencias`] sin distinguir mayúsculas, para texto ASCII:
-/// sin pasar por `char` ni pedir memoria más que para el resultado.
 fn coincidencias_ascii(texto: &[u8], consulta: &[u8]) -> Vec<Range<usize>> {
     let mut resultado = Vec::new();
     let (n, m) = (texto.len(), consulta.len());
@@ -73,7 +66,6 @@ fn coincidencias_ascii(texto: &[u8], consulta: &[u8]) -> Vec<Range<usize>> {
     resultado
 }
 
-/// Una coincidencia: línea absoluta del registro y rango dentro de ella.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resultado {
     pub linea: usize,
@@ -84,17 +76,14 @@ pub struct Resultado {
 pub struct Busqueda {
     pub consulta: String,
     pub resultados: Vec<Resultado>,
-    /// Índice en `resultados` de la coincidencia elegida.
     pub actual: Option<usize>,
 }
 
 impl Busqueda {
-    /// Vuelve a buscar en todas las líneas; `base` es la línea absoluta de la primera.
     pub fn recalcular<'a>(&mut self, base: usize, lineas: impl IntoIterator<Item = &'a str>) {
         let anterior = self.actual.and_then(|i| self.resultados.get(i)).cloned();
         self.resultados.clear();
         self.agregar(base, lineas);
-        // Se queda en la misma coincidencia si sigue existiendo, o en la última.
         self.actual = match anterior {
             Some(a) => self
                 .resultados
@@ -105,7 +94,6 @@ impl Busqueda {
         };
     }
 
-    /// Busca solo en líneas nuevas que llegaron al registro.
     pub fn agregar<'a>(&mut self, base: usize, lineas: impl IntoIterator<Item = &'a str>) {
         let vacia = self.resultados.is_empty();
         for (i, texto) in lineas.into_iter().enumerate() {
@@ -121,7 +109,6 @@ impl Busqueda {
         }
     }
 
-    /// Olvida las coincidencias de líneas que el registro ya descartó.
     pub fn recortar(&mut self, base: usize) {
         let antes = self.resultados.len();
         self.resultados.retain(|r| r.linea >= base);
@@ -150,7 +137,6 @@ impl Busqueda {
         self.actual.and_then(|i| self.resultados.get(i))
     }
 
-    /// Coincidencias de una línea, en orden.
     pub fn en_linea(&self, linea: usize) -> Vec<Range<usize>> {
         let desde = self.resultados.partition_point(|r| r.linea < linea);
         self.resultados[desde..]
@@ -191,7 +177,6 @@ mod tests {
         ];
         for consulta in ["error", "a", "aa", "users 2", "abcd", "c"] {
             for texto in lineas {
-                // Un carácter no ASCII al final obliga a tomar el camino general.
                 let general: Vec<_> = coincidencias(&format!("{texto}ñ"), consulta)
                     .into_iter()
                     .filter(|r| r.end <= texto.len())

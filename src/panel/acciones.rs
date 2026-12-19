@@ -1,5 +1,3 @@
-//! Las acciones del panel, sus atajos de teclado y a qué método llama cada una.
-
 use gpui::{App, Context, Div, KeyBinding, Stateful, actions, prelude::*};
 
 use super::{
@@ -51,12 +49,10 @@ actions!(
     ]
 );
 
-/// Ctrl 1…9: va al proyecto en esa posición de la lista (desde 0).
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = panel, no_json)]
 pub(super) struct IrA(usize);
 
-/// Atajos que se muestran en la ayuda, por grupo: (título, [(teclas, qué hacen)]).
 pub(super) fn atajos() -> [(&'static str, Vec<(&'static str, &'static str)>); 4] {
     [
         (
@@ -193,7 +189,6 @@ pub fn registrar_atajos(cx: &mut App) {
 }
 
 impl Panel {
-    /// Conecta cada acción con lo que hace en el panel.
     pub(super) fn con_acciones(raiz: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         raiz.on_action(cx.listener(|this, _: &Ejecutar, _, cx| {
             if let Some(id) = this.seleccionado {

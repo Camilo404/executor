@@ -1,5 +1,3 @@
-//! El encabezado del proyecto elegido: estado, avisos, métricas y herramientas.
-
 use gpui::{
     AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window,
     div, linear_color_stop, linear_gradient, prelude::*, px, rgb,
@@ -39,7 +37,6 @@ fn pastilla_estado(estado: &Estado, id: impl Into<gpui::ElementId>) -> gpui::Div
         .child(estado.texto())
 }
 
-/// Dato pequeño con su etiqueta, para la fila de métricas.
 fn metrica(etiqueta: &'static str, valor: impl Into<SharedString>, hex: u32) -> gpui::Div {
     div()
         .flex()
@@ -72,7 +69,6 @@ impl Panel {
             return div().into_any_element();
         };
         let nombre = p.nombre();
-        // Si no cabe todo, los botones bajan a otra línea: el nombre no se esconde.
         let identidad = div()
             .flex()
             .flex_wrap()
@@ -170,7 +166,6 @@ impl Panel {
             .into_any_element()
     }
 
-    /// Nombre, carpeta, estado, tecnologías y ruta (un clic la abre).
     fn datos_proyecto(&self, p: &Proyecto, cx: &mut Context<Self>) -> Div {
         let (id, nombre) = (p.id, p.nombre());
         div()
@@ -226,8 +221,6 @@ impl Panel {
             )
     }
 
-    /// La rama de git y, si hay, cuántos archivos tienen cambios sin confirmar.
-    /// Un clic abre la lista de ramas para cambiar a otra (también Ctrl B).
     fn chip_rama(&self, p: &Proyecto, rama: &str, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let (id, cambios) = (p.id, p.cambios);
         let (por_traer, por_subir) = p
@@ -296,7 +289,6 @@ impl Panel {
             .on_click(cx.listener(move |this, _, window, cx| this.abrir_ramas(id, window, cx)))
     }
 
-    /// Editor, terminal, ajustes y quitar (con confirmación).
     fn botones_proyecto(&self, id: usize, cx: &mut Context<Self>) -> Div {
         let confirmar = self.confirmar_quitar == Some(id);
         div()
@@ -363,8 +355,6 @@ impl Panel {
             })
     }
 
-    /// El aviso de puerto ocupado: quién lo tiene, el botón para usar otro
-    /// puerto y, si se sabe quién lo tiene, el de cerrarlo y reintentar.
     fn banda_puerto_ocupado(
         &self,
         p: &Proyecto,
@@ -372,7 +362,6 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = p.id;
-        // Si el dueño es otro proyecto de la lista, se dice cuál.
         let otro = p
             .dueno_puerto
             .as_ref()
@@ -438,7 +427,6 @@ impl Panel {
             .into_any_element()
     }
 
-    /// Tiempo en marcha, CPU, memoria y puertos; o cómo acabó la última vez.
     fn metricas(&self, p: &Proyecto) -> AnyElement {
         if p.corriendo() {
             self.metricas_en_marcha(p)
@@ -447,7 +435,6 @@ impl Panel {
         }
     }
 
-    /// Las tarjetas de un proceso en marcha, con sus minigráficas.
     fn metricas_en_marcha(&self, p: &Proyecto) -> AnyElement {
         let m = &p.medidas;
         let cpu = m.cpu.map_or("—".to_string(), |c| format!("{c:.0} %"));
@@ -541,7 +528,6 @@ impl Panel {
                             .on_click(move |_, _, cx| cx.open_url(&url))
                     }));
                 d.child(
-                    // Del ancho de sus puertos: sola en una fila no se estira vacía.
                     tarjeta_metrica(t("PUERTOS", "PORTS"), puertos, color::TEXTO, None)
                         .min_w(px(118.)),
                 )
@@ -549,13 +535,9 @@ impl Panel {
             .into_any_element()
     }
 
-    /// El comando elegido como un botón (`start:dev ▾`) al principio de la
-    /// línea: abre la lista para elegir otro, agregar o editar (Ctrl M).
     fn selector_comando(&self, p: &Proyecto, cx: &mut Context<Self>) -> Option<AnyElement> {
         let activo = p.comando_activo()?;
         let (etiqueta, _, propio) = p.comandos().find(|(_, l, _)| *l == activo)?;
-        // Con un solo comando no hay entre qué elegir, pero la lista sigue
-        // sirviendo para agregar otro: se abre igual, sin la flecha.
         let cuantos = p.comandos().count();
         let id = p.id;
         Some(
@@ -749,13 +731,10 @@ impl Panel {
     }
 }
 
-/// Una tarjeta de métrica que se estira con las demás: todas del mismo ancho
-/// en cada fila, se vea la ventana ancha o estrecha.
 fn celda(tarjeta: Div) -> Div {
     tarjeta.flex_1().min_w(px(118.))
 }
 
-/// «Traer 3» junto a la rama, cuando el remoto tiene commits que aquí no.
 fn boton_traer(p: &Proyecto, cx: &mut Context<Panel>) -> Option<AnyElement> {
     let s = p.sincronia.as_ref().filter(|s| s.por_traer > 0)?;
     let id = p.id;
@@ -790,7 +769,6 @@ fn boton_traer(p: &Proyecto, cx: &mut Context<Panel>) -> Option<AnyElement> {
     )
 }
 
-/// El enlace público: abriéndose, o la URL con copiar y cerrar.
 fn banda_enlace(id: usize, tunel: &Tunel, cx: &mut Context<Panel>) -> AnyElement {
     let Some(url) = tunel.url.clone() else {
         let con = tunel.herramienta.unwrap_or("cloudflared / ngrok");
@@ -814,7 +792,6 @@ fn banda_enlace(id: usize, tunel: &Tunel, cx: &mut Context<Panel>) -> AnyElement
         .into_any_element();
     };
     let abrir = url.clone();
-    // En dos filas, para que la URL y los botones quepan en una ventana estrecha.
     div()
         .flex()
         .flex_col()
@@ -901,7 +878,6 @@ fn banda(hex: u32, texto: impl Into<SharedString>) -> gpui::Div {
         .child(div().flex_1().min_w_0().child(texto.into()))
 }
 
-/// Cómo acabó la última ejecución, o que todavía no se ejecutó.
 fn ultima_vez(p: &Proyecto) -> AnyElement {
     let fila = div().flex().flex_wrap().items_center().gap_x_5().gap_y_1();
     match &p.ultima {

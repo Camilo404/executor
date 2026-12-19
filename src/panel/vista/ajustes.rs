@@ -1,6 +1,3 @@
-//! El panel de ajustes del proyecto: nombre, cuándo está listo, variables de
-//! entorno (a mano y de archivos `.env`) y opciones.
-
 use gpui::{
     AnyElement, Context, Div, IntoElement, ParentElement, Stateful, Styled, Window, div,
     prelude::*, px, rgb,
@@ -191,8 +188,6 @@ impl Panel {
             .into_any_element()
     }
 
-    /// Los archivos `.env` de la carpeta: un clic los carga o deja de cargar.
-    /// Los elegidos que ya no existen se ven en rojo, para poder quitarlos.
     fn archivos_entorno(&self, p: &Proyecto, cx: &mut Context<Self>) -> Div {
         let mut archivos: Vec<(String, Option<usize>, bool)> = self
             .archivos_vistos
@@ -234,7 +229,6 @@ impl Panel {
                     let chip =
                         chip_archivo(i, &nombre, variables, efectivos.contains(&nombre), existe)
                             .font_family(self.fuente_mono.clone());
-                    // Los que pide executor.toml no se pueden quitar desde aquí.
                     if del_repo.contains(&nombre) && existe {
                         chip.text_color(rgb(color::ACENTO_2))
                             .border_color(alfa(color::ACENTO_2, 0.3))
@@ -250,8 +244,6 @@ impl Panel {
     }
 }
 
-/// La etiqueta de una sección con algo más a su derecha, a la misma altura
-/// en las columnas vecinas.
 fn fila_etiqueta(etiqueta: &'static str, derecha: impl IntoElement) -> Div {
     div()
         .flex()
@@ -262,8 +254,6 @@ fn fila_etiqueta(etiqueta: &'static str, derecha: impl IntoElement) -> Div {
         .child(div().flex_1().min_w_0().flex().justify_end().child(derecha))
 }
 
-/// Un archivo `.env`: verde si se carga (con cuántas variables trae), apagado
-/// si no, y rojo si se eligió pero ya no está.
 fn chip_archivo(
     i: usize,
     nombre: &str,
@@ -292,7 +282,6 @@ fn chip_archivo(
         })
 }
 
-/// Qué espera el proyecto para estar listo, en palabras.
 fn explicar_senal(senal: &Senal) -> String {
     match senal {
         Senal::Auto => t(

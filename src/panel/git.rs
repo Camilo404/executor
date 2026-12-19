@@ -1,7 +1,3 @@
-//! Lo de git que no es cambiar de rama: buscar cambios en el remoto (fetch) y
-//! traerlos (pull). Va en segundo plano; al terminar se pone al día la rama de
-//! todos los proyectos del mismo repositorio.
-
 use gpui::Context;
 
 use super::{Panel, modelo::*};
@@ -12,7 +8,6 @@ use crate::{
 };
 
 impl Panel {
-    /// Anota lo que dijo `git status` del proyecto. Devuelve si cambió algo.
     pub(super) fn poner_estado_git(&mut self, id: usize, estado: Option<Estado>) -> bool {
         let Some(p) = self.proyecto_mut(id) else {
             return false;
@@ -27,7 +22,6 @@ impl Panel {
         cambio
     }
 
-    /// Vuelve a leer la rama de todos y el estado del proyecto `id`.
     fn releer_git(&mut self, id: usize, cx: &mut Context<Self>) {
         for p in &mut self.proyectos {
             p.rama = git::rama(&p.ruta);
@@ -38,8 +32,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Busca cambios en el remoto. Sin `avisar`, en silencio (al abrir la
-    /// lista de ramas): solo se nota en lo que hay por traer.
     pub(super) fn buscar_cambios(&mut self, id: usize, avisar: bool, cx: &mut Context<Self>) {
         let Some(p) = self
             .proyecto_mut(id)
@@ -102,8 +94,6 @@ impl Panel {
         .detach();
     }
 
-    /// Trae los cambios de la rama del remoto (`git pull --ff-only`) y cuenta
-    /// qué llegó: commits, archivos y si cambiaron las dependencias.
     pub(super) fn traer_cambios(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self
             .proyecto_mut(id)

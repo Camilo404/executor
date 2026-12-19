@@ -1,12 +1,8 @@
-//! Lo que la app le pide al sistema: abrir la carpeta, una terminal o el editor
-//! (`abrir`) y medir cuánta CPU y memoria usa un grupo de procesos (`medidas`).
-
 mod abrir;
 pub mod git;
 pub mod http;
 mod medidas;
 
-/// Para instalar actualizaciones con pacman; en Windows se instalan sin terminal.
 #[cfg(unix)]
 pub use abrir::en_terminal;
 pub use abrir::{abrir_carpeta, abrir_en_editor, abrir_terminal, resolver_ruta, ruta_con_linea};

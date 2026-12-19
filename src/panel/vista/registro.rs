@@ -1,5 +1,3 @@
-//! El registro de salida: barra con filtros y búsqueda, y la lista de líneas.
-
 use std::ops::Range;
 
 use gpui::{
@@ -23,7 +21,6 @@ use crate::{
     },
 };
 
-/// Medidas de una fila, que dependen del tamaño de letra.
 #[derive(Clone, Copy)]
 struct Medida {
     alto: f32,
@@ -41,7 +38,6 @@ impl Panel {
         let Some(p) = self.proyecto(id) else {
             return div().into_any_element();
         };
-        // Qué líneas pasan el filtro, y cuál de ellas es la más larga.
         let r = &p.registro;
         let total = r.cantidad(self.filtro);
         let mas_larga = r.mas_larga(self.filtro);
@@ -74,7 +70,6 @@ impl Panel {
         } else {
             cuerpo
                 .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
-                    // Subir deja de seguir la salida; volver al final la sigue otra vez.
                     let subiendo = ev.delta.pixel_delta(px(16.)).y > px(0.);
                     let seguir = !subiendo && this.scroll.is_scrolled_to_end() != Some(false);
                     if seguir != this.seguir {
@@ -123,8 +118,6 @@ impl Panel {
             .into_any_element()
     }
 
-    /// Lo que se ve sin líneas que mostrar: aún no hay salida, o el filtro no
-    /// deja ninguna.
     fn registro_vacio(&self, cuerpo: Stateful<Div>, vacio_del_todo: bool) -> Stateful<Div> {
         let (icono, texto) = match (vacio_del_todo, self.filtro) {
             (true, _) => (
@@ -163,7 +156,6 @@ impl Panel {
             .child(div().text_color(rgb(color::TENUE)).child(texto))
     }
 
-    /// Campo para escribirle al proceso, al pie del registro.
     fn barra_entrada(
         &self,
         window: &mut Window,
@@ -211,7 +203,6 @@ impl Panel {
             )
     }
 
-    /// Todo, avisos o errores, con cuántas líneas hay de cada cosa.
     fn filtros_registro(
         &self,
         lineas: usize,
@@ -272,7 +263,6 @@ impl Panel {
             ))
     }
 
-    /// A− y A+ con el tamaño de letra entre medio.
     fn control_letra(&self, cx: &mut Context<Self>) -> Div {
         let tamano = self.preferencias.tamano_letra;
         div()
@@ -294,7 +284,6 @@ impl Panel {
             )
     }
 
-    /// Ir al error, buscar, horas, letra, seguir, copiar, guardar y limpiar.
     fn herramientas_registro(&self, id: usize, errores: usize, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
@@ -479,7 +468,6 @@ impl Panel {
             )
     }
 
-    /// Filas visibles del registro, de `rango` (índices en la lista filtrada).
     fn filas(
         &mut self,
         id: usize,
@@ -507,7 +495,6 @@ impl Panel {
                 let (fila, layout) =
                     fila_registro(linea + 1, l, elegido, &coincidencias, actual, medida);
                 let layout_mov = layout.clone();
-                // Tras el último marco visible de una traza larga, el botón que la despliega.
                 let pliegue = (filtro == Filtro::Todo)
                     .then(|| p.registro.pliegue_tras(linea))
                     .flatten()
@@ -536,7 +523,6 @@ impl Panel {
     }
 }
 
-/// Una línea del registro: hora, número, marca lateral según el nivel y texto resaltado.
 fn fila_registro(
     numero: usize,
     l: &Linea,
@@ -545,7 +531,6 @@ fn fila_registro(
     actual: Option<Range<usize>>,
     medida: Medida,
 ) -> (Div, TextLayout) {
-    // (marca lateral, fondo, color del número, color del texto)
     let (marca, fondo, color_numero, color_texto) = match l.nivel() {
         None => (
             alfa(color::ACENTO, 0.8),
@@ -568,7 +553,6 @@ fn fila_registro(
         Some(Nivel::Normal) => (
             alfa(color::BLANCO, 0.),
             alfa(color::BLANCO, 0.),
-            // Lo que llega por stderr sin ser un error se marca solo en el número.
             rgb(if l.tipo == TipoLinea::Error {
                 color::LOG_STDERR
             } else {
@@ -586,7 +570,6 @@ fn fila_registro(
                 estilo.color = Some(rgb(color::NEGRO).into());
                 estilo.font_weight = Some(FontWeight::BOLD);
             } else if marca.coincidencia {
-                // Las demás coincidencias: fondo claro y subrayado, sin tapar el color del texto.
                 estilo.background_color = Some(alfa(color::BLANCO, 0.16).into());
                 estilo.underline = Some(UnderlineStyle {
                     thickness: px(1.5),
@@ -634,7 +617,6 @@ fn fila_registro(
     (fila, layout)
 }
 
-/// Byte del texto bajo el puntero; a la izquierda del texto da 0 y a la derecha, el final.
 fn indice_en(layout: &TextLayout, posicion: Point<Pixels>, largo: usize) -> usize {
     layout
         .index_for_position(posicion)
@@ -644,7 +626,6 @@ fn indice_en(layout: &TextLayout, posicion: Point<Pixels>, largo: usize) -> usiz
 
 fn estilo_clase(clase: Clase) -> HighlightStyle {
     if let Clase::Ansi(e) = clase {
-        // Atenuado sin color propio: el tono tenue del registro.
         let color = match (e.color, e.tenue) {
             (Some(hex), tenue) => Some(alfa(hex, if tenue { 0.6 } else { 1. })),
             (None, true) => Some(rgb(color::LOG_TENUE)),
@@ -688,7 +669,6 @@ fn estilo_clase(clase: Clase) -> HighlightStyle {
     }
 }
 
-/// `▸ 12 líneas más` tras una traza plegada (o `▾ ocultar 12` si está abierta).
 fn boton_pliegue(inicio: usize, n: usize, abierto: bool, cx: &mut Context<Panel>) -> Stateful<Div> {
     let texto = if abierto {
         tr!("▾ ocultar {n}", "▾ hide {n}")
@@ -714,13 +694,11 @@ fn boton_pliegue(inicio: usize, n: usize, abierto: bool, cx: &mut Context<Panel>
         .text_color(rgb(color::ACENTO_SUAVE))
         .cursor_pointer()
         .hover(|s| s.bg(alfa(color::ACENTO, 0.2)))
-        // Que el clic no empiece una selección en la fila.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| this.alternar_pliegue(inicio, cx)))
         .child(texto)
 }
 
-/// Aparece al subir: vuelve al final y sigue otra vez la salida.
 fn boton_ir_al_final(cx: &mut Context<Panel>) -> Stateful<Div> {
     div()
         .id("ir-al-final")

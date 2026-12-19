@@ -1,6 +1,3 @@
-//! La paleta de comandos (Ctrl K): busca proyectos y acciones por nombre y
-//! ejecuta la elegida.
-
 use gpui::{Context, Entity, ScrollStrategy, UniformListScrollHandle, Window};
 
 use super::{Panel, modelo::*};
@@ -12,13 +9,9 @@ use crate::{
     ui::campo::{Campo, EventoCampo},
 };
 
-/// Puntos que se restan cuando la consulta encaja con el detalle y no con el título.
 const CASTIGO_DETALLE: i32 = 15;
 
 impl Panel {
-    /// Todo lo que se puede hacer desde la paleta, en el orden en que se muestra
-    /// sin consulta: proyectos, acciones del proyecto a la vista, generales y,
-    /// al final, ejecutar o detener los demás.
     fn entradas_paleta(&self) -> Vec<EntradaPaleta> {
         if let Some(Paleta {
             modo: ModoPaleta::Ramas { proyecto, ramas },
@@ -78,7 +71,6 @@ impl Panel {
         v
     }
 
-    /// Arrancar o detener cada grupo, y editarlo.
     fn entradas_grupos(&self, v: &mut Vec<EntradaPaleta>) {
         for g in &self.grupos {
             let nombre = g.nombre();
@@ -122,8 +114,6 @@ impl Panel {
         }
     }
 
-    /// Lo que no depende de un proyecto: agregar, ejecutar o detener todos,
-    /// preferencias, actualizaciones e idioma.
     fn entradas_generales(&self, v: &mut Vec<EntradaPaleta>) {
         v.extend([
             entrada(
@@ -254,7 +244,6 @@ impl Panel {
             AccionPaleta::BuscarActualizaciones,
         ));
 
-        // Los dos idiomas en el título, para encontrarlo aunque no se entienda el actual.
         let otro = idioma::actual().otro();
         v.push(entrada(
             t(
@@ -287,7 +276,6 @@ impl Panel {
         }
     }
 
-    /// Vuelve a calcular lo que muestra la paleta abierta.
     pub(super) fn refrescar_paleta(&mut self, cx: &Context<Self>) {
         if self.paleta.is_some() {
             let resultados = self.resultados_paleta(cx).into();
@@ -300,7 +288,6 @@ impl Panel {
         }
     }
 
-    /// Las entradas que encajan con lo escrito, de la que más a la que menos.
     fn resultados_paleta(&self, cx: &Context<Self>) -> Vec<Resultado> {
         let consulta = self.campo_paleta.read(cx).texto().trim().to_string();
         let mut con_puntos: Vec<(i32, Resultado)> = self
@@ -318,11 +305,9 @@ impl Panel {
             })
             .collect();
         if !consulta.is_empty() {
-            // Estable: a igualdad de puntos se respeta el orden de la lista.
             con_puntos.sort_by_key(|(puntos, _)| -puntos);
         }
         let mut resultados: Vec<Resultado> = con_puntos.into_iter().map(|(_, r)| r).collect();
-        // Entre las ramas, lo escrito que no es ninguna se ofrece crear, al final.
         if let Some(Paleta {
             modo: ModoPaleta::Ramas { proyecto, ramas },
             ..
@@ -353,8 +338,6 @@ impl Panel {
         resultados
     }
 
-    /// Los comandos del proyecto `id` (el elegido, marcado) y, después, lo que
-    /// se puede hacer con ellos.
     fn entradas_comandos(&self, id: usize) -> Vec<EntradaPaleta> {
         let Some(p) = self.proyecto(id) else {
             return Vec::new();
@@ -430,7 +413,6 @@ impl Panel {
         v
     }
 
-    /// Abre la paleta con los comandos del proyecto `id`.
     pub(super) fn abrir_comandos(
         &mut self,
         id: usize,
@@ -459,7 +441,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Abre la paleta con las ramas del proyecto `id` (las lee en segundo plano).
     pub(super) fn abrir_ramas(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ruta) = self
             .proyecto(id)
@@ -484,8 +465,6 @@ impl Panel {
             this.update_in(cx, |this, window, cx| match ramas {
                 Ok(ramas) => {
                     this.mostrar_ramas(id, ramas, window, cx);
-                    // En silencio: al terminar se ve lo que hay por traer y
-                    // las ramas nuevas del remoto.
                     this.buscar_cambios(id, false, cx);
                 }
                 Err(e) => this.avisar(
@@ -502,8 +481,6 @@ impl Panel {
         .detach();
     }
 
-    /// Si la lista de ramas de `id` está abierta, la vuelve a leer (tras un
-    /// fetch pueden aparecer ramas del remoto) sin tocar lo escrito.
     pub(super) fn refrescar_ramas_abiertas(&mut self, id: usize, cx: &mut Context<Self>) {
         let abierta = matches!(
             &self.paleta,
@@ -572,8 +549,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Cambia a la rama en segundo plano y, al terminar, pone al día la rama
-    /// de todos los proyectos (los de otras carpetas del mismo repositorio también).
     fn cambiar_rama(&mut self, id: usize, nombre: String, crear: bool, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto(id) else {
             return;
@@ -707,8 +682,6 @@ impl Panel {
         }
     }
 
-    /// Cierra la paleta y hace lo que dice la entrada `indice` de los resultados
-    /// a la vista.
     pub(super) fn ejecutar_paleta(
         &mut self,
         indice: usize,
@@ -821,7 +794,6 @@ fn entrada(
     }
 }
 
-/// Ejecutar o detener, reiniciar y abrir en el navegador.
 fn acciones_de(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     let nombre = p.nombre();
     if p.corriendo() || p.esperando() {
@@ -863,8 +835,6 @@ fn acciones_de(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     }
 }
 
-/// Traer y buscar cambios arriba; después una fila por rama: la actual (no
-/// hace nada), las locales y las remotas.
 fn entradas_ramas(
     proyecto: usize,
     ramas: &[crate::sistema::git::Rama],
@@ -907,7 +877,6 @@ fn entradas_ramas(
     v
 }
 
-/// Traer cambios (si la rama sigue a una del remoto) y buscarlos.
 fn acciones_git(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     if p.rama.is_none() {
         return;
@@ -956,7 +925,6 @@ fn acciones_git(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     ));
 }
 
-/// Lo que se puede hacer con el proyecto a la vista.
 fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
     if let (Some(Some(puerto)), Some(d)) = (p.puerto_ocupado, &p.dueno_puerto) {
         v.push(entrada(

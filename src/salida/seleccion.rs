@@ -1,11 +1,5 @@
-//! Selección de texto en el registro, como en una terminal: por caracteres y a
-//! través de varias líneas. Las líneas se numeran de forma absoluta (contando las
-//! que ya se descartaron) para que la selección no se mueva cuando el registro
-//! recorta las más viejas.
-
 use std::ops::Range;
 
-/// Posición en el registro: línea absoluta y byte dentro de ella.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Punto {
     pub linea: usize,
@@ -38,7 +32,6 @@ impl Seleccion {
         (self.ancla.min(self.cursor), self.ancla.max(self.cursor))
     }
 
-    /// Parte seleccionada de una línea de `largo` bytes, si la hay.
     pub fn en_linea(&self, linea: usize, largo: usize) -> Option<Range<usize>> {
         let (ini, fin) = self.extremos();
         if self.vacia() || linea < ini.linea || linea > fin.linea {
@@ -49,7 +42,6 @@ impl Seleccion {
         Some(desde.min(largo)..hasta.min(largo))
     }
 
-    /// Texto seleccionado. `base` es la línea absoluta de `lineas[0]`.
     pub fn texto<'a>(&self, base: usize, lineas: impl IntoIterator<Item = &'a str>) -> String {
         let (ini, fin) = self.extremos();
         lineas
@@ -63,7 +55,6 @@ impl Seleccion {
     }
 }
 
-/// Palabra (todo lo que no es espacio) alrededor de `byte`, para el doble clic.
 pub fn palabra(texto: &str, byte: usize) -> Range<usize> {
     let mut byte = byte.min(texto.len());
     while !texto.is_char_boundary(byte) {
@@ -81,19 +72,13 @@ pub fn palabra(texto: &str, byte: usize) -> Range<usize> {
     inicio..fin
 }
 
-/// Cómo se marca un tramo, además de su clase de realce.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Marca {
     pub seleccionado: bool,
-    /// Coincide con la búsqueda.
     pub coincidencia: bool,
-    /// Es la coincidencia en la que está parada la búsqueda.
     pub actual: bool,
 }
 
-/// Parte una línea en tramos sin solapes que combinan el realce de sintaxis con
-/// la selección y las coincidencias de la búsqueda: `(rango, clase, marca)`.
-/// Solo devuelve tramos con algo que pintar.
 pub fn cortar<C: Copy>(
     tramos: &[(Range<usize>, C)],
     seleccion: Option<Range<usize>>,
@@ -101,8 +86,6 @@ pub fn cortar<C: Copy>(
     actual: Option<Range<usize>>,
 ) -> Vec<(Range<usize>, Option<C>, Marca)> {
     let seleccion = seleccion.filter(|s| !s.is_empty());
-    // Lo normal: sin selección ni búsqueda, los tramos de realce tal cual (ya
-    // vienen ordenados y sin solapes).
     if seleccion.is_none() && coincidencias.is_empty() && actual.is_none() {
         return tramos
             .iter()
@@ -146,7 +129,6 @@ mod tests {
     #[test]
     fn texto_de_varias_lineas_en_cualquier_sentido() {
         let lineas = ["uno dos", "tres", "cuatro cinco"];
-        // Arrastrando hacia arriba: el ancla queda abajo.
         let s = Seleccion::nueva(0, punto(12, 6), punto(10, 4));
         assert_eq!(s.texto(10, lineas), "dos\ntres\ncuatro");
     }
@@ -154,7 +136,6 @@ mod tests {
     #[test]
     fn respeta_las_lineas_descartadas() {
         let s = Seleccion::nueva(0, punto(5, 0), punto(6, 3));
-        // `lineas[0]` es la línea absoluta 5.
         assert_eq!(s.texto(5, ["hola", "adiós"]), "hola\nadi");
         assert_eq!(s.en_linea(4, 10), None);
     }
@@ -177,7 +158,6 @@ mod tests {
 
     #[test]
     fn cortar_combina_realce_y_seleccion() {
-        // «GET /api 200»: realces en GET y 200, selección «T /a».
         let tramos = [(0..3, 'm'), (9..12, 'n')];
         let sel = Marca {
             seleccionado: true,

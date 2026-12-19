@@ -1,5 +1,3 @@
-//! La ventana sobrepuesta «Puertos en uso» (ver [`crate::panel::puertos`]).
-
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb,
 };
@@ -50,7 +48,6 @@ impl Panel {
                     .border_1()
                     .border_color(rgb(color::BORDE))
                     .shadow(sombra_tarjeta())
-                    // Que un clic dentro no la cierre.
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
@@ -178,7 +175,6 @@ impl Panel {
                     .flex_none()
                     .gap_1p5()
                     .child(abrir)
-                    // Sin botón para cerrar, un hueco del mismo ancho: «Abrir» queda en columna.
                     .child(match cerrar {
                         Some(b) => b.into_any_element(),
                         None => div().w(px(ANCHO_CERRAR)).into_any_element(),
@@ -188,7 +184,6 @@ impl Panel {
     }
 }
 
-/// Ancho mínimo del botón para cerrar o detener (y del hueco cuando no lo hay).
 const ANCHO_CERRAR: f32 = 76.;
 
 fn nota(texto: &'static str) -> AnyElement {

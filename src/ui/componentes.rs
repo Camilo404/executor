@@ -1,5 +1,3 @@
-//! Botones, teclas, chips, insignias, interruptores, avatares y el logo.
-
 use std::time::Duration;
 
 use gpui::{
@@ -26,7 +24,6 @@ pub fn boton(
     boton_si(true, id, texto, tono)
 }
 
-/// Botón que, si no está habilitado, se ve apagado y no reacciona al mouse.
 pub fn boton_si(
     habilitado: bool,
     id: impl Into<ElementId>,
@@ -36,7 +33,6 @@ pub fn boton_si(
     base_boton(habilitado, id, tono).child(texto.into())
 }
 
-/// Botón con un icono delante del texto.
 pub fn boton_con(
     id: impl Into<ElementId>,
     simbolo: Icono,
@@ -46,7 +42,6 @@ pub fn boton_con(
     boton_con_si(true, id, simbolo, texto, tono)
 }
 
-/// [`boton_con`] que, si no está habilitado, se ve apagado.
 pub fn boton_con_si(
     habilitado: bool,
     id: impl Into<ElementId>,
@@ -60,7 +55,6 @@ pub fn boton_con_si(
         .child(texto.into())
 }
 
-/// Botón cuadrado de `lado` píxeles con solo un icono (el nombre va en el tooltip).
 pub fn boton_icono(
     id: impl Into<ElementId>,
     simbolo: Icono,
@@ -73,7 +67,6 @@ pub fn boton_icono(
         .child(icono_de_boton(simbolo, (lado * 0.5).round(), true, tono))
 }
 
-/// El icono de un botón, con el mismo color que su texto también al pasar el mouse.
 fn icono_de_boton(simbolo: Icono, tamano: f32, habilitado: bool, tono: Tono) -> gpui::Svg {
     let (normal, encima) = if !habilitado {
         (color::TENUE, color::TENUE)
@@ -140,8 +133,6 @@ fn base_boton(habilitado: bool, id: impl Into<ElementId>, tono: Tono) -> Statefu
     }
 }
 
-/// Botón cuadrado de la barra del registro con solo un icono; `activo` lo
-/// deja resaltado y `hex`, si se da, le pone ese color.
 pub fn boton_barra_icono(
     id: impl Into<ElementId>,
     simbolo: Icono,
@@ -171,7 +162,6 @@ pub fn boton_barra_icono(
         )
 }
 
-/// Botón pequeño de la barra del registro; `activo` lo deja resaltado.
 pub fn boton_barra(
     id: impl Into<ElementId>,
     texto: impl Into<SharedString>,
@@ -199,8 +189,6 @@ pub fn boton_barra(
         .child(texto.into())
 }
 
-/// Botón de la barra del registro con icono, texto y un color propio (rojo
-/// para los errores, por ejemplo).
 pub fn boton_barra_de(
     id: impl Into<ElementId>,
     simbolo: Icono,
@@ -228,7 +216,6 @@ pub fn boton_barra_de(
         .child(texto.into())
 }
 
-/// Atajo de teclado, como un `<kbd>`.
 pub fn tecla(texto: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
@@ -242,8 +229,6 @@ pub fn tecla(texto: impl Into<SharedString>) -> Div {
         .child(texto.into())
 }
 
-/// El cartelito que aparece al dejar el mouse encima: qué hace y, si tiene,
-/// su atajo. Los atajos no se dibujan en pantalla; viven aquí y en la ayuda (F1).
 struct Pista {
     texto: SharedString,
     teclas: Option<&'static str>,
@@ -272,7 +257,6 @@ impl Render for Pista {
     }
 }
 
-/// Para `.tooltip(…)`: `boton(…).tooltip(pista("Ejecutar", Some("F5")))`.
 pub fn pista(
     texto: impl Into<SharedString>,
     teclas: Option<&'static str>,
@@ -311,7 +295,6 @@ pub fn chip_de(texto: impl Into<SharedString>, fondo: u32, letra: u32) -> Div {
         .child(texto.into())
 }
 
-/// Numerito redondo, como el de los mensajes sin leer.
 pub fn insignia(n: usize, hex: u32) -> Div {
     div()
         .flex_none()
@@ -339,7 +322,6 @@ pub fn punto(hex: u32) -> Div {
     div().size_2().flex_none().rounded_full().bg(rgb(hex))
 }
 
-/// Punto de color; si hay `periodo` (en ms), late.
 pub fn indicador(hex: u32, periodo: Option<u64>, id: impl Into<ElementId>) -> AnyElement {
     let Some(periodo) = periodo else {
         return punto(hex).into_any_element();
@@ -356,9 +338,6 @@ pub fn indicador(hex: u32, periodo: Option<u64>, id: impl Into<ElementId>) -> An
         .into_any_element()
 }
 
-/// Minigráfica de barras: `valores` entre 0 y 1, de la más vieja a la más
-/// nueva. Siempre ocupa `huecos` barras; si hay menos valores, se alinean a la
-/// derecha. Las barras viejas se ven más apagadas.
 pub fn minigrafica(valores: &[f32], huecos: usize, hex: u32) -> Div {
     const ALTO: f32 = 20.;
     let vacios = huecos.saturating_sub(valores.len());
@@ -390,8 +369,6 @@ pub fn minigrafica(valores: &[f32], huecos: usize, hex: u32) -> Div {
         }))
 }
 
-/// Recuadro de una métrica: etiqueta arriba, valor abajo y, si hay, una
-/// minigráfica que ocupa el resto, pegada a la derecha.
 pub fn tarjeta_metrica(
     etiqueta: &'static str,
     valor: impl IntoElement,
@@ -436,7 +413,6 @@ pub fn tarjeta_metrica(
         .children(grafica.map(|g| div().flex_1().min_w_0().flex().justify_end().child(g)))
 }
 
-/// Interruptor de encendido/apagado.
 pub fn interruptor(activo: bool) -> Div {
     div()
         .w(px(26.))
@@ -454,7 +430,6 @@ pub fn interruptor(activo: bool) -> Div {
         .child(div().size(px(11.)).rounded_full().bg(rgb(color::BLANCO)))
 }
 
-/// Fila con interruptor, título y explicación.
 pub fn opcion(
     id: impl Into<ElementId>,
     activo: bool,
@@ -491,7 +466,6 @@ pub fn opcion(
         )
 }
 
-/// Caja con borde para un campo de texto.
 pub fn caja_campo(enfocado: bool) -> Div {
     div()
         .flex()
@@ -521,7 +495,6 @@ const PALETAS: [(u32, u32); 8] = [
     (0x60a5fa, 0x22d3ee),
 ];
 
-/// Los colores del degradado del avatar: siempre los mismos para un nombre.
 fn colores_de(nombre: &str) -> (u32, u32) {
     let hash = nombre.bytes().fold(0x811c_9dc5_u32, |a, b| {
         (a ^ b as u32).wrapping_mul(0x0100_0193)
@@ -529,7 +502,6 @@ fn colores_de(nombre: &str) -> (u32, u32) {
     PALETAS[hash as usize % PALETAS.len()]
 }
 
-/// Cuadro con las iniciales del proyecto y un degradado que depende del nombre.
 pub fn avatar(nombre: &str, tamano: f32) -> Div {
     let (desde, hasta) = colores_de(nombre);
     div()
@@ -548,11 +520,8 @@ pub fn avatar(nombre: &str, tamano: f32) -> Div {
         .child(iniciales(nombre))
 }
 
-/// Icono de un grupo: los colores de sus cuatro primeros proyectos en una
-/// cuadrícula de 2 × 2, como una carpeta de apps. Las celdas sin proyecto quedan vacías.
 pub fn icono_grupo(nombres: &[SharedString], tamano: f32) -> Div {
     const HUECO: f32 = 2.;
-    // El borde (1 px por lado) y un margen de 4 px alrededor de la cuadrícula.
     let celda = ((tamano - 2. - 8. - HUECO) / 2.).max(3.);
     let cuadro = |i: usize| {
         let c = div().size(px(celda)).flex_none().rounded(px(celda * 0.32));

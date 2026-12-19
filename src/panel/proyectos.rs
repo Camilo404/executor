@@ -1,5 +1,3 @@
-//! La lista de proyectos: agregar, quitar, elegir, ordenar y volver a detectar.
-
 use std::{path::PathBuf, time::Duration};
 
 use gpui::{Context, PathPromptOptions};
@@ -66,15 +64,12 @@ impl Panel {
             _reintento: None,
             _lector: None,
         };
-        // Si el comando guardado ya no existe, se descarta.
         p.comando = guardado.comando.filter(|c| p.existe_comando(c));
         p.cargar_historial();
         self.proyectos.push(p);
         id
     }
 
-    /// El primer comando de la carpeta de `id` que ninguna de sus entradas usa:
-    /// el que se ejecutaría a la vez.
     pub(super) fn otro_comando(&self, id: usize) -> Option<(String, String)> {
         let p = self.proyecto(id)?;
         let usados: Vec<&str> = self
@@ -88,8 +83,6 @@ impl Panel {
             .map(|(etiqueta, linea, _)| (etiqueta.to_string(), linea.to_string()))
     }
 
-    /// Crea otra entrada de la misma carpeta con un comando que no corre
-    /// ninguna (vite y tailwind, api y worker…), justo debajo, y la ejecuta.
     pub(super) fn ejecutar_otro_a_la_vez(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some((etiqueta, linea)) = self.otro_comando(id) else {
             self.avisar(
@@ -106,8 +99,6 @@ impl Panel {
             return;
         };
         let ruta = p.ruta.clone();
-        // La clave distingue la entrada en grupos e historial: el nombre del
-        // comando, con un número si ya hay otra igual.
         let claves: Vec<String> = self
             .proyectos
             .iter()
@@ -132,7 +123,6 @@ impl Panel {
             ..Default::default()
         };
         let nuevo = self.crear_proyecto(guardado);
-        // Debajo de la última entrada de la misma carpeta.
         if let Some(i) = self
             .proyectos
             .iter()
@@ -216,7 +206,6 @@ impl Panel {
         .detach();
     }
 
-    /// El primer clic pide confirmación; el segundo, dentro de unos segundos, quita.
     pub(super) fn pedir_quitar(&mut self, id: usize, cx: &mut Context<Self>) {
         if self.confirmar_quitar == Some(id) {
             self.confirmar_quitar = None;
@@ -282,7 +271,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Rehace lo que depende del proyecto a la vista: búsqueda y ajustes.
     fn al_cambiar_de_proyecto(&mut self, cx: &mut Context<Self>) {
         self.recalcular_busqueda();
         self.salto_error = None;

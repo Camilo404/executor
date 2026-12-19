@@ -1,6 +1,3 @@
-//! Lo que se hace con el registro de salida: filtrar, buscar, seleccionar,
-//! copiar, limpiar y exportar.
-
 use std::time::{Duration, SystemTime};
 
 use gpui::{ClipboardItem, Context, Entity, ScrollStrategy, Window};
@@ -19,7 +16,6 @@ use crate::{
     ui::campo::{Campo, EventoCampo},
 };
 
-/// Alto de una línea del registro para un tamaño de letra.
 pub(super) fn alto_linea(tamano: f32) -> f32 {
     (tamano * 1.65).round()
 }
@@ -67,15 +63,12 @@ impl Panel {
         cx.notify();
     }
 
-    /// F8 / ⇧F8: lleva al error siguiente (`paso` 1) o anterior (−1) y lo selecciona.
     pub(super) fn saltar_error(&mut self, paso: isize, cx: &mut Context<Self>) {
         let Some(p) = self.actual() else {
             return;
         };
         let r = &p.registro;
         let base = r.base();
-        // Desde el último salto; si no hubo, desde lo que se ve arriba del todo
-        // (o desde el final, si se está siguiendo la salida).
         let desde = self
             .salto_error
             .and_then(|l| l.checked_sub(base))
@@ -112,7 +105,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Abre o cierra una traza plegada del proyecto a la vista.
     pub(super) fn alternar_pliegue(&mut self, inicio: usize, cx: &mut Context<Self>) {
         if let Some(id) = self.seleccionado
             && let Some(p) = self.proyecto_mut(id)
@@ -161,8 +153,6 @@ impl Panel {
         self.guardar(cx);
     }
 
-    /// Usa los colores de cada programa o solo el resaltado de Executor. Vale
-    /// desde la próxima vez que se ejecute cada proyecto.
     pub(super) fn alternar_colores(&mut self, cx: &mut Context<Self>) {
         self.preferencias.colores = !self.preferencias.colores;
         let texto = if self.preferencias.colores {
@@ -180,7 +170,6 @@ impl Panel {
         self.guardar(cx);
     }
 
-    /// Guarda el registro en un archivo que elige la persona.
     pub(super) fn exportar(&mut self, cx: &mut Context<Self>) {
         let Some(p) = self.actual() else {
             return;
@@ -193,7 +182,6 @@ impl Panel {
             );
             return;
         }
-        // Todo el registro, sin el filtro de la vista (a diferencia de copiar).
         let horas = self.preferencias.horas;
         let mut texto = String::new();
         for l in p.registro.lineas() {
@@ -206,7 +194,6 @@ impl Panel {
         }
         let nombre = format!(
             "{}-{}.log",
-            // Sin los caracteres que Windows no admite en un nombre de archivo.
             p.nombre()
                 .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|', ' '], "-"),
             formato::marca_archivo(SystemTime::now())
@@ -218,7 +205,6 @@ impl Panel {
         cx.spawn(async move |this, cx| {
             let ruta = match respuesta.await {
                 Ok(Ok(Some(ruta))) => ruta,
-                // Sin selector de archivos: se guarda directo en Descargas.
                 Ok(Err(_)) => carpeta.join(&nombre),
                 _ => return,
             };
@@ -253,14 +239,11 @@ impl Panel {
         .detach();
     }
 
-    // ------------------------------------------------------------ búsqueda
-
     pub(super) fn abrir_busqueda(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.actual().is_none() {
             return;
         }
         self.buscando = true;
-        // Si hay una palabra seleccionada en una línea, se busca esa.
         if let Some(texto) = self.texto_seleccionado().filter(|t| !t.contains('\n')) {
             self.campo_busqueda
                 .update(cx, |c, cx| c.poner_texto(texto.clone(), cx));
@@ -296,7 +279,6 @@ impl Panel {
             .recalcular(p.registro.base(), p.registro.textos());
     }
 
-    /// Salta a otra coincidencia (`paso` −1 = más arriba) y la centra en pantalla.
     pub(super) fn ir_a_coincidencia(&mut self, paso: isize, cx: &mut Context<Self>) {
         let linea = if paso == 0 {
             self.busqueda.elegida().map(|r| r.linea)
@@ -307,7 +289,6 @@ impl Panel {
             cx.notify();
             return;
         };
-        // Si la coincidencia está en una traza plegada, se despliega.
         if let Some(id) = self.seleccionado
             && let Some(p) = self.proyecto_mut(id)
         {
@@ -319,7 +300,6 @@ impl Panel {
         else {
             return;
         };
-        // Si el filtro esconde la línea, se quita el filtro.
         if p.registro
             .linea(linea)
             .is_some_and(|l| !self.filtro.deja(l))
@@ -353,8 +333,6 @@ impl Panel {
         }
     }
 
-    // ------------------------------------------------------------ selección
-
     pub(super) fn pulsar_registro(
         &mut self,
         id: usize,
@@ -372,7 +350,6 @@ impl Panel {
             return;
         };
         window.focus(&self.foco, cx);
-        // Ctrl + clic abre enlaces y archivos.
         if evento.modifiers.control || evento.modifiers.platform {
             let enlace = tramos
                 .iter()
@@ -482,7 +459,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Selección del proyecto a la vista, si hay texto elegido.
     pub(super) fn seleccion_visible(&self) -> Option<&Seleccion> {
         self.seleccion
             .as_ref()
@@ -495,7 +471,6 @@ impl Panel {
         Some(s.texto(p.registro.base(), p.registro.textos()))
     }
 
-    /// Copia la selección; si no hay y `todo_si_no_hay`, el registro entero.
     pub(super) fn copiar(&mut self, todo_si_no_hay: bool, cx: &mut Context<Self>) {
         let Some(p) = self.actual() else {
             return;

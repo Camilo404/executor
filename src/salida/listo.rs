@@ -1,36 +1,22 @@
-//! Cuándo un proceso que arranca está listo: cuando escucha en un puerto, cuando
-//! muestra su dirección o cuando dice algo como «ready in 300 ms».
-
 use super::diagnostico;
 
-/// Lo que se espera para dar un proceso por listo, según sus ajustes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Senal {
-    /// Una URL local o una frase conocida en la salida, o un puerto en escucha.
     Auto,
-    /// Que algo escuche en ese puerto (sea del proceso o, como con Docker, de otro).
     Puerto(u16),
-    /// Que la salida contenga este texto (en minúsculas).
     Texto(String),
-    /// Que esta URL (`http://…`) conteste con 2xx o 3xx. Después, se sigue
-    /// preguntando para saber si deja de responder.
     Http(String),
 }
 
-/// Por qué se dio por listo, para contarlo en el registro.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Motivo {
     Url(String),
     Frase,
     Puerto(u16),
-    /// La URL de la sonda contestó con este código.
     Http(String, u16),
 }
 
 impl Senal {
-    /// Lee lo escrito en los ajustes: vacío o `auto`, un puerto (`5432` o
-    /// `:5432`), una URL que tiene que contestar (`http://localhost:3000/health`)
-    /// o, si no, un texto que tiene que aparecer en la salida.
     pub fn leer(texto: &str) -> Senal {
         let texto = texto.trim();
         if texto.is_empty() || texto.eq_ignore_ascii_case("auto") {
@@ -46,7 +32,6 @@ impl Senal {
         }
     }
 
-    /// ¿Esta línea de la salida dice que ya está listo?
     pub fn en_linea(&self, linea: &str) -> Option<Motivo> {
         match self {
             Senal::Auto => diagnostico::extraer_url(linea)
@@ -61,8 +46,6 @@ impl Senal {
     }
 }
 
-/// Frases con las que los servidores, bases de datos y herramientas en modo
-/// «watch» avisan de que ya atienden.
 const FRASES: &[&str] = &[
     "ready in",
     "ready on",
@@ -86,18 +69,15 @@ const FRASES: &[&str] = &[
     "press ctrl+c to stop",
     "press ctrl-c to stop",
     "metro waiting on",
-    // Tailwind y esbuild en modo «watch»: «Done in 120ms.»
     "done in ",
 ];
 
-/// En qué punto de una compilación está el proceso, según una línea.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fase {
     Compilando,
     Compilado,
 }
 
-/// Lo que dicen las herramientas al empezar a compilar…
 const COMPILANDO: &[&str] = &[
     "generating browser application bundles",
     "building...",
@@ -112,7 +92,6 @@ const COMPILANDO: &[&str] = &[
     "starting compilation",
 ];
 
-/// …y al terminar, bien o mal.
 const COMPILADO: &[&str] = &[
     "bundle generation complete",
     "compiled successfully",
@@ -128,25 +107,17 @@ const COMPILADO: &[&str] = &[
     "done in ",
 ];
 
-/// Si la línea dice que empieza o termina una compilación. Los servidores
-/// como el de Angular (webpack) abren su puerto antes de compilar: mientras
-/// compilan, escuchar en el puerto no quiere decir que estén listos.
 pub fn fase(linea: &str) -> Option<Fase> {
     let l = linea.to_lowercase();
     if COMPILADO.iter().any(|f| l.contains(f)) {
         Some(Fase::Compilado)
-    } else if COMPILANDO.iter().any(|f| l.contains(f))
-        // `Compiling serde v1.0` de cargo también cuenta.
-        || l.trim_start().starts_with("compiling ")
-    {
+    } else if COMPILANDO.iter().any(|f| l.contains(f)) || l.trim_start().starts_with("compiling ") {
         Some(Fase::Compilando)
     } else {
         None
     }
 }
 
-/// ¿La línea tiene una de las frases de [`FRASES`] o, como Spring Boot,
-/// «Started App in 2.3 seconds»?
 pub fn frase_de_listo(linea: &str) -> bool {
     let l = linea.to_lowercase();
     FRASES.iter().any(|f| l.contains(f))
@@ -168,7 +139,6 @@ mod tests {
             Senal::leer("Compiled OK"),
             Senal::Texto("compiled ok".into())
         );
-        // La ruta conserva sus mayúsculas.
         assert_eq!(
             Senal::leer(" HTTP://localhost:3000/Health "),
             Senal::Http("http://localhost:3000/Health".into())
@@ -204,7 +174,6 @@ mod tests {
 
     #[test]
     fn sigue_las_compilaciones() {
-        // El log de `ng serve` con webpack: abre el puerto en plena compilación.
         let angular = [
             (
                 "- Generating browser application bundles (phase: setup)...",
@@ -246,7 +215,6 @@ mod tests {
             propia.en_linea("[INFO] BOT CONECTADO como @x"),
             Some(Motivo::Frase)
         );
-        // Con una señal propia, las frases conocidas ya no cuentan.
         assert_eq!(propia.en_linea("Listening on :8080"), None);
         assert_eq!(Senal::Puerto(5432).en_linea("ready in 3 ms"), None);
     }

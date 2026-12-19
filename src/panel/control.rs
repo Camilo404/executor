@@ -1,7 +1,3 @@
-//! Lo que la ventana contesta a `executor status`, `run`, `stop`, `restart` y
-//! `logs` desde la terminal, y a un agente por `executor mcp` (ver
-//! [`crate::control`] y [`crate::mcp`]).
-
 use futures::StreamExt;
 use gpui::{Context, Task};
 
@@ -16,15 +12,12 @@ use crate::{
     tr,
 };
 
-/// A qué se refiere un nombre escrito en la terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Objetivo {
     Proyecto(usize),
     Grupo(usize),
 }
 
-/// Elige entre los candidatos `(objetivo, nombres)`: primero el que se llame
-/// exactamente así (sin mayúsculas), y si no, el único que lo contenga.
 pub(super) fn elegir<T: Copy>(
     buscado: &str,
     candidatos: &[(T, Vec<String>)],
@@ -48,7 +41,6 @@ pub(super) fn elegir<T: Copy>(
 }
 
 impl Panel {
-    /// Escucha las órdenes de la terminal mientras la ventana está abierta.
     pub(super) fn escuchar_terminal(cx: &mut Context<Self>) -> Option<Task<()>> {
         let mut llamadas = control::escuchar().ok()?;
         Some(cx.spawn(async move |this, cx| {
@@ -152,7 +144,6 @@ impl Panel {
         }
     }
 
-    /// Hace `accion` con lo que se llame `nombre` y contesta «▶ arrancando api».
     fn con_objetivo(
         &mut self,
         nombre: &str,
@@ -204,7 +195,6 @@ impl Panel {
         })
     }
 
-    /// Una línea por grupo y por proyecto: estado, dirección y tiempo en marcha.
     fn estado_para_terminal(&self) -> String {
         let ancho = self
             .proyectos
@@ -264,7 +254,6 @@ impl Panel {
         lineas.join("\n")
     }
 
-    /// Las líneas desde `desde` o, sin él, las últimas `lineas` que deja `solo`.
     fn registro_para_terminal(
         &self,
         id: usize,
@@ -284,7 +273,6 @@ impl Panel {
         let inicio = match (desde, filtro) {
             (Some(desde), _) => desde,
             (None, Filtro::Todo) => fin.saturating_sub(lineas),
-            // Con filtro hay que mirar el registro entero para juntar `lineas`.
             (None, _) => p.registro.base(),
         };
         let mut elegidas: Vec<&str> = p
@@ -304,7 +292,6 @@ impl Panel {
         }
     }
 
-    /// El estado de todo o, con `objetivo`, de ese proyecto o de ese grupo y sus proyectos.
     fn resumen(&self, objetivo: Option<Objetivo>) -> Resumen {
         let (proyectos, grupos): (Vec<&Proyecto>, Vec<&Grupo>) = match objetivo {
             None => (
@@ -421,7 +408,6 @@ mod tests {
             c(Objetivo::Grupo(0), &["Pagos"]),
         ];
         assert_eq!(elegir("pay", &candidatos), Ok(Objetivo::Proyecto(0)));
-        // «web» es exacto aunque «web-admin» también lo contenga.
         assert_eq!(elegir("WEB", &candidatos), Ok(Objetivo::Proyecto(1)));
         assert_eq!(elegir("frontend", &candidatos), Ok(Objetivo::Proyecto(1)));
         assert_eq!(elegir("pagos", &candidatos), Ok(Objetivo::Grupo(0)));

@@ -1,5 +1,3 @@
-//! La paleta de comandos: un buscador flotante con proyectos y acciones.
-
 use std::ops::Range;
 
 use gpui::{
@@ -12,7 +10,6 @@ use crate::panel::{Panel, modelo::Resultado};
 use crate::ui::{alfa, avatar, color, sombra_tarjeta};
 use crate::{idioma::t, tr};
 
-/// Alto de cada fila y cuántas se ven sin desplazar.
 const ALTO_FILA: f32 = 40.;
 const FILAS_VISIBLES: usize = 9;
 
@@ -22,7 +19,6 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // Al día con el estado de los proyectos, y una sola vez por dibujo.
         self.refrescar_paleta(cx);
         let paleta = self.paleta.as_ref()?;
         let total = paleta.resultados.len();

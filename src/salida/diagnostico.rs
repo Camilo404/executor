@@ -1,7 +1,3 @@
-//! Lo que se puede deducir de una línea de salida: la URL del servidor, un
-//! puerto ocupado o un programa que no está instalado.
-
-/// Encuentra la primera URL local (localhost, 127.0.0.1, 0.0.0.0) de una línea.
 pub fn extraer_url(texto: &str) -> Option<String> {
     const LOCALES: &[&str] = &["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::]"];
     for (inicio, _) in texto.match_indices("http") {
@@ -13,7 +9,6 @@ pub fn extraer_url(texto: &str) -> Option<String> {
             .find(|c: char| c.is_whitespace() || "\"'<>".contains(c))
             .unwrap_or(resto.len());
         let mut url = resto[..fin].trim_end_matches(['.', ',', ')', ';']);
-        // Un `]` final cierra el host IPv6 (`http://[::1]`) o es puntuación.
         while url.ends_with(']') && url.matches(']').count() > url.matches('[').count() {
             url = url[..url.len() - 1].trim_end_matches(['.', ',', ')', ';']);
         }
@@ -27,8 +22,6 @@ pub fn extraer_url(texto: &str) -> Option<String> {
         else {
             continue;
         };
-        // Las direcciones «todas» no se pueden abrir: se cambian por localhost,
-        // solo en el host (no en la ruta ni en la consulta).
         return Some(match *local {
             "0.0.0.0" | "[::]" => format!("{esquema}://localhost{}", &tras_esquema[local.len()..]),
             _ => url.to_string(),
@@ -37,10 +30,6 @@ pub fn extraer_url(texto: &str) -> Option<String> {
     None
 }
 
-/// Si el shell avisa de que no encontró un programa, devuelve su nombre.
-/// Cubre bash (`x: command not found`), zsh (`command not found: x`), fish
-/// (`Unknown command: x`) y cmd de Windows, en inglés y en español (`'x' is
-/// not recognized as an internal or external command,`).
 pub fn programa_no_encontrado(texto: &str) -> Option<String> {
     let texto = texto.trim();
     let de_cmd = [
@@ -65,11 +54,7 @@ pub fn programa_no_encontrado(texto: &str) -> Option<String> {
     (!nombre.is_empty() && !nombre.contains(' ')).then(|| nombre.to_string())
 }
 
-/// Si la línea avisa de que un puerto ya está en uso, devuelve `Some` con el
-/// puerto, si se puede saber cuál.
 pub fn puerto_ocupado(texto: &str) -> Option<Option<u16>> {
-    // Todos los avisos dicen «use» o, en Windows, traen el error 10048
-    // (WSAEADDRINUSE): sin eso no hace falta pasar a minúsculas.
     let con_use = texto
         .as_bytes()
         .windows(3)
@@ -93,7 +78,6 @@ pub fn puerto_ocupado(texto: &str) -> Option<Option<u16>> {
     if !ocupado {
         return None;
     }
-    // El último número de 2 a 5 cifras tras `:` o «port», que es donde suele ir.
     let mut candidato = None;
     let bytes = texto.as_bytes();
     let mut i = 0;
@@ -122,7 +106,6 @@ pub fn puerto_ocupado(texto: &str) -> Option<Option<u16>> {
     Some(candidato)
 }
 
-/// ¿`texto` termina con `final_` (en ASCII), sin distinguir mayúsculas?
 fn termina_con(texto: &str, final_: &str) -> bool {
     let (t, f) = (texto.as_bytes(), final_.as_bytes());
     t.len() >= f.len() && t[t.len() - f.len()..].eq_ignore_ascii_case(f)
@@ -211,7 +194,6 @@ mod tests {
             ),
             Some(Some(5000))
         );
-        // Python y uvicorn en Windows.
         assert_eq!(
             puerto_ocupado(
                 "ERROR: [WinError 10048] error while attempting to bind on address ('127.0.0.1', 8000): only one usage of each socket address (protocol/network address/port) is normally permitted"

@@ -1,7 +1,3 @@
-//! Iconos de trazo propios (SVG de 24×24) incrustados en el binario. GPUI los
-//! pinta como máscara con el color que se les dé, así que se ven nítidos y
-//! iguales en cualquier fuente, a diferencia de los símbolos Unicode.
-
 use std::borrow::Cow;
 
 use gpui::{AssetSource, Rgba, SharedString, Svg, prelude::*, px, svg};
@@ -140,7 +136,6 @@ impl Icono {
     }
 }
 
-/// El icono, cuadrado, de `tamano` píxeles y del color dado.
 pub fn icono(icono: Icono, tamano: f32, color: impl Into<Rgba>) -> Svg {
     svg()
         .path(icono.ruta())
@@ -149,7 +144,6 @@ pub fn icono(icono: Icono, tamano: f32, color: impl Into<Rgba>) -> Svg {
         .text_color(color.into())
 }
 
-/// Los iconos como recursos de la app (`iconos/<nombre>.svg`).
 pub struct Iconos;
 
 impl AssetSource for Iconos {

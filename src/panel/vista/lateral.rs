@@ -1,5 +1,3 @@
-//! La barra lateral: la marca, la lista de proyectos y sus acciones.
-
 use gpui::{
     AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, Render, SharedString,
     Stateful, Styled, Window, div, prelude::*, px, rgb,
@@ -18,7 +16,6 @@ use crate::{
     },
 };
 
-/// Lo que se arrastra al reordenar la lista.
 #[derive(Clone)]
 pub(super) struct Arrastre {
     pub(super) id: usize,
@@ -64,7 +61,6 @@ impl Panel {
             .child(self.pie_lateral(cx))
     }
 
-    /// Cuántos proyectos hay en marcha y cuánta memoria usan entre todos.
     fn resumen_lateral(&self) -> Div {
         let activos = self.proyectos.iter().filter(|p| p.corriendo()).count();
         let memoria: u64 = self
@@ -91,7 +87,6 @@ impl Panel {
         }
     }
 
-    /// La marca, cuánto hay en marcha y el botón de ayuda.
     fn marca_lateral(&self, cx: &mut Context<Self>) -> Div {
         let resumen = self.resumen_lateral();
         div()
@@ -135,7 +130,6 @@ impl Panel {
             )
     }
 
-    /// El buscador, que abre la paleta de comandos.
     fn buscador_lateral(&self, cx: &mut Context<Self>) -> Div {
         div().px_3().pb_2().child(
             div()
@@ -170,8 +164,6 @@ impl Panel {
         )
     }
 
-    /// Los grupos, con su estado y el botón para arrancarlos o detenerlos. Con
-    /// menos de dos proyectos y sin grupos no se muestra.
     fn seccion_grupos(&self, cx: &mut Context<Self>) -> Option<Div> {
         if self.grupos.is_empty() && self.proyectos.len() < 2 {
             return None;
@@ -214,7 +206,6 @@ impl Panel {
         )
     }
 
-    /// Un grupo: su icono, nombre, en qué va y ▶ / ■. Un clic lo abre para editarlo.
     fn fila_grupo(&self, g: &Grupo, cx: &mut Context<Self>) -> AnyElement {
         let gid = g.id;
         let miembros: Vec<&Proyecto> = g
@@ -306,7 +297,6 @@ impl Panel {
             .into_any_element()
     }
 
-    /// El título de la lista, cuántos proyectos hay y ejecutar o detener todos.
     fn cabecera_proyectos(&self, cx: &mut Context<Self>) -> Div {
         let hay_ejecutables = self
             .proyectos
@@ -350,7 +340,6 @@ impl Panel {
             })
     }
 
-    /// Los proyectos, o un aviso si no hay ninguno.
     fn lista_proyectos(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("lista-proyectos")
@@ -374,7 +363,6 @@ impl Panel {
             })
     }
 
-    /// El pie: agregar carpeta, notificaciones, idioma y los atajos principales.
     fn pie_lateral(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
@@ -441,7 +429,6 @@ impl Panel {
             )
     }
 
-    /// La versión nueva y el paso en que va su instalación, sobre el pie de la barra.
     fn tarjeta_actualizacion(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let a = self.actualizacion.as_ref()?;
         let version = a.release.version.clone();
@@ -530,7 +517,6 @@ impl Panel {
         )
     }
 
-    /// Icono, color, título y detalle de la tarjeta según el paso en que va.
     fn textos_actualizacion(&self, a: &Actualizacion) -> (&'static str, u32, String, String) {
         let version = &a.release.version;
         let en_marcha = self.en_marcha();
@@ -555,7 +541,6 @@ impl Panel {
                 }
                 .into(),
             ),
-            // En Windows se instala sola en un momento: no hay terminal.
             EstadoActualizacion::Instalando(_) if cfg!(windows) => (
                 "↓",
                 color::ACENTO,
@@ -599,7 +584,6 @@ impl Panel {
         }
     }
 
-    /// Los botones de la tarjeta: actualizar, abrir la terminal, reiniciar…
     fn acciones_actualizacion(&self, a: &Actualizacion, cx: &mut Context<Self>) -> Div {
         let pagina = a.release.pagina.clone();
         let novedades = boton(
@@ -663,7 +647,6 @@ impl Panel {
         }
     }
 
-    /// Botón con el código del idioma actual; un clic cambia al otro.
     fn boton_idioma(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let actual = idioma::actual();
         div()
@@ -801,16 +784,12 @@ fn contador_lateral(n: usize) -> Div {
         .child(n.to_string())
 }
 
-/// Lo que se dice de un grupo bajo su nombre, y el punto de su icono.
 struct ResumenGrupo {
     texto: String,
     color: u32,
-    /// Color del punto y, si late, cada cuánto. Sin nada en marcha, no hay punto.
     punto: Option<(u32, Option<u64>)>,
 }
 
-/// En qué va el grupo: arrancando (y por cuál), si alguno falló, cuántos
-/// están en marcha o, si ninguno, el orden de arranque.
 fn resumen_grupo(g: &Grupo, miembros: &[&Proyecto]) -> ResumenGrupo {
     let total = miembros.len();
     if let Some(a) = &g.arranque {
@@ -898,8 +877,6 @@ fn accion_lateral(
         .child(texto)
 }
 
-/// Bajo el nombre: la dirección o el tiempo en marcha, la espera del reinicio
-/// o lo que se detectó.
 fn subtitulo_proyecto(p: &Proyecto) -> Div {
     if p.iniciando() {
         let texto = match p.inicio {
@@ -937,7 +914,6 @@ fn subtitulo_proyecto(p: &Proyecto) -> Div {
     }
 }
 
-/// El avatar del proyecto con su estado en la esquina.
 fn avatar_con_estado(p: &Proyecto) -> Div {
     div()
         .relative()

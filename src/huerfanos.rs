@@ -1,15 +1,3 @@
-//! Los grupos de procesos que lanzó Executor, anotados en disco mientras corren.
-//! Si Executor termina sin poder cerrarlos (se colgó, lo mataron con `kill -9`),
-//! al abrirse otra vez cierra los que sigan vivos.
-//!
-//! Cada instancia escribe su propio archivo, con su pid de nombre, en
-//! `$XDG_RUNTIME_DIR/executor/`: así no toca los procesos de otra instancia que
-//! sigue abierta. Esa carpeta se vacía al cerrar la sesión o reiniciar, y el
-//! archivo guarda además el arranque del sistema, por si no hay `XDG_RUNTIME_DIR`.
-//!
-//! En Windows no se anota nada: cada comando corre en un job que Windows
-//! cierra, con todo lo que tenga dentro, en cuanto Executor termina.
-
 use std::{
     fmt::Write as _,
     fs, io,
@@ -19,8 +7,6 @@ use std::{
 
 use crate::sistema;
 
-/// Un grupo lanzado por Executor: su id y cuándo arrancó su líder (el shell),
-/// para no confundirlo con otro grupo que reciba el mismo número más adelante.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grupo {
     pub pgid: i32,
@@ -28,15 +14,11 @@ pub struct Grupo {
 }
 
 impl Grupo {
-    /// El grupo cuyo líder es `pgid`, si el proceso todavía existe.
     pub fn de(pgid: i32) -> Option<Self> {
         let (_, inicio) = sistema::grupo_e_inicio(pgid)?;
         Some(Grupo { pgid, inicio })
     }
 
-    /// Cuántos procesos de este usuario siguen en el grupo. Da 0 si el número
-    /// ya es de otro grupo: su líder arrancó en otro momento, o hay procesos
-    /// que arrancaron antes que el líder que se anotó.
     fn vivos(&self) -> usize {
         let miembros = sistema::procesos_de_grupo(self.pgid);
         let es_el_mismo = miembros.iter().all(|&(pid, inicio)| {
@@ -47,7 +29,6 @@ impl Grupo {
 }
 
 fn carpeta() -> Option<PathBuf> {
-    // Las pruebas lanzan procesos de verdad: que no se anoten en la carpeta real.
     if cfg!(test) || cfg!(windows) {
         return None;
     }
@@ -58,8 +39,6 @@ fn carpeta() -> Option<PathBuf> {
     )
 }
 
-/// Identifica este arranque del sistema: tras reiniciar, ningún grupo anotado
-/// sigue vivo. No cambia mientras Executor corre: se lee una vez.
 fn arranque() -> &'static str {
     static ARRANQUE: OnceLock<String> = OnceLock::new();
     ARRANQUE.get_or_init(|| {
@@ -69,7 +48,6 @@ fn arranque() -> &'static str {
     })
 }
 
-/// Esta instancia de Executor: pid y momento de arranque (se lee una vez).
 fn yo() -> (i32, u64) {
     static YO: OnceLock<(i32, u64)> = OnceLock::new();
     *YO.get_or_init(|| {
@@ -78,7 +56,6 @@ fn yo() -> (i32, u64) {
     })
 }
 
-/// Anota los grupos que esta instancia tiene en marcha; sin ninguno, borra su archivo.
 pub fn anotar(grupos: &[Grupo]) {
     if let Some(dir) = carpeta()
         && let Err(e) = anotar_en(&dir, yo(), grupos)
@@ -100,14 +77,11 @@ fn anotar_en(dir: &Path, (pid, inicio): (i32, u64), grupos: &[Grupo]) -> io::Res
     for g in grupos {
         let _ = writeln!(texto, "grupo {} {}", g.pgid, g.inicio);
     }
-    // Se escribe aparte y se renombra, para que nunca quede a medias.
     let temporal = dir.join(format!(".{pid}.tmp"));
     fs::write(&temporal, texto)?;
     fs::rename(temporal, archivo)
 }
 
-/// Al abrir: cierra los grupos que dejaron instancias que ya no corren.
-/// Devuelve cuántos procesos seguían vivos en ellos.
 pub fn cerrar_los_que_quedaron() -> usize {
     let Some(dir) = carpeta() else {
         return 0;
@@ -120,8 +94,6 @@ pub fn cerrar_los_que_quedaron() -> usize {
     procesos
 }
 
-/// Los grupos que siguen vivos de instancias que ya no corren, con cuántos
-/// procesos tiene cada uno. Borra los archivos de esas instancias.
 fn recoger_en(dir: &Path, mi_pid: i32) -> Vec<(Grupo, usize)> {
     let Ok(entradas) = fs::read_dir(dir) else {
         return Vec::new();
@@ -144,7 +116,6 @@ fn recoger_en(dir: &Path, mi_pid: i32) -> Vec<(Grupo, usize)> {
             continue;
         };
         let anotado = leer(&texto);
-        // Si la instancia sigue abierta, sus procesos son suyos.
         let sigue_abierta = anotado.dueno.is_some_and(|(pid, inicio)| {
             sistema::grupo_e_inicio(pid).is_some_and(|(_, i)| i == inicio)
         });
@@ -204,7 +175,6 @@ mod tests {
 
     use super::*;
 
-    /// Un `sleep` en su propio grupo, como los que lanza Executor.
     fn grupo_suelto() -> (Child, Grupo) {
         let hijo = Command::new("sleep")
             .arg("30")
@@ -220,7 +190,6 @@ mod tests {
         let _ = hijo.wait();
     }
 
-    /// Un pid que no existe: el de un Executor que ya se cerró.
     const DUENO_MUERTO: (i32, u64) = (i32::MAX - 7, 1);
 
     #[test]
@@ -240,11 +209,9 @@ mod tests {
     fn no_toca_los_de_una_instancia_abierta() {
         let dir = tempfile::TempDir::new().unwrap();
         let (hijo, grupo) = grupo_suelto();
-        // El proceso de pruebas hace de otra instancia de Executor que sigue abierta.
         anotar_en(dir.path(), yo(), &[grupo]).unwrap();
         assert!(recoger_en(dir.path(), 1).is_empty());
         assert!(dir.path().join(yo().0.to_string()).exists());
-        // Y la propia instancia no se recoge a sí misma.
         anotar_en(dir.path(), DUENO_MUERTO, &[grupo]).unwrap();
         assert!(recoger_en(dir.path(), DUENO_MUERTO.0).is_empty());
         terminar(hijo);
@@ -256,7 +223,6 @@ mod tests {
         let (hijo, grupo) = grupo_suelto();
         let (muerto, grupo_muerto) = grupo_suelto();
         terminar(muerto);
-        // El mismo número, pero con un líder que arrancó en otro momento.
         let reciclado = Grupo {
             inicio: grupo.inicio + 1,
             ..grupo

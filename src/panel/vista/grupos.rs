@@ -1,6 +1,3 @@
-//! La ventana de un grupo: su nombre, sus proyectos en el orden de arranque
-//! (se reordenan arrastrando) y los que se le pueden agregar.
-
 use gpui::{
     AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Stateful,
     Styled, Window, div, prelude::*, px, rgb,
@@ -120,7 +117,6 @@ impl Panel {
         )
     }
 
-    /// Los proyectos del grupo, numerados; o una pista si todavía no tiene.
     fn lista_miembros(&self, g: &Grupo, miembros: &[&Proyecto], cx: &mut Context<Self>) -> Div {
         let caja = div()
             .flex()
@@ -253,7 +249,6 @@ impl Panel {
             )
     }
 
-    /// Un proyecto que no está en el grupo: un clic lo agrega al final.
     fn chip_agregar(&self, gid: usize, p: &Proyecto, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = p.id;
         let nombre = p.nombre();
@@ -283,7 +278,6 @@ impl Panel {
             .on_click(cx.listener(move |this, _, _, cx| this.agregar_a_grupo(gid, id, cx)))
     }
 
-    /// Eliminar (con confirmación), arrancar o detener, y cerrar.
     fn pie_grupo(&self, g: &Grupo, confirmar: bool, cx: &mut Context<Self>) -> Div {
         let gid = g.id;
         let en_marcha = g.arranque.is_some()
@@ -344,7 +338,6 @@ impl Panel {
     }
 }
 
-/// La señal de listo en pocas letras, para la lista del grupo.
 fn senal_corta(senal: &Senal) -> String {
     match senal {
         Senal::Auto => t("listo: auto", "ready: auto").into(),

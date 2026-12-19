@@ -1,6 +1,3 @@
-//! Piezas visuales reutilizables: tema (colores y sombras), componentes y el
-//! campo de texto.
-
 pub mod campo;
 mod componentes;
 mod iconos;

@@ -1,8 +1,3 @@
-//! Detecta qué hay en una carpeta y cómo se ejecuta.
-//!
-//! Cada detector mira archivos conocidos (package.json, Cargo.toml, go.mod, ...)
-//! y agrega comandos candidatos. El primer comando de la lista es el recomendado.
-
 mod lenguajes;
 mod node;
 pub mod puerto;
@@ -19,9 +14,7 @@ use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Comando {
-    /// Nombre corto para el botón (p. ej. `dev`, `cargo run`).
     pub etiqueta: String,
-    /// Línea que se ejecuta en el shell.
     pub linea: String,
 }
 
@@ -29,9 +22,7 @@ pub struct Comando {
 pub struct Deteccion {
     pub tecnologias: Vec<String>,
     pub comandos: Vec<Comando>,
-    /// Comando para instalar las dependencias de Node cuando falta `node_modules`.
     pub instalar: Option<String>,
-    /// Lo que dice `executor.toml`, si el repositorio lo trae.
     pub repo: Option<repo::AjustesRepo>,
 }
 
@@ -44,7 +35,6 @@ impl Deteccion {
         }
     }
 
-    /// Devuelve el comando de instalación si el proyecto lo necesita antes de arrancar.
     pub fn necesita_instalar(&self, dir: &Path) -> Option<&str> {
         self.instalar
             .as_deref()
@@ -57,8 +47,6 @@ impl Deteccion {
         }
     }
 
-    /// Para los detectores de tareas genéricos (make, just…): nombran la
-    /// herramienta solo si ningún detector anterior reconoció el proyecto.
     fn tecnologia_si_no_hay(&mut self, nombre: &str) {
         if self.tecnologias.is_empty() {
             self.tecnologia(nombre);
@@ -76,7 +64,6 @@ impl Deteccion {
     }
 }
 
-/// Los detectores, en orden: el primero que agrega un comando lo recomienda.
 const DETECTORES: &[fn(&Path, &mut Deteccion)] = &[
     repo::executor_toml,
     node::node,
@@ -116,10 +103,6 @@ pub fn detectar(dir: &Path) -> Deteccion {
     d
 }
 
-// ---------------------------------------------------------------- utilidades
-
-/// Lee un archivo de texto sin la marca de orden de bytes (BOM) que le ponen
-/// algunos editores de Windows, y con la que `serde_json` no lo acepta.
 fn leer_texto(ruta: &Path) -> Option<String> {
     let texto = fs::read_to_string(ruta).ok()?;
     Some(match texto.strip_prefix('\u{feff}') {
@@ -128,7 +111,6 @@ fn leer_texto(ruta: &Path) -> Option<String> {
     })
 }
 
-/// El contenido del primero de estos archivos de `dir` que exista.
 fn leer_primero(dir: &Path, nombres: &[&str]) -> Option<String> {
     nombres.iter().find_map(|n| leer_texto(&dir.join(n)))
 }
@@ -137,8 +119,6 @@ fn leer_json(ruta: &Path) -> Option<Value> {
     serde_json::from_str(&leer_texto(ruta)?).ok()
 }
 
-/// La carpeta y, si está dentro de un repositorio, las superiores hasta su raíz
-/// (la que tiene `.git`). Sin `.git` no hay raíz conocida: solo la carpeta.
 fn hasta_la_raiz(dir: &Path) -> Vec<&Path> {
     let mut carpetas = Vec::new();
     for carpeta in dir.ancestors() {
@@ -150,7 +130,6 @@ fn hasta_la_raiz(dir: &Path) -> Vec<&Path> {
     vec![dir]
 }
 
-/// Las entradas de `dir` que cumplen `filtro`, ordenadas.
 fn entradas(dir: &Path, filtro: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let mut rutas: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
@@ -184,23 +163,16 @@ fn nombre_de(ruta: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Python sin entorno virtual: `python3` en Linux; en Windows `python`, porque
-/// allí `python3` suele ser el atajo que abre la Microsoft Store.
 const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
 
-/// Ruta relativa para escribir en la línea de comandos: `./mvnw` en Linux,
-/// `.\mvnw` en Windows, donde cmd no acepta `/` en el nombre del programa.
 fn ruta_shell(partes: &[&str]) -> String {
     partes.join(if cfg!(windows) { "\\" } else { "/" })
 }
 
-/// ¿Hay un programa `nombre` en `dir`? En Windows también vale `nombre.exe`.
 fn hay_programa(dir: &Path, nombre: &str) -> bool {
     dir.join(nombre).is_file() || (cfg!(windows) && dir.join(format!("{nombre}.exe")).is_file())
 }
 
-/// Cita un argumento para el shell solo si hace falta: entre comillas simples
-/// para los shells de Linux, entre dobles para cmd.
 pub fn citar(arg: &str) -> String {
     let seguros = if cfg!(windows) {
         "-_.:/@+=,\\"

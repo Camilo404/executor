@@ -1,6 +1,3 @@
-//! Grupos de proyectos: se arrancan en orden, cada uno cuando el anterior está
-//! listo, y se detienen juntos. También su ventana de edición.
-
 use std::time::Instant;
 
 use gpui::{Context, Entity, Window};
@@ -14,15 +11,11 @@ use crate::{
     ui::campo::{Campo, EventoCampo},
 };
 
-/// Qué hacer con el proyecto por el que va el arranque de un grupo.
 #[derive(Debug, PartialEq)]
 pub(super) enum Paso {
-    /// Está listo (o era una tarea que terminó bien): al siguiente.
     Siguiente,
-    /// Arranca, se detiene o espera un reinicio: hay que esperar.
     Esperar,
     Lanzar,
-    /// Lo detuvieron a mano mientras arrancaba.
     Cancelado,
     Fallo,
 }
@@ -41,8 +34,6 @@ pub(super) fn paso_de(estado: &Estado, lanzado: bool) -> Paso {
 }
 
 impl Panel {
-    /// Rehace los grupos guardados con los proyectos ya creados; los que ya no
-    /// están en la lista se dejan fuera.
     pub(super) fn cargar_grupos(&mut self, guardados: Vec<GrupoGuardado>) {
         for g in guardados {
             let miembros = g
@@ -83,8 +74,6 @@ impl Panel {
         self.grupos.iter_mut().find(|g| g.id == id)
     }
 
-    /// Al quitar un proyecto de la lista, sale de sus grupos; si alguno lo
-    /// estaba arrancando, ese arranque se cancela.
     pub(super) fn olvidar_en_grupos(&mut self, id: usize) {
         for g in &mut self.grupos {
             if g.miembros.contains(&id) {
@@ -93,8 +82,6 @@ impl Panel {
             }
         }
     }
-
-    // ------------------------------------------------------------ arranque
 
     pub(super) fn arrancar_grupo(&mut self, gid: usize, cx: &mut Context<Self>) {
         let Some(g) = self.grupo_mut(gid) else {
@@ -129,9 +116,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Lleva adelante los grupos que están arrancando: lanza el proyecto que
-    /// toca y pasa al siguiente cuando está listo. Se llama cada vez que un
-    /// proyecto cambia de estado.
     pub(super) fn avanzar_grupos(&mut self, cx: &mut Context<Self>) {
         for i in 0..self.grupos.len() {
             loop {
@@ -215,9 +199,6 @@ impl Panel {
         self.avisar(texto, tipo, cx);
     }
 
-    // ------------------------------------------------------------ edición
-
-    /// Crea un grupo vacío y abre su ventana, con el nombre listo para escribir encima.
     pub(super) fn nuevo_grupo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let nombre = tr!("Grupo {}", "Group {}", self.grupos.len() + 1);
         let id = self.crear_grupo(nombre, Vec::new());
@@ -243,8 +224,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Cierra la ventana del grupo. Si se quedó sin proyectos, se borra: un
-    /// grupo vacío no sirve para nada.
     pub(super) fn cerrar_editor_grupo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.editor_grupo.take() else {
             return;
@@ -257,8 +236,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// El primer clic pide confirmación; el segundo borra el grupo (sus
-    /// proyectos siguen en la lista).
     pub(super) fn borrar_grupo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.editor_grupo else {
             return;
@@ -301,7 +278,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Mueve el proyecto `desde` al lugar de `hasta` en el orden del grupo.
     pub(super) fn mover_en_grupo(
         &mut self,
         gid: usize,
@@ -365,7 +341,6 @@ mod tests {
             (Estado::Reintentando(Instant::now()), true, Esperar),
             (Estado::Ejecutando, false, Siguiente),
             (Estado::Ejecutando, true, Siguiente),
-            // Una tarea previa, como las migraciones, cuenta si termina bien.
             (Estado::Termino(Fin::Codigo(0)), true, Siguiente),
             (Estado::Termino(Fin::Codigo(1)), true, Fallo),
             (Estado::Termino(Fin::Senal(9)), true, Fallo),

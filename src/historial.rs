@@ -1,7 +1,3 @@
-//! El registro de cada proyecto guardado en disco, para verlo al volver a abrir
-//! Executor («¿por qué se cayó ayer?»). Se guardan como mucho [`MAX_LINEAS`]
-//! por proyecto, como texto: una cabecera y una línea por línea del registro.
-
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -44,18 +40,13 @@ pub struct Guardada {
     pub texto: String,
 }
 
-/// Lo que quedó de la sesión anterior de un proyecto.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Anterior {
-    /// Cuándo terminó la última ejecución.
     pub cuando: SystemTime,
-    /// Cómo terminó, en palabras («terminó con código 1»).
     pub como: String,
     pub lineas: Vec<Guardada>,
 }
 
-/// Carpeta de los registros: junto a la configuración, para que
-/// `EXECUTOR_CONFIG` también aparte los registros de una instancia de prueba.
 fn carpeta() -> Option<PathBuf> {
     match std::env::var_os("EXECUTOR_CONFIG") {
         Some(config) => Path::new(&config).parent().map(|d| d.join("registros")),
@@ -65,8 +56,6 @@ fn carpeta() -> Option<PathBuf> {
     }
 }
 
-/// Nombre del archivo de un proyecto: la carpeta (para reconocerlo) y un
-/// resumen de la ruta completa (para no confundir dos `web`).
 fn nombre_archivo(proyecto: &Path, clave: Option<&str>) -> String {
     let hash = proyecto
         .to_string_lossy()
@@ -135,8 +124,6 @@ fn interpretar(texto: &str) -> Option<Anterior> {
     })
 }
 
-/// Guarda el registro del proyecto (las últimas [`MAX_LINEAS`] líneas),
-/// escribiendo antes en un temporal para no dejar un archivo a medias.
 pub fn guardar(proyecto: &Path, clave: Option<&str>, anterior: &Anterior) -> io::Result<()> {
     let dir = carpeta().ok_or_else(|| io::Error::other("sin carpeta de datos"))?;
     guardar_en(&dir, proyecto, clave, anterior)
@@ -150,7 +137,6 @@ fn guardar_en(
 ) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let destino = dir.join(nombre_archivo(proyecto, clave));
-    // Dos procesos que terminan a la vez no comparten el temporal.
     static CONTADOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temporal = destino.with_extension(format!("log.{}-{n}.tmp", std::process::id()));
@@ -166,7 +152,6 @@ fn leer_de(dir: &Path, proyecto: &Path, clave: Option<&str>) -> Option<Anterior>
     interpretar(&fs::read_to_string(dir.join(nombre_archivo(proyecto, clave))).ok()?)
 }
 
-/// Al quitar un proyecto de la lista, su registro guardado sobra.
 pub fn borrar(proyecto: &Path, clave: Option<&str>) {
     if let Some(dir) = carpeta() {
         let _ = fs::remove_file(dir.join(nombre_archivo(proyecto, clave)));
@@ -202,7 +187,6 @@ mod tests {
         let leido = leer_de(dir.path(), proyecto, None).unwrap();
         assert_eq!(leido, anterior);
         assert!(nombre_archivo(proyecto, None).starts_with("mi_web-"));
-        // Otra carpeta con el mismo nombre, u otra entrada de la misma, no lo pisan.
         assert_ne!(
             nombre_archivo(proyecto, None),
             nombre_archivo(Path::new("/y/mi web"), None)

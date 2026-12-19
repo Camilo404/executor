@@ -1,7 +1,3 @@
-//! Campo de texto de una línea: cursor, selección con teclado y ratón, saltos
-//! por palabra, portapapeles y entrada de métodos de escritura (IME). Avisa con
-//! [`EventoCampo`] cuando cambia el texto o se pulsa Enter / Escape.
-
 use std::ops::Range;
 
 use gpui::{
@@ -103,7 +99,6 @@ pub struct Campo {
     marcado: Option<Range<usize>>,
     ultima_linea: Option<ShapedLine>,
     ultimos_limites: Option<Bounds<Pixels>>,
-    /// Cuánto se corrió el texto a la izquierda para que el cursor quepa.
     desplazamiento: Pixels,
     seleccionando: bool,
     color_cursor: Hsla,
@@ -147,13 +142,11 @@ impl Campo {
         &self.texto
     }
 
-    /// Cambia el texto de ejemplo que se ve con el campo vacío.
     pub fn poner_marcador(&mut self, marcador: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.marcador = marcador.into();
         cx.notify();
     }
 
-    /// Reemplaza todo el texto y deja el cursor al final. No emite `Cambio`.
     pub fn poner_texto(&mut self, texto: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.texto = texto.into();
         let fin = self.texto.len();
@@ -167,7 +160,6 @@ impl Campo {
         window.focus(&self.foco, cx);
     }
 
-    /// Enfoca y selecciona todo, para escribir encima.
     pub fn enfocar_y_seleccionar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.foco, cx);
         self.seleccion = 0..self.texto.len();
@@ -178,8 +170,6 @@ impl Campo {
     pub fn enfocado(&self, window: &Window) -> bool {
         self.foco.is_focused(window)
     }
-
-    // ------------------------------------------------------------ acciones
 
     fn izquierda(&mut self, _: &Izquierda, w: &mut Window, cx: &mut Context<Self>) {
         if self.seleccion.is_empty() {
@@ -309,7 +299,6 @@ impl Campo {
         }
     }
 
-    /// Copia la selección; `false` si no había nada seleccionado.
     fn copiar_seleccion(&self, cx: &mut Context<Self>) -> bool {
         if self.seleccion.is_empty() {
             return false;
@@ -330,9 +319,6 @@ impl Campo {
         }
     }
 
-    /// Pone `nuevo` en lugar de `rango` (en UTF-16, como lo da el sistema), o
-    /// del texto marcado por el IME, o de la selección. Devuelve el rango
-    /// reemplazado, en bytes.
     fn empalmar(&mut self, rango: Option<&Range<usize>>, nuevo: &str) -> Range<usize> {
         let rango = rango
             .map(|r| self.rango_desde_utf16(r))
@@ -376,8 +362,6 @@ impl Campo {
             self.seleccionar_hasta(self.indice_en(ev.position), w, cx);
         }
     }
-
-    // ------------------------------------------------------------ ayudas
 
     fn mover_a(&mut self, posicion: usize, w: &Window, cx: &mut Context<Self>) {
         self.seleccion = posicion..posicion;
@@ -482,7 +466,6 @@ impl Campo {
     }
 }
 
-/// Inicio de la palabra a la izquierda de `desde` (saltando espacios y signos).
 fn palabra_anterior(texto: &str, desde: usize) -> usize {
     let antes = &texto[..desde.min(texto.len())];
     let mut fin_espacios = antes.len();
@@ -499,7 +482,6 @@ fn palabra_anterior(texto: &str, desde: usize) -> usize {
         .map_or(0, |(i, c)| i + c.len_utf8())
 }
 
-/// Fin de la palabra a la derecha de `desde`.
 fn palabra_siguiente(texto: &str, desde: usize) -> usize {
     let desde = desde.min(texto.len());
     let resto = &texto[desde..];

@@ -1,14 +1,7 @@
-//! Las secuencias ANSI de una línea de salida: se quitan del texto, y de las de
-//! color (SGR) se guarda qué tramo pinta cada una, con los colores ajustados al
-//! tema oscuro de la app. Las demás (mover el cursor, títulos, enlaces OSC 8)
-//! se descartan.
-
 use std::ops::Range;
 
-/// Cómo pinta el programa un tramo de texto.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Estilo {
-    /// Color del texto, `0xRRGGBB`.
     pub color: Option<u32>,
     pub negrita: bool,
     pub tenue: bool,
@@ -16,15 +9,11 @@ pub struct Estilo {
     pub subrayado: bool,
 }
 
-/// Los 16 colores básicos (0–7 y sus versiones claras 8–15), elegidos para
-/// leerse bien sobre el fondo del registro.
 const BASICOS: [u32; 16] = [
-    0x5f667c, 0xf87171, 0x4ade80, 0xfbbf24, 0x60a5fa, 0xc084fc, 0x67e8f9,
-    0xc9cedd, // normales
-    0x7d849a, 0xfca5a5, 0x86efac, 0xfde68a, 0x93c5fd, 0xd8b4fe, 0xa5f3fc, 0xeceef5, // claros
+    0x5f667c, 0xf87171, 0x4ade80, 0xfbbf24, 0x60a5fa, 0xc084fc, 0x67e8f9, 0xc9cedd, 0x7d849a,
+    0xfca5a5, 0x86efac, 0xfde68a, 0x93c5fd, 0xd8b4fe, 0xa5f3fc, 0xeceef5,
 ];
 
-/// Uno de los 256 colores de xterm.
 fn color_256(n: u8) -> u32 {
     match n {
         0..=15 => BASICOS[n as usize],
@@ -41,9 +30,7 @@ fn color_256(n: u8) -> u32 {
 }
 
 impl Estilo {
-    /// Aplica los parámetros de una secuencia `ESC [ … m`.
     fn aplicar(&mut self, parametros: &str) {
-        // `38:2::r:g:b` (con dos puntos) es la forma de ITU; se trata como `;`.
         let numeros: Vec<u32> = parametros
             .split([';', ':'])
             .map(|p| p.parse().unwrap_or(0))
@@ -62,7 +49,6 @@ impl Estilo {
                 c @ 30..=37 => self.color = Some(BASICOS[(c - 30) as usize]),
                 c @ 90..=97 => self.color = Some(BASICOS[(c - 90 + 8) as usize]),
                 39 => self.color = None,
-                // 38;5;n y 38;2;r;g;b: color del texto. 48 (fondo) se salta.
                 cual @ (38 | 48) => {
                     let color = match numeros.get(i + 1) {
                         Some(5) => {
@@ -71,7 +57,6 @@ impl Estilo {
                             n.map(|n| color_256(n.min(255) as u8))
                         }
                         Some(2) => {
-                            // Con dos puntos puede venir un espacio de color vacío.
                             let desde = if numeros.len() > i + 5 && parametros.contains("::") {
                                 i + 3
                             } else {
@@ -96,7 +81,6 @@ impl Estilo {
     }
 }
 
-/// Un trozo de línea entre dos `\r`, con sus tramos de color.
 #[derive(Default)]
 struct Trozo {
     texto: String,
@@ -117,9 +101,6 @@ impl Trozo {
     }
 }
 
-/// Quita las secuencias ANSI y los caracteres de control de una línea, y
-/// devuelve el texto con los tramos que el programa pintó. De una línea
-/// reescrita con `\r` (una barra de progreso) queda el último trozo con texto.
 pub fn limpiar(entrada: &str) -> (String, Vec<(Range<usize>, Estilo)>) {
     let mut trozos = vec![Trozo::default()];
     let mut estilo = Estilo::default();
@@ -229,7 +210,6 @@ mod tests {
     fn progreso_con_retorno_de_carro() {
         let (texto, tramos) = limpiar("\x1b[32m10%\r50%\r\x1b[1m100%\x1b[0m  \r\n");
         assert_eq!(texto, "100%");
-        // El verde sigue vigente en los trozos siguientes.
         assert_eq!(
             tramos,
             [(

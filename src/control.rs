@@ -1,9 +1,3 @@
-//! Control desde la terminal: `executor status`, `executor run api`… La
-//! ventana abierta escucha en `127.0.0.1` (en un puerto libre) y anota el
-//! puerto y un token aleatorio en un archivo que solo puede leer su usuario;
-//! la línea de comandos lo lee, se conecta y manda el pedido. Cada conexión
-//! lleva un pedido en JSON y recibe una respuesta en JSON.
-
 use std::{
     hash::{BuildHasher, Hasher},
     io::{self, BufRead, BufReader, Write},
@@ -22,11 +16,8 @@ use crate::{idioma::t, tr};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "orden", rename_all = "snake_case")]
 pub enum Orden {
-    /// Trae al frente la ventana (o la vuelve a abrir, si está en la bandeja).
     Mostrar,
     Estado,
-    /// El estado de cada proyecto y grupo, en JSON ([`Resumen`]); con `nombre`,
-    /// solo el de ese proyecto, o el de ese grupo y sus proyectos.
     Resumen {
         #[serde(default)]
         nombre: Option<String>,
@@ -40,11 +31,9 @@ pub enum Orden {
     Reiniciar {
         nombre: String,
     },
-    /// Vuelve a arrancar un proyecto en otro puerto, porque el suyo está ocupado.
     OtroPuerto {
         nombre: String,
     },
-    /// Las líneas del registro desde la absoluta `desde` o, sin ella, las últimas `lineas`.
     Registro {
         nombre: String,
         desde: Option<usize>,
@@ -54,8 +43,6 @@ pub enum Orden {
     },
 }
 
-/// Qué líneas del registro se piden: todas, avisos y errores, o solo errores.
-/// Los mensajes de Executor (el comando, cómo terminó) van siempre.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Solo {
@@ -71,8 +58,6 @@ impl Solo {
     }
 }
 
-/// Lo que contesta [`Orden::Resumen`]. Los nombres van en inglés porque es lo
-/// mismo que recibe un agente por MCP (ver [`crate::mcp`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Resumen {
     #[serde(rename = "projects")]
@@ -91,25 +76,21 @@ pub struct ResumenProyecto {
     pub comando: Option<String>,
     #[serde(rename = "state")]
     pub estado: EstadoResumen,
-    /// El estado como se ve en la ventana: «Falló (código 1)».
     #[serde(rename = "detail")]
     pub detalle: String,
     pub url: Option<String>,
     #[serde(rename = "ports")]
     pub puertos: Vec<u16>,
-    /// Su enlace público, si la persona abrió uno desde Executor.
     #[serde(rename = "public_url")]
     pub url_publica: Option<String>,
     #[serde(rename = "uptime_seconds")]
     pub en_marcha: Option<u64>,
     #[serde(rename = "ready_after_ms")]
     pub listo_en: Option<u64>,
-    /// Errores y avisos en el registro de la ejecución actual (o la última).
     #[serde(rename = "errors")]
     pub errores: usize,
     #[serde(rename = "warnings")]
     pub avisos: usize,
-    /// Lo que Executor sabe que salió mal: un puerto ocupado, un programa que falta…
     #[serde(rename = "problem")]
     pub problema: Option<String>,
 }
@@ -122,9 +103,7 @@ pub enum EstadoResumen {
     Starting,
     Ready,
     Stopping,
-    /// Se cayó y va a arrancar otra vez (reinicio automático).
     Restarting,
-    /// Terminó con código 0, como una migración.
     Finished,
     Failed,
 }
@@ -133,10 +112,8 @@ pub enum EstadoResumen {
 pub struct ResumenGrupo {
     #[serde(rename = "name")]
     pub nombre: String,
-    /// Sus proyectos, en el orden en que arrancan.
     #[serde(rename = "projects")]
     pub proyectos: Vec<String>,
-    /// Si está arrancando sus proyectos uno tras otro.
     #[serde(rename = "starting")]
     pub arrancando: bool,
 }
@@ -152,7 +129,6 @@ struct Pedido {
 pub struct Respuesta {
     pub ok: bool,
     pub texto: String,
-    /// En `Registro`: desde qué línea pedir la próxima vez (para `logs -f`).
     pub siguiente: Option<usize>,
 }
 
@@ -174,12 +150,8 @@ impl Respuesta {
     }
 }
 
-/// Un pedido que llegó, con por dónde devolver la respuesta.
 pub type Llamada = (Orden, mpsc::Sender<Respuesta>);
 
-/// Dónde se anotan el puerto y el token: junto a la configuración si hay
-/// `EXECUTOR_CONFIG` (para no mezclar instancias de prueba), si no en la
-/// carpeta de la sesión (`$XDG_RUNTIME_DIR`) o en la de configuración.
 fn archivo() -> Option<PathBuf> {
     match std::env::var_os("EXECUTOR_CONFIG") {
         Some(config) => PathBuf::from(config)
@@ -192,7 +164,6 @@ fn archivo() -> Option<PathBuf> {
 }
 
 fn token_nuevo() -> String {
-    // `RandomState` se siembra con números aleatorios del sistema en cada proceso.
     let mitad = || {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
         h.write_u128(
@@ -216,8 +187,6 @@ fn escribir_privado(ruta: &PathBuf, texto: &str) -> io::Result<()> {
     opciones.open(ruta)?.write_all(texto.as_bytes())
 }
 
-/// Empieza a escuchar pedidos. Cada uno llega por el canal devuelto; hay que
-/// contestarlo por su `Sender` (si no, la terminal recibe un error a los 10 s).
 pub fn escuchar() -> io::Result<UnboundedReceiver<Llamada>> {
     let oyente = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let puerto = oyente.local_addr()?.port();
@@ -262,7 +231,6 @@ fn atender(
     writeln!(conexion, "{}", serde_json::to_string(&respuesta)?)
 }
 
-/// Manda un pedido a la ventana abierta.
 pub fn pedir(orden: Orden) -> Result<Respuesta, String> {
     let no_abierto = || {
         t(
@@ -294,8 +262,6 @@ pub fn pedir(orden: Orden) -> Result<Respuesta, String> {
     serde_json::from_str(&linea).map_err(|_| no_abierto())
 }
 
-// ---------------------------------------------------------------- línea de comandos
-
 fn ayuda() -> String {
     tr!(
         "Uso: executor [orden]
@@ -323,8 +289,6 @@ The name can be a part of it, if it's unambiguous: “executor run pay”."
     )
 }
 
-/// Si la app se abrió con una orden (`executor status`…), la cumple y devuelve
-/// el código de salida; si no, `None` y se abre la ventana.
 pub fn desde_la_terminal(args: &[String]) -> Option<i32> {
     let (orden, resto) = args.split_first()?;
     let nombre = || resto.iter().find(|a| !a.starts_with('-')).cloned();
@@ -356,8 +320,6 @@ pub fn desde_la_terminal(args: &[String]) -> Option<i32> {
             println!("{}", ayuda());
             return Some(0);
         }
-        // Lo que no es una orden (una ruta que pasa el escritorio, opciones
-        // de depuración…) abre la ventana como siempre.
         _ => return None,
     };
     let Some(pedido) = pedido else {
@@ -386,7 +348,6 @@ fn imprimir(resultado: Result<Respuesta, String>) -> i32 {
     }
 }
 
-/// `logs`: las últimas líneas y, con `seguir`, las nuevas cada medio segundo.
 fn registro(nombre: String, lineas: usize, seguir: bool) -> i32 {
     let mut desde = None;
     loop {
@@ -420,9 +381,7 @@ mod tests {
     fn lee_las_ordenes() {
         let args = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         assert_eq!(desde_la_terminal(&[]), None);
-        // Algo que no es una orden abre la ventana.
         assert_eq!(desde_la_terminal(&args("/home/x/proyecto")), None);
-        // Una orden sin el nombre que le hace falta muestra la ayuda.
         assert_eq!(desde_la_terminal(&args("run")), Some(2));
     }
 
@@ -444,7 +403,6 @@ mod tests {
         );
         let vuelta: Pedido = serde_json::from_str(&json).unwrap();
         assert_eq!(vuelta.orden, pedido.orden);
-        // Una ventana de esta versión entiende los pedidos sin los campos nuevos.
         let resumen: Pedido = serde_json::from_str(r#"{"token":"t","orden":"resumen"}"#).unwrap();
         assert_eq!(resumen.orden, Orden::Resumen { nombre: None });
         assert_ne!(token_nuevo(), token_nuevo());

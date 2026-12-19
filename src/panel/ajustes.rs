@@ -1,6 +1,3 @@
-//! Comandos escritos a mano y ajustes de cada proyecto (nombre, entorno, cuándo
-//! está listo y opciones).
-
 use gpui::{Context, Entity, Window};
 
 use super::{Panel, modelo::*};
@@ -126,8 +123,6 @@ impl Panel {
         }
     }
 
-    // ------------------------------------------------------------ ajustes
-
     pub(super) fn alternar_ajustes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.actual().is_none() {
             return;
@@ -169,7 +164,6 @@ impl Panel {
             .update(cx, |c, cx| c.poner_texto(despues, cx));
     }
 
-    /// Carga o deja de cargar un archivo `.env` del proyecto.
     pub(super) fn alternar_archivo_entorno(
         &mut self,
         id: usize,

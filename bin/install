@@ -1,6 +1,4 @@
 #!/bin/sh
-# Compila Executor como paquete de Arch y lo instala (pide la contraseña de
-# sudo), para que aparezca en el lanzador con su icono como las demás apps.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

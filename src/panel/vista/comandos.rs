@@ -1,5 +1,3 @@
-//! La lista de comandos del proyecto y el formulario para escribir uno propio.
-
 use gpui::{
     AnyElement, Context, Div, IntoElement, ParentElement, SharedString, Styled, Window, div,
     prelude::*, px, rgb,
@@ -10,10 +8,6 @@ use crate::ui::{Tono, alfa, boton, color, etiqueta_seccion};
 use crate::{idioma::t, tr};
 
 impl Panel {
-    /// Bajo la línea del comando: el formulario para escribir uno propio (si
-    /// está abierto), el aviso de que falta instalar o, si no se detectó nada,
-    /// la banda para escribirlo. Elegir entre los comandos se hace en el
-    /// selector de la línea (ver `herramientas`). Sin nada que mostrar, `None`.
     pub(super) fn comandos(
         &self,
         p: &Proyecto,
@@ -49,7 +43,6 @@ impl Panel {
         )
     }
 
-    /// Cuando no se detectó nada: volver a detectar o escribir el comando.
     fn banda_sin_comandos(&self, id: usize, cx: &mut Context<Self>) -> Div {
         div()
             .flex()

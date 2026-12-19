@@ -1,13 +1,8 @@
-//! Ejecutores de tareas: Makefile, justfile, Taskfile, Procfile y Docker Compose.
-
 use std::path::Path;
 
 use super::{Deteccion, citar, leer_primero};
 
-/// Tareas que suelen levantar el entorno de desarrollo, en orden de preferencia.
 const PREFERIDAS: &[&str] = &["dev", "run", "start", "serve", "up", "watch"];
-
-// ---------------------------------------------------------------- Make, Docker
 
 pub(super) fn make(dir: &Path, d: &mut Deteccion) {
     let Some(makefile) = leer_primero(dir, &["Makefile", "makefile", "GNUmakefile"]) else {
@@ -24,8 +19,6 @@ pub(super) fn make(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// Objetivos definidos en un Makefile, sin contar variables (`X := y`, `X ?= y`),
-/// recetas (líneas con sangría) ni objetivos especiales (`.PHONY`).
 fn objetivos_make(texto: &str) -> Vec<&str> {
     let mut objetivos = Vec::new();
     for linea in texto.lines() {
@@ -56,13 +49,7 @@ pub(super) fn compose(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-// ---------------------------------------------------------------- just, Task, Procfile
-
-/// Agrega `<programa> <tarea>` por cada tarea, primero las que suelen levantar
-/// el entorno (`Deteccion::comando` descarta las repetidas). Nombra la
-/// herramienta si hubo alguna y nadie reconoció antes el proyecto.
 fn agregar_tareas(d: &mut Deteccion, programa: &str, tecnologia: &str, mut tareas: Vec<String>) {
-    // Estable: las demás quedan en el orden del archivo.
     tareas.sort_by_key(|n| {
         PREFERIDAS
             .iter()
@@ -84,7 +71,6 @@ pub(super) fn just(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// Recetas públicas de un justfile.
 fn recetas_just(texto: &str) -> Vec<String> {
     const IGNORADAS: &[&str] = &["set ", "alias ", "export ", "import ", "mod "];
     let mut recetas = Vec::new();
@@ -125,7 +111,6 @@ pub(super) fn taskfile(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// Claves directamente bajo `tasks:`, sin necesitar un parser de YAML.
 fn tareas_taskfile(texto: &str) -> Vec<String> {
     let mut en_tareas = false;
     let mut sangria = None;

@@ -1,5 +1,3 @@
-//! Node (npm, pnpm, yarn, bun) y Deno.
-
 use std::path::Path;
 
 use serde_json::Value;
@@ -18,7 +16,6 @@ const FRAMEWORKS_NODE: &[(&str, &str)] = &[
     ("electron", "Electron"),
     ("react-scripts", "Create React App"),
     ("react-native", "React Native"),
-    // Bibliotecas de interfaz: ganan sobre el empaquetador (una app Vite + React es React).
     ("react", "React"),
     ("vue", "Vue"),
     ("svelte", "Svelte"),
@@ -28,7 +25,6 @@ const FRAMEWORKS_NODE: &[(&str, &str)] = &[
     ("hono", "Hono"),
 ];
 
-/// Scripts que suelen levantar el entorno de desarrollo, en orden de preferencia.
 const SCRIPTS_PREFERIDOS: &[&str] = &["dev", "start:dev", "develop", "serve", "start", "watch"];
 
 const SCRIPTS_CICLO_DE_VIDA: &[&str] = &[
@@ -95,7 +91,6 @@ pub(super) fn node(dir: &Path, d: &mut Deteccion) {
     for script in ordenados {
         d.comando(script, format!("{gestor} run {}", citar(script)));
     }
-    // Sin scripts: intenta ejecutar el archivo principal directamente.
     if d.comandos.len() == antes {
         let principal = pkg
             .get("main")
@@ -113,16 +108,12 @@ pub(super) fn node(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// Busca `node_modules` en la carpeta y, dentro de un repositorio, en las superiores
-/// (los paquetes de un monorepo suelen tenerlo elevado a la raíz).
 pub(super) fn hay_node_modules(dir: &Path) -> bool {
     hasta_la_raiz(dir)
         .iter()
         .any(|c| c.join("node_modules").exists())
 }
 
-/// Elige el gestor de paquetes por el lockfile, buscando también en las carpetas
-/// superiores hasta la raíz del repositorio para cubrir paquetes de un monorepo.
 fn gestor_node(dir: &Path, pkg: &Value) -> &'static str {
     const LOCKFILES: &[(&str, &str)] = &[
         ("pnpm-lock.yaml", "pnpm"),
@@ -156,7 +147,6 @@ pub(super) fn deno(dir: &Path, d: &mut Deteccion) {
     else {
         return;
     };
-    // Un `deno.jsonc` con comentarios o un JSON roto igual cuenta como proyecto Deno.
     let config = leer_texto(&ruta)
         .and_then(|t| serde_json::from_str::<Value>(&quitar_comentarios(&t)).ok())
         .unwrap_or(Value::Null);
@@ -172,7 +162,6 @@ pub(super) fn deno(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// Quita comentarios `//` y `/* */` (y comas finales) de un JSONC, respetando las cadenas.
 fn quitar_comentarios(texto: &str) -> String {
     let mut salida = String::with_capacity(texto.len());
     let mut chars = texto.chars().peekable();
@@ -213,8 +202,6 @@ fn quitar_comentarios(texto: &str) -> String {
     quitar_comas_finales(&salida)
 }
 
-/// Quita las comas que van justo antes de `}` o `]` (sin contar los blancos),
-/// fuera de las cadenas.
 fn quitar_comas_finales(texto: &str) -> String {
     let mut salida = String::with_capacity(texto.len());
     let mut chars = texto.char_indices();
@@ -364,11 +351,9 @@ mod tests {
         ]);
         let web = dir.path().join("apps/web");
         let d = detectar(&web);
-        // Sin `.git` no se mira fuera de la carpeta.
         assert_eq!(d.necesita_instalar(&web), Some("npm install"));
         fs::create_dir(dir.path().join(".git")).unwrap();
         assert_eq!(d.necesita_instalar(&web), None);
-        // Sin `node_modules` en ningún ancestro, sí hay que instalar.
         fs::remove_dir_all(dir.path().join("node_modules")).unwrap();
         assert_eq!(d.necesita_instalar(&web), Some("npm install"));
     }

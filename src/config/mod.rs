@@ -1,7 +1,3 @@
-//! Guarda la lista de carpetas, lo elegido para cada una y las preferencias en
-//! `~/.config/executor/config.json` (o en `$EXECUTOR_CONFIG`). Si todavía no
-//! existe, se lee la de `~/.config/procesos-dev/`, el nombre anterior de la app.
-
 pub mod dotenv;
 mod entorno;
 
@@ -27,17 +23,13 @@ pub struct Config {
     pub grupos: Vec<GrupoGuardado>,
 }
 
-/// Proyectos que se arrancan juntos, en orden: cada uno cuando el anterior está listo.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GrupoGuardado {
     pub nombre: String,
-    /// Sus proyectos, en el orden de arranque.
     #[serde(default)]
     pub proyectos: Vec<MiembroGuardado>,
 }
 
-/// Un proyecto de un grupo: su carpeta o, si hay varias entradas de la misma
-/// carpeta (cada una con su comando), la carpeta y la clave de la entrada.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum MiembroGuardado {
@@ -48,38 +40,26 @@ pub enum MiembroGuardado {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProyectoGuardado {
     pub ruta: PathBuf,
-    /// Distingue las entradas de una misma carpeta que corren otro comando a la vez.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clave: Option<String>,
-    /// Comando elegido a mano. Si no hay, se usa el recomendado por la detección.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comando: Option<String>,
-    /// Nombre para mostrar en lugar del de la carpeta.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias: Option<String>,
-    /// Comandos escritos a mano, además de los detectados.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub propios: Vec<ComandoPropio>,
-    /// Variables de entorno, como se escriben en el shell: `PORT=3000 DEBUG=1`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub entorno: String,
-    /// Archivos `.env` de la carpeta que se cargan antes de `entorno`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archivos_entorno: Vec<String>,
-    /// Cuándo se considera listo: vacío (automático), un puerto, un texto de la salida o una URL.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub listo: String,
-    /// Proyectos que tienen que estar listos antes de arrancarlo, por nombre y
-    /// separados por comas: `db, migraciones`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub despues_de: String,
-    /// Vuelve a arrancar el proceso si termina con error.
     #[serde(default, skip_serializing_if = "no")]
     pub reinicio_automatico: bool,
-    /// Arranca el proceso al abrir la app.
     #[serde(default, skip_serializing_if = "no")]
     pub al_abrir: bool,
-    /// Lo reinicia cuando cambia un archivo de la carpeta.
     #[serde(default, skip_serializing_if = "no")]
     pub al_guardar: bool,
 }
@@ -92,22 +72,16 @@ pub struct ComandoPropio {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Preferencias {
-    /// Tamaño de letra del registro, en píxeles.
     #[serde(default = "tamano_por_defecto")]
     pub tamano_letra: f32,
-    /// Muestra la hora a la que llegó cada línea.
     #[serde(default)]
     pub horas: bool,
-    /// Avisa con una notificación del escritorio cuando un proceso falla.
     #[serde(default = "si")]
     pub notificaciones: bool,
-    /// Idioma elegido a mano. Si no hay, se usa el del sistema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idioma: Option<Idioma>,
-    /// Pide a los programas sus propios colores (si no, se resalta a mano).
     #[serde(default = "si")]
     pub colores: bool,
-    /// Ancho y alto de la ventana la última vez.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ventana: Option<(f32, f32)>,
 }
@@ -146,7 +120,6 @@ fn ruta() -> Option<PathBuf> {
         .or_else(|| dirs::config_dir().map(|d| d.join("executor").join("config.json")))
 }
 
-/// Configuración de cuando la app se llamaba «Procesos dev».
 fn ruta_anterior() -> Option<PathBuf> {
     if std::env::var_os("EXECUTOR_CONFIG").is_some() {
         return None;
@@ -154,10 +127,6 @@ fn ruta_anterior() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("procesos-dev").join("config.json"))
 }
 
-/// Lee la configuración. Si el archivo existe pero no se puede leer (está
-/// cortado, o es de una versión más nueva), lo aparta con otro nombre antes de
-/// seguir con los valores por defecto, para que el siguiente guardado no lo
-/// pise: devuelve también adónde lo movió.
 pub fn cargar() -> (Config, Option<PathBuf>) {
     let (mut config, apartado) = match ruta().and_then(|r| Some((fs::read_to_string(&r).ok()?, r)))
     {
@@ -181,8 +150,6 @@ pub fn cargar() -> (Config, Option<PathBuf>) {
     (config, apartado)
 }
 
-/// Solo el idioma elegido, sin tocar nada si el archivo no se puede leer:
-/// para que la línea de comandos hable como la ventana.
 pub fn idioma_guardado() -> Option<Idioma> {
     let texto = fs::read_to_string(ruta()?).ok()?;
     serde_json::from_str::<Config>(&texto)
@@ -191,7 +158,6 @@ pub fn idioma_guardado() -> Option<Idioma> {
         .idioma
 }
 
-/// Renombra `config.json` a `config.json.ilegible-<fecha>`.
 fn apartar(ruta: &Path) -> Option<PathBuf> {
     let mut nombre = ruta.file_name()?.to_os_string();
     nombre.push(format!(

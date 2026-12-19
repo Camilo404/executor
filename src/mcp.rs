@@ -1,12 +1,3 @@
-//! `executor mcp`: un servidor MCP (Model Context Protocol) por stdio para que
-//! un agente de IA (Claude Code, Cursor, Codex…) vea y maneje los proyectos de
-//! la ventana abierta: el estado de cada uno, arrancar, detener, reiniciar,
-//! leer su registro y esperar a que esté listo.
-//!
-//! Cada mensaje es una línea de JSON-RPC 2.0. Este proceso no lanza nada: cada
-//! herramienta es un pedido a la ventana por el canal de [`crate::control`], así
-//! que lo que hace el agente se ve en la ventana como si lo hubiera hecho uno.
-
 use std::{
     io::{self, BufRead, Write},
     thread,
@@ -21,16 +12,13 @@ use crate::{
     tr,
 };
 
-/// Versiones del protocolo que entiende, de la más nueva a la más vieja.
 const VERSIONES: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-/// Cada cuánto se mira el estado mientras se espera a que algo esté listo.
 const PAUSA: Duration = Duration::from_millis(500);
 const ESPERA_POR_DEFECTO: u64 = 60;
 const ESPERA_MAXIMA: u64 = 600;
 const LINEAS_POR_DEFECTO: usize = 100;
 const LINEAS_MAXIMAS: usize = 2_000;
-/// Líneas del registro que acompañan a un fallo en `wait_until_ready`.
 const LINEAS_DEL_FALLO: usize = 30;
 
 const INSTRUCCIONES: &str = "Executor is the desktop launcher where the user runs their development \
@@ -40,10 +28,8 @@ in Executor, and its log stays there. A project is named by its name in Executor
 an unambiguous part is enough. After start or restart, call wait_until_ready before using the \
 project's URL.";
 
-/// Lo que se le pide a la ventana: [`control::pedir`], salvo en las pruebas.
 type Pedir<'a> = &'a dyn Fn(Orden) -> Result<Respuesta, String>;
 
-/// Atiende mensajes por stdin hasta que se cierra y devuelve el código de salida.
 pub fn servir() -> i32 {
     let mut salida = io::stdout().lock();
     for linea in io::stdin().lock().lines() {
@@ -66,7 +52,6 @@ pub fn servir() -> i32 {
     0
 }
 
-/// La respuesta a un mensaje, o `None` si es una notificación (no lleva `id`).
 fn responder(mensaje: &Value, pedir: Pedir, pausa: Duration) -> Option<Value> {
     let id = mensaje.get("id").cloned()?;
     let Some(metodo) = mensaje.get("method").and_then(Value::as_str) else {
@@ -227,8 +212,6 @@ fn herramientas() -> Value {
     ])
 }
 
-/// Cumple la herramienta `nombre`: `Ok` con su texto, `Err` si salió mal, o
-/// `None` si no existe.
 fn llamar(
     nombre: &str,
     argumentos: &Value,
@@ -296,7 +279,6 @@ fn llamar(
     Some(resultado)
 }
 
-/// El texto de una respuesta de la ventana, como error si no salió bien.
 fn texto(respuesta: Result<Respuesta, String>) -> Result<String, String> {
     match respuesta {
         Ok(r) if r.ok => Ok(r.texto),
@@ -310,8 +292,6 @@ fn resumen(nombre: Option<String>, pedir: Pedir) -> Result<Resumen, String> {
     serde_json::from_str(&json).map_err(|e| e.to_string())
 }
 
-/// Las líneas pedidas y, al final, desde dónde pedir las nuevas. Si desde
-/// `since` llegaron más de `lineas`, solo van las últimas.
 fn registro(
     nombre: &str,
     desde: Option<usize>,
@@ -348,14 +328,10 @@ fn registro(
     Ok(texto)
 }
 
-/// Qué dice un resumen de si ya se puede usar lo que se espera.
 #[derive(Debug, PartialEq)]
 enum Veredicto {
     Listo,
-    /// Falló, con los nombres de los proyectos que fallaron.
     Fallo(Vec<String>),
-    /// Hay proyectos detenidos. Puede ser el instante entre que un reinicio
-    /// detiene el proceso y lo vuelve a lanzar: falla si sigue así a la vuelta.
     Detenido(Vec<String>),
     Sigue,
 }
@@ -364,7 +340,6 @@ fn veredicto(r: &Resumen) -> Veredicto {
     if r.proyectos.is_empty() {
         return Veredicto::Fallo(Vec::new());
     }
-    // Mientras un grupo arranca, sus proyectos siguientes esperan detenidos.
     let arrancando = r.grupos.iter().any(|g| g.arrancando);
     let nombres = |estados: &[EstadoResumen]| -> Vec<String> {
         r.proyectos
@@ -377,7 +352,6 @@ fn veredicto(r: &Resumen) -> Veredicto {
     if !fallidos.is_empty() {
         return Veredicto::Fallo(fallidos);
     }
-    // «Stopping» no cuenta: es también el primer paso de un reinicio.
     let detenidos = nombres(&[EstadoResumen::Stopped]);
     if !detenidos.is_empty() && !arrancando {
         return Veredicto::Detenido(detenidos);
@@ -393,7 +367,6 @@ fn veredicto(r: &Resumen) -> Veredicto {
     }
 }
 
-/// Una línea por proyecto: «api: Ejecutando · http://localhost:3000 · listo en 1.2 s».
 fn describir(r: &Resumen) -> String {
     r.proyectos
         .iter()
@@ -450,7 +423,6 @@ fn esperar(
                     if let Ok(final_) =
                         registro(&proyecto, None, LINEAS_DEL_FALLO, Solo::Todo, pedir)
                     {
-                        // Aquí no hace falta desde dónde seguir leyendo.
                         let final_ = final_.split("\n\n[since:").next().unwrap_or_default();
                         texto.push_str(&tr!(
                             "\n\nFinal del registro de {proyecto}:\n{final_}",
@@ -517,7 +489,6 @@ mod tests {
         assert_eq!(r["id"], 1);
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert!(r["result"]["capabilities"]["tools"].is_object());
-        // Una versión que no conoce: contesta con la más nueva que entiende.
         let pedido = json!({
             "jsonrpc": "2.0", "id": 2, "method": "initialize",
             "params": { "protocolVersion": "1999-01-01" },
@@ -569,7 +540,6 @@ mod tests {
         .unwrap();
         assert_eq!(r["result"]["isError"], true);
         assert_eq!(r["result"]["content"][0]["text"], "Executor isn't open");
-        // Una herramienta que no existe es un error del protocolo.
         let r = responder(&llamada("borrar", json!({})), &sin_ventana, Duration::ZERO).unwrap();
         assert_eq!(r["error"]["code"], -32602);
     }
@@ -598,7 +568,6 @@ mod tests {
         let argumentos = json!({"name": "api", "lines": 2, "level": "errors", "since": 10});
         let r = responder(&llamada("logs", argumentos), &pedir, Duration::ZERO).unwrap();
         let texto = r["result"]["content"][0]["text"].as_str().unwrap();
-        // Llegaron tres líneas y se pidieron dos: van las últimas.
         assert!(texto.contains("dos\ntres"), "{texto}");
         assert!(!texto.contains("uno"), "{texto}");
         assert!(texto.ends_with("[since: 42]"), "{texto}");
@@ -646,12 +615,10 @@ mod tests {
         assert_eq!(veredicto(&r), Veredicto::Listo);
         let r = resumen(vec![proyecto("api", Starting)], false);
         assert_eq!(veredicto(&r), Veredicto::Sigue);
-        // Un grupo a medio arrancar: el siguiente espera detenido.
         let r = resumen(vec![proyecto("db", Ready), proyecto("api", Stopped)], true);
         assert_eq!(veredicto(&r), Veredicto::Sigue);
         let r = resumen(vec![proyecto("api", Stopped)], false);
         assert_eq!(veredicto(&r), Veredicto::Detenido(vec!["api".into()]));
-        // Deteniéndose puede ser un reinicio: se sigue esperando.
         let r = resumen(vec![proyecto("api", Stopping)], false);
         assert_eq!(veredicto(&r), Veredicto::Sigue);
         let r = resumen(
@@ -693,7 +660,6 @@ mod tests {
         let fallo = esperar("api", Duration::from_secs(5), &pedir, Duration::ZERO).unwrap_err();
         assert!(fallo.contains("EADDRINUSE"), "{fallo}");
 
-        // Detenido un instante (un reinicio) no es un fallo; detenido dos veces seguidas, sí.
         let secuencia = RefCell::new(vec![
             EstadoResumen::Ready,
             EstadoResumen::Starting,
@@ -725,7 +691,6 @@ mod tests {
         };
         assert!(esperar("api", Duration::from_secs(5), &quieto, Duration::ZERO).is_err());
 
-        // Si nunca llega, se rinde al pasar el tiempo.
         vueltas.set(-100);
         let tarde = esperar("api", Duration::ZERO, &pedir, Duration::ZERO).unwrap_err();
         assert!(tarde.contains("Starting"), "{tarde}");

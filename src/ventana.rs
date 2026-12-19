@@ -1,14 +1,9 @@
-//! La ventana principal: abrirla, traerla al frente y volver a abrirla desde la
-//! bandeja con el mismo [`Panel`], que vive mientras viva la app (así cerrar
-//! la ventana no deja los procesos sin dueño).
-
 use gpui::{
     App, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
 use crate::panel::Panel;
 
-/// El panel de la app, para volver a ponerlo en una ventana nueva.
 struct PanelDeLaApp(Entity<Panel>);
 
 impl Global for PanelDeLaApp {}
@@ -33,7 +28,6 @@ fn opciones(tamano: (f32, f32), cx: &mut App) -> WindowOptions {
     }
 }
 
-/// Abre la primera ventana con un panel nuevo, hecho por `crear`.
 pub fn abrir(
     tamano: (f32, f32),
     cx: &mut App,
@@ -48,13 +42,10 @@ pub fn abrir(
     .detach_and_log_err(cx);
 }
 
-/// El panel de la app, si ya se creó.
 pub fn panel(cx: &App) -> Option<Entity<Panel>> {
     cx.try_global::<PanelDeLaApp>().map(|p| p.0.clone())
 }
 
-/// Trae la ventana al frente o, si se cerró (y la app sigue en la bandeja),
-/// abre otra con el mismo panel.
 pub fn mostrar(cx: &mut App) {
     if let Some(ventana) = cx.windows().into_iter().next() {
         ventana

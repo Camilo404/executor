@@ -1,24 +1,11 @@
-//! Cómo hacer que un comando escuche en otro puerto cuando el suyo está
-//! ocupado. Siempre se pone `PORT` (lo leen Next.js, Nuxt, Rails, Express y la
-//! mayoría de servidores hechos a mano); además, si la línea trae el puerto
-//! escrito (`--port 8000`, `runserver 0.0.0.0:8000`, `http.server 8765`) se
-//! cambia ahí, y si es una herramienta que no lee `PORT` (Vite, Angular,
-//! uvicorn…) se le añade la opción, también a través de un script de
-//! `package.json`.
-
 use std::path::Path;
 
-/// Lo que se ejecuta para que escuche en el puerto nuevo.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CambioDePuerto {
     pub linea: String,
-    /// Cómo se le dijo, además de `PORT`, para contarlo en el registro:
-    /// `--port 3001`, `8000 → 8001`.
     pub como: Option<String>,
 }
 
-/// Herramientas que no leen `PORT`, por las palabras con que se lanzan, y la
-/// opción que lo cambia (`{}` es el puerto).
 const OPCIONES: &[(&[&str], &str)] = &[
     (&["vite"], "--port {}"),
     (&["vite", "dev"], "--port {}"),
@@ -39,13 +26,10 @@ const OPCIONES: &[(&[&str], &str)] = &[
     (&["hugo", "server"], "--port {}"),
     (&["jekyll", "serve"], "--port {}"),
     (&["trunk", "serve"], "--port {}"),
-    // El puerto va suelto, al final.
     (&["runserver"], "{}"),
     (&["http.server"], "{}"),
 ];
 
-/// El puerto por defecto de las herramientas que lo imprimen sin el número
-/// al no poder abrirlo (Django: «That port is already in use»).
 const POR_DEFECTO: &[(&[&str], u16)] = &[
     (&["runserver"], 8000),
     (&["http.server"], 8000),
@@ -61,8 +45,6 @@ const POR_DEFECTO: &[(&[&str], u16)] = &[
     (&["astro", "dev"], 4321),
 ];
 
-/// Palabras de una línea que corre varias cosas a la vez: ahí no se sabe a
-/// cuál de ellas añadir la opción.
 const VARIOS: &[&str] = &[
     "&&",
     "||",
@@ -77,8 +59,6 @@ const VARIOS: &[&str] = &[
     "nx",
 ];
 
-/// La línea para escuchar en `nuevo` en vez de `ocupado`. `guion` es lo que
-/// corre por debajo, si la línea lanza un script de `package.json`.
 pub fn cambiar(linea: &str, guion: Option<&str>, ocupado: u16, nuevo: u16) -> CambioDePuerto {
     let solo_entorno = CambioDePuerto {
         linea: linea.to_string(),
@@ -92,9 +72,6 @@ pub fn cambiar(linea: &str, guion: Option<&str>, ocupado: u16, nuevo: u16) -> Ca
     }
     let texto = guion.unwrap_or(linea);
     let palabras: Vec<&str> = texto.split_whitespace().collect();
-    // El script trae el puerto escrito (no se puede cambiar sin tocar
-    // package.json, y repetir la opción confunde a algunas herramientas), o
-    // corre varias cosas: queda solo `PORT`.
     if guion.is_some_and(|g| reemplazar_puerto(g, ocupado, nuevo).is_some())
         || palabras.iter().any(|p| VARIOS.contains(p))
     {
@@ -103,13 +80,11 @@ pub fn cambiar(linea: &str, guion: Option<&str>, ocupado: u16, nuevo: u16) -> Ca
     let Some(opcion) = opcion(&palabras) else {
         return solo_entorno;
     };
-    // El puerto suelto solo vale en la línea misma, al final.
     if !opcion.starts_with('-') && guion.is_some() {
         return solo_entorno;
     }
     let opcion = opcion.replace("{}", &nuevo.to_string());
     let linea = match guion {
-        // npm necesita `--` para pasarle opciones al script; pnpm, yarn y bun no.
         Some(_) if linea.split_whitespace().next() == Some("npm") => {
             format!("{linea} -- {opcion}")
         }
@@ -121,9 +96,6 @@ pub fn cambiar(linea: &str, guion: Option<&str>, ocupado: u16, nuevo: u16) -> Ca
     }
 }
 
-/// El puerto en que va a escuchar la línea, si se puede saber: el número que
-/// trae escrito (si hay uno solo con pinta de puerto, en ella o en su script)
-/// o el que usa por defecto la herramienta que lanza.
 pub fn de_la_linea(linea: &str, guion: Option<&str>) -> Option<u16> {
     let texto = guion.unwrap_or(linea);
     for parte in [linea, texto] {
@@ -148,8 +120,6 @@ pub fn de_la_linea(linea: &str, guion: Option<&str>) -> Option<u16> {
         .map(|(_, puerto)| *puerto)
 }
 
-/// Las palabras con el nombre al final de cada ruta: `npx vite`,
-/// `./node_modules/.bin/vite` y `vite` dicen lo mismo.
 fn nombres<'a>(palabras: &[&'a str]) -> Vec<&'a str> {
     palabras
         .iter()
@@ -157,9 +127,6 @@ fn nombres<'a>(palabras: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// La opción de la herramienta que lanzan estas palabras, buscando la
-/// coincidencia más larga (`vite dev` antes que `vite`). `vite build` no es un
-/// servidor y no cuenta.
 fn opcion(palabras: &[&str]) -> Option<&'static str> {
     let nombres = nombres(palabras);
     let mut mejor: Option<(usize, &str)> = None;
@@ -178,8 +145,6 @@ fn opcion(palabras: &[&str]) -> Option<&'static str> {
     (!es_vite_sin_servidor).then_some(opcion)
 }
 
-/// Cambia `ocupado` por `nuevo` donde la línea lo trae como número suelto
-/// (`--port 3000`, `--port=3000`, `:3000`, `-p 3000`), o `None` si no lo trae.
 fn reemplazar_puerto(linea: &str, ocupado: u16, nuevo: u16) -> Option<String> {
     let buscado = ocupado.to_string();
     let antes_valido = |c: char| matches!(c, ' ' | ':' | '=' | '\'' | '"');
@@ -211,8 +176,6 @@ fn reemplazar_puerto(linea: &str, ocupado: u16, nuevo: u16) -> Option<String> {
     cambio.then_some(salida)
 }
 
-/// Lo que corre el script de `package.json` que lanza `linea`
-/// (`pnpm run dev` → `vite`), si la lanza uno.
 pub fn guion(dir: &Path, linea: &str) -> Option<String> {
     let palabras: Vec<&str> = linea.split_whitespace().collect();
     let script = match palabras.as_slice() {
@@ -248,7 +211,6 @@ mod tests {
             cambio("uvicorn main:app --port=3000 --reload", None).0,
             "uvicorn main:app --port=3001 --reload"
         );
-        // Un número que solo contiene al puerto no se toca.
         assert_eq!(cambio("serve --port 30000", None).0, "serve --port 30000");
     }
 
@@ -277,7 +239,6 @@ mod tests {
 
     #[test]
     fn a_traves_de_un_script_de_package_json() {
-        // npm necesita `--`; los demás gestores pasan las opciones tal cual.
         assert_eq!(
             cambio("npm run dev", Some("vite")).0,
             "npm run dev -- --port 3001"
@@ -294,7 +255,6 @@ mod tests {
 
     #[test]
     fn deja_solo_port_cuando_no_sabe_como() {
-        // Next.js, Express…: leen PORT, no hace falta más.
         assert_eq!(
             cambio("pnpm run dev", Some("next dev")),
             ("pnpm run dev".into(), None)
@@ -303,14 +263,12 @@ mod tests {
             cambio("node server.js", None),
             ("node server.js".into(), None)
         );
-        // Varias cosas a la vez, o el puerto escrito dentro del script.
         assert_eq!(
             cambio("npm run dev", Some("concurrently \"vite\" \"tsc -w\"")).1,
             None
         );
         assert_eq!(cambio("npm run dev", Some("vite && tsc")).1, None);
         assert_eq!(cambio("npm run dev", Some("vite --port 3000")).1, None);
-        // `vite build` no es un servidor.
         assert_eq!(cambio("npm run x", Some("vite build --watch")).1, None);
     }
 
@@ -327,7 +285,6 @@ mod tests {
             de_la_linea("pnpm run dev", Some("next dev -p 3005")),
             Some(3005)
         );
-        // Sin número ni herramienta conocida, o con dos números distintos, no se sabe.
         assert_eq!(de_la_linea("node server.js", None), None);
         assert_eq!(de_la_linea("serve --port 3000 --api 4000", None), None);
     }

@@ -1,14 +1,5 @@
-//! El enlace público de un proyecto: un túnel de cloudflared (sin cuenta, el
-//! preferido) o de ngrok hacia su puerto local. Aquí solo se arma la línea que
-//! lo abre y se lee su salida; lo lanza [`crate::proceso`] como a cualquier
-//! comando, así que se cierra al salir de Executor y cuenta en los huérfanos.
-
-/// Lo que imprime la línea cuando no hay ninguna de las dos herramientas.
 pub const SIN_HERRAMIENTA: &str = "executor-sin-tunel";
 
-/// La línea que abre el túnel hacia `puerto` con la primera herramienta que
-/// esté instalada. Se busca en el PATH del shell de inicio de sesión, donde las
-/// deja mise, Homebrew o el gestor de paquetes.
 pub fn linea(puerto: u16) -> String {
     let cloudflared = format!("cloudflared tunnel --no-autoupdate --url http://localhost:{puerto}");
     let ngrok = format!("ngrok http {puerto} --log stdout");
@@ -19,7 +10,6 @@ pub fn linea(puerto: u16) -> String {
              (echo {SIN_HERRAMIENTA} & exit /b 127)"
         )
     } else {
-        // Con `sh`, aunque el shell de la persona sea fish.
         format!(
             "sh -c 'if command -v cloudflared >/dev/null 2>&1; then exec {cloudflared}; \
              elif command -v ngrok >/dev/null 2>&1; then exec {ngrok}; \
@@ -28,9 +18,6 @@ pub fn linea(puerto: u16) -> String {
     }
 }
 
-/// La URL pública, si esta línea de la salida del túnel la trae. cloudflared
-/// la dibuja en un recuadro (`|  https://a-b-c.trycloudflare.com  |`); ngrok,
-/// con `--log stdout`, la deja en `url=https://abcd.ngrok-free.app`.
 pub fn url(linea: &str) -> Option<String> {
     linea
         .split(|c: char| c.is_whitespace() || matches!(c, '|' | '"' | '\''))
@@ -45,7 +32,6 @@ pub fn url(linea: &str) -> Option<String> {
         .map(|url| url.trim_end_matches(['/', '.', ',']).to_string())
 }
 
-/// La herramienta que abrió el túnel, por lo que dice su salida.
 pub fn herramienta(linea: &str) -> Option<&'static str> {
     let l = linea.to_lowercase();
     if l.contains("cloudflared") || l.contains("trycloudflare") {
@@ -75,7 +61,6 @@ mod tests {
             ),
             Some("https://a1b2.ngrok-free.app".into())
         );
-        // Otras direcciones que imprimen (términos, documentación, el puerto local) no.
         assert_eq!(
             url("INF By using this, you agree to https://www.cloudflare.com/website-terms/"),
             None

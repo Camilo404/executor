@@ -1,16 +1,3 @@
-//! Actualizaciones desde las releases de GitHub: saber si hay una versión
-//! nueva, descargar su paquete y dejarlo instalado.
-//!
-//! En Linux el paquete es el de Arch, y se instala en una terminal con `sudo
-//! pacman -U`. En Windows es el `.exe` mismo, y Executor se reemplaza solo: un
-//! ejecutable en uso no se puede sobrescribir pero sí renombrar, así que el
-//! viejo pasa a `executor.old.exe` y se borra al abrir la versión nueva.
-//!
-//! La red pasa por `curl` (un programa aparte, que Windows 10 y 11 traen) en
-//! vez de una biblioteca HTTP: son dos peticiones de vez en cuando y así el
-//! binario no carga con TLS. Todo esto bloquea: se llama desde el ejecutor de
-//! segundo plano.
-
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -22,23 +9,16 @@ use sha2::{Digest, Sha256};
 
 use crate::idioma::t;
 
-/// El repositorio donde se publican las releases.
 pub const REPOSITORIO: &str = "Camilo404/executor";
-/// La versión de este binario. El paquete la toma de las etiquetas de git (las
-/// pone el workflow de releases) y la pasa en `EXECUTOR_VERSION`; sin ella,
-/// como en `cargo run`, vale la de `Cargo.toml`.
 pub const VERSION: &str = match option_env!("EXECUTOR_VERSION") {
     Some(v) => v,
     None => env!("CARGO_PKG_VERSION"),
 };
-/// Dónde instala el binario el paquete de Arch.
 #[cfg(unix)]
 pub fn ruta_instalada() -> PathBuf {
     PathBuf::from("/usr/bin/executor")
 }
 
-/// Dónde lo deja `bin/install.ps1`: la carpeta de programas del usuario, que
-/// se puede actualizar sin permisos de administrador.
 #[cfg(windows)]
 pub fn ruta_instalada() -> PathBuf {
     dirs::data_local_dir()
@@ -48,9 +28,6 @@ pub fn ruta_instalada() -> PathBuf {
         .join("executor.exe")
 }
 
-/// Cómo termina el nombre del archivo que sirve en este sistema, entre los
-/// que trae una release: `executor-0.2.0-1-x86_64.pkg.tar.zst` para Arch,
-/// `executor-0.2.0-x86_64-windows.exe` para Windows.
 pub fn sufijo_paquete(arquitectura: &str) -> String {
     if cfg!(windows) {
         format!("-{arquitectura}-windows.exe")
@@ -59,12 +36,9 @@ pub fn sufijo_paquete(arquitectura: &str) -> String {
     }
 }
 
-/// Una versión publicada con un paquete para esta arquitectura.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
-    /// Sin la `v`: `0.2.0`.
     pub version: String,
-    /// La página de la release, con sus novedades.
     pub pagina: String,
     pub paquete: Paquete,
 }
@@ -73,9 +47,7 @@ pub struct Release {
 pub struct Paquete {
     pub nombre: String,
     pub url: String,
-    /// SHA-256 en hexadecimal, si GitHub lo da.
     pub sha256: Option<String>,
-    /// El archivo `<paquete>.sha256` de la release, por si GitHub no da la suma.
     pub url_suma: Option<String>,
 }
 
@@ -95,34 +67,25 @@ struct ReleaseGithub {
 struct AssetGithub {
     name: String,
     browser_download_url: String,
-    /// `sha256:…`; GitHub lo calcula al subir el archivo.
     digest: Option<String>,
 }
 
-/// Para probar: `EXECUTOR_RELEASES` cambia de dónde se lee la última release
-/// (sirve un `file://` con un JSON como el de GitHub) y hace que se busque
-/// aunque no corra el binario del paquete.
 fn url_releases() -> Option<String> {
     std::env::var("EXECUTOR_RELEASES")
         .ok()
         .filter(|u| !u.is_empty())
 }
 
-/// ¿Se busca sola? Con el binario del paquete o con `EXECUTOR_RELEASES`.
 pub fn buscar_sola() -> bool {
     instalada() || url_releases().is_some()
 }
 
-/// ¿Corre el binario que instaló el paquete? Si no (por ejemplo, `cargo run`),
-/// no se busca solo: no tendría sentido ofrecer el paquete a quien desarrolla.
 pub fn instalada() -> bool {
     std::env::current_exe().is_ok_and(|ruta| {
-        // Si pacman ya reemplazó el archivo, Linux lo marca como «(deleted)».
         let ruta = ruta.to_string_lossy();
         let ruta = ruta.trim_end_matches(" (deleted)");
         let instalada = ruta_instalada();
         let instalada = instalada.to_string_lossy();
-        // En Windows las rutas no distinguen mayúsculas.
         if cfg!(windows) {
             ruta.eq_ignore_ascii_case(&instalada)
         } else {
@@ -131,8 +94,6 @@ pub fn instalada() -> bool {
     })
 }
 
-/// La última release, si es más nueva que esta versión y trae paquete para
-/// esta máquina. `Ok(None)` quiere decir que no hay nada que actualizar.
 pub fn buscar() -> Result<Option<Release>, String> {
     let url = url_releases()
         .unwrap_or_else(|| format!("https://api.github.com/repos/{REPOSITORIO}/releases/latest"));
@@ -143,7 +104,6 @@ pub fn buscar() -> Result<Option<Release>, String> {
         .output()
         .map_err(|e| error_curl(&e))?;
     if !salida.status.success() {
-        // 404: el repositorio todavía no tiene ninguna release.
         let texto = String::from_utf8_lossy(&salida.stderr);
         if texto.contains("404") {
             return Ok(None);
@@ -158,8 +118,6 @@ pub fn buscar() -> Result<Option<Release>, String> {
     elegir(&json, VERSION, &sufijo_paquete(std::env::consts::ARCH))
 }
 
-/// De la respuesta de GitHub, la release que corresponde instalar: la que
-/// trae un archivo que termina en `sufijo`.
 fn elegir(json: &str, actual: &str, sufijo: &str) -> Result<Option<Release>, String> {
     let r: ReleaseGithub = serde_json::from_str(json).map_err(|e| {
         crate::tr!(
@@ -195,8 +153,6 @@ fn elegir(json: &str, actual: &str, sufijo: &str) -> Result<Option<Release>, Str
     }))
 }
 
-/// ¿`a` es más nueva que `b`? Compara `mayor.menor.parche` como números; lo
-/// que va tras un `-` o un `+` no cuenta.
 pub fn mas_nueva(a: &str, b: &str) -> bool {
     fn partes(v: &str) -> Vec<u64> {
         v.trim_start_matches('v')
@@ -220,7 +176,6 @@ pub fn mas_nueva(a: &str, b: &str) -> bool {
     false
 }
 
-/// Dónde se guardan los paquetes descargados y las marcas de instalación.
 pub fn carpeta() -> PathBuf {
     dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
@@ -228,11 +183,9 @@ pub fn carpeta() -> PathBuf {
         .join("actualizaciones")
 }
 
-/// Descarga el paquete en `dir` y comprueba su SHA-256. Devuelve su ruta.
 pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let destino = dir.join(&release.paquete.nombre);
-    // Se baja aparte y se renombra al final: nunca queda un paquete a medias.
     let parcial = dir.join(format!(".{}.parcial", release.paquete.nombre));
     let salida = curl_https()
         .args(["-fsSL", "--max-time", "600", "-o"])
@@ -257,9 +210,6 @@ pub fn descargar(release: &Release, dir: &Path) -> Result<PathBuf, String> {
     Ok(destino)
 }
 
-/// Comprueba el paquete descargado contra la suma SHA-256 publicada: la que da
-/// GitHub o, si no, la del archivo `.sha256` de la release. Sin ninguna de las
-/// dos no se instala (salvo al probar con `EXECUTOR_RELEASES`).
 fn comprobar(paquete: &Paquete, descargado: &Path) -> Result<(), String> {
     let esperado = match (&paquete.sha256, &paquete.url_suma) {
         (Some(suma), _) => Some(suma.clone()),
@@ -286,7 +236,6 @@ fn comprobar(paquete: &Paquete, descargado: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// La suma de un archivo `.sha256` como el de `sha256sum`: `<hex>  <nombre>`.
 fn suma_publicada(url: &str) -> Result<String, String> {
     let salida = curl_https()
         .args(["-fsSL", "--max-time", "20"])
@@ -337,8 +286,6 @@ fn sha256(ruta: &Path) -> Result<String, String> {
     Ok(hex)
 }
 
-/// `curl` para lo que se instala: solo HTTPS, también tras las redirecciones de
-/// GitHub. Al probar con `EXECUTOR_RELEASES` puede ser un `file://`.
 fn curl_https() -> Command {
     let mut comando = curl();
     if url_releases().is_none() {
@@ -347,8 +294,6 @@ fn curl_https() -> Command {
     comando
 }
 
-/// `curl`, sin la ventana de consola que Windows le abriría a un programa de
-/// consola lanzado desde una app gráfica.
 fn curl() -> Command {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut curl = Command::new("curl");
@@ -367,16 +312,11 @@ fn error_curl(e: &std::io::Error) -> String {
     )
 }
 
-/// El archivo que deja la terminal cuando pacman instaló la versión.
 #[cfg(unix)]
 pub fn marca_instalada(dir: &Path, version: &str) -> PathBuf {
     dir.join(format!("instalada-{version}"))
 }
 
-/// Pone `nuevo` en lugar de `destino`, aunque `destino` sea el ejecutable que
-/// está corriendo: el viejo se aparta a `<nombre>.old.exe` (Windows deja
-/// renombrar un ejecutable abierto, no sobrescribirlo). Si algo falla, el
-/// viejo vuelve a su sitio. Solo lo usa Windows; se prueba en los dos.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn reemplazar_binario(nuevo: &Path, destino: &Path) -> Result<(), String> {
     let error = |e: std::io::Error| {
@@ -404,7 +344,6 @@ pub fn reemplazar_binario(nuevo: &Path, destino: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `executor.exe` → `executor.old.exe`: donde queda la versión anterior.
 fn apartado(binario: &Path) -> PathBuf {
     let nombre = binario
         .file_stem()
@@ -417,8 +356,6 @@ fn apartado(binario: &Path) -> PathBuf {
     binario.with_file_name(format!("{nombre}.old{extension}"))
 }
 
-/// Al abrir: borra la versión anterior que dejó una actualización, si la hay.
-/// Si todavía se está cerrando, se borrará la próxima vez.
 pub fn limpiar_restos() {
     if cfg!(windows)
         && let Ok(actual) = std::env::current_exe()
@@ -427,9 +364,6 @@ pub fn limpiar_restos() {
     }
 }
 
-/// La orden que se abre en una terminal: instala el paquete con `sudo pacman -U`
-/// (pacman pide confirmación y sudo la contraseña), deja la marca si salió
-/// bien y espera un Enter para que se pueda leer lo que pasó.
 #[cfg(unix)]
 pub fn orden_instalar(paquete: &Path, marca: &Path, version: &str) -> Vec<String> {
     let guion = r#"printf '%s\n\n' "$3"
@@ -510,7 +444,6 @@ mod tests {
         assert!(!mas_nueva("0.1.0", "0.1.0"));
         assert!(!mas_nueva("0.1.0-beta", "0.1.0"));
         assert!(!mas_nueva("0.1.0", "0.2.0"));
-        // Un paquete compilado en local unos commits después de la 0.1.4.
         assert!(mas_nueva("0.1.5", "0.1.4.r3.gabc1234"));
         assert!(!mas_nueva("0.1.4", "0.1.4.r3.gabc1234"));
     }
@@ -536,7 +469,6 @@ mod tests {
 
     #[test]
     fn nada_que_actualizar() {
-        // La misma versión, una más vieja, una preliminar o sin paquete para la máquina.
         let arch = "-x86_64.pkg.tar.zst";
         assert_eq!(elegir(&respuesta("v0.2.0", false), "0.2.0", arch), Ok(None));
         assert_eq!(elegir(&respuesta("v0.2.0", false), "0.3.0", arch), Ok(None));
@@ -561,7 +493,6 @@ mod tests {
             .unwrap();
         assert_eq!(r.paquete.nombre, "executor-0.2.0-x86_64-windows.exe");
         assert_eq!(r.paquete.sha256.as_deref(), Some("ff"));
-        // Y el paquete de Arch no le sirve a Windows, ni al revés.
         assert_eq!(
             elegir(&respuesta("v0.2.0", false), "0.1.0", "-x86_64-windows.exe"),
             Ok(None)
@@ -586,16 +517,13 @@ mod tests {
         let destino = dir.path().join("Programs/Executor/executor.exe");
         let nuevo = dir.path().join("descargado.exe");
         fs::write(&nuevo, "v2").unwrap();
-        // Sin versión anterior: crea la carpeta y lo copia.
         reemplazar_binario(&nuevo, &destino).unwrap();
         assert_eq!(fs::read_to_string(&destino).unwrap(), "v2");
-        // Con una anterior: queda apartada como .old.exe.
         fs::write(&nuevo, "v3").unwrap();
         reemplazar_binario(&nuevo, &destino).unwrap();
         assert_eq!(fs::read_to_string(&destino).unwrap(), "v3");
         let viejo = destino.with_file_name("executor.old.exe");
         assert_eq!(fs::read_to_string(&viejo).unwrap(), "v2");
-        // Si no hay nada que copiar, el que estaba sigue en su sitio.
         assert!(reemplazar_binario(&dir.path().join("no-existe"), &destino).is_err());
         assert_eq!(fs::read_to_string(&destino).unwrap(), "v3");
     }
@@ -606,7 +534,6 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let marca = marca_instalada(dir.path(), "0.2.0");
         let mut orden = orden_instalar(Path::new("/no/existe.pkg.tar.zst"), &marca, "0.2.0");
-        // Sin sudo ni pacman de verdad: un `sudo` falso en el PATH que hace de pacman.
         let bin = dir.path().join("bin");
         fs::create_dir(&bin).unwrap();
         let sudo = bin.join("sudo");

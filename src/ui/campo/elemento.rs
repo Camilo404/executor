@@ -1,6 +1,3 @@
-//! El elemento que dibuja el texto del campo: mide la línea, coloca el cursor
-//! y la selección y desplaza el texto para que el cursor siempre se vea.
-
 use gpui::{
     App, Bounds, ElementId, ElementInputHandler, Entity, GlobalElementId, LayoutId, PaintQuad,
     Pixels, ShapedLine, Style, TextRun, UnderlineStyle, Window, fill, point, prelude::*, px,
@@ -103,7 +100,6 @@ impl Element for ElementoTexto {
             .text_system()
             .shape_line(mostrar, tamano, &tramos, None);
 
-        // Corre el texto para que el cursor siempre quede a la vista.
         let ancho = limites.size.width;
         let x_cursor = if campo.texto.is_empty() {
             px(0.)

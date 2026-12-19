@@ -1,6 +1,3 @@
-//! Arrancar y detener procesos, recibir su salida, medir su consumo y
-//! reiniciarlos si se caen.
-
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -22,30 +19,18 @@ use crate::{
     tr,
 };
 
-/// Si un proceso aguantó esto en marcha, el siguiente fallo no cuenta como seguido.
 const VIDA_ESTABLE: Duration = Duration::from_secs(30);
 const MAX_REINTENTOS: u32 = 8;
-/// Entre un lote de salida y el siguiente: lo que llegue mientras tanto se
-/// junta, así un proceso que escribe sin parar no redibuja más de una vez por cuadro.
 const PAUSA_ENTRE_LOTES: Duration = Duration::from_millis(16);
 pub(super) const PREFIJO_NOTIFICACION: &str = "executor-";
-/// Sin señal de listo (en modo automático), se da por iniciado si lleva esto
-/// en marcha y [`SILENCIO`] sin escribir, o en cuanto llega a
-/// [`TOPE_SIN_SENAL`]: un proceso sin puerto ni aviso, como un worker, no se
-/// queda «Iniciando» para siempre.
 const ESPERA_SIN_SENAL: Duration = Duration::from_secs(10);
 const SILENCIO: Duration = Duration::from_secs(3);
 const TOPE_SIN_SENAL: Duration = Duration::from_secs(30);
-/// Cuánto se espera la respuesta de una sonda de salud.
 const LIMITE_SONDA: Duration = Duration::from_millis(1500);
-/// Cada cuántos segundos se pregunta a la sonda de un proyecto ya listo.
 const CADA_SONDA: u64 = 5;
-/// Sondas seguidas sin respuesta sana para decir que no responde.
 const FALLOS_SALUD: u32 = 3;
 
 impl Panel {
-    /// Cada segundo: mide CPU, memoria y puertos de lo que corre y refresca los
-    /// tiempos que se muestran.
     pub(super) fn pulso(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             let mut vuelta: u64 = 0;
@@ -65,8 +50,6 @@ impl Panel {
                         .filter(|p| p.iniciando())
                         .map(|p| (p.id, p.senal()))
                         .collect();
-                    // Las sondas HTTP: cada segundo mientras arranca; cada
-                    // CADA_SONDA segundos cuando ya está listo.
                     let sondas: Vec<(usize, String, bool)> = this
                         .proyectos
                         .iter()
@@ -98,7 +81,6 @@ impl Panel {
                     }
                     continue;
                 }
-                // Mientras alguno espera a escuchar en un puerto, se miran cada segundo.
                 let con_puertos = vuelta % 3 == 1 || esperas.iter().any(|(_, s)| *s == Senal::Auto);
                 let (medidas, en_su_puerto, respuestas) = cx
                     .background_executor()
@@ -143,8 +125,6 @@ impl Panel {
         })
     }
 
-    /// Cada 3 s: la rama de git de cada proyecto y, cada 6 s, cuántos cambios
-    /// sin confirmar tiene el que está a la vista.
     pub(super) fn vigilar_git(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             let mut vuelta: u64 = 0;
@@ -231,9 +211,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Da por listos los que esperan un puerto que ya escucha (`en_su_puerto`,
-    /// los de puerto fijo; los automáticos, si su grupo escucha en alguno) y,
-    /// sin señal, los que llevan un rato en marcha y en silencio.
     fn comprobar_listos(
         &mut self,
         en_su_puerto: &[(usize, u16)],
@@ -250,8 +227,6 @@ impl Panel {
                     .iter()
                     .find(|(id, _)| *id == p.id)
                     .map(|&(_, n)| (p.id, Some(Motivo::Puerto(n)))),
-                // Mientras compila, ni el puerto ni el silencio dicen que esté listo
-                // (el servidor de Angular abre el puerto antes de compilar).
                 Senal::Auto => match p.medidas.puertos.first() {
                     Some(&puerto) if !p.compilando => Some((p.id, Some(Motivo::Puerto(puerto)))),
                     _ => sin_senal(p.inicio, p.ultima_salida, p.compilando, ahora)
@@ -272,9 +247,6 @@ impl Panel {
         }
     }
 
-    /// Lo que contestaron las sondas de los proyectos ya listos: tras
-    /// [`FALLOS_SALUD`] fallos seguidos, «no responde»; al volver a contestar
-    /// bien, se dice en el registro.
     fn anotar_salud(&mut self, sondas: &[Sonda], cx: &mut Context<Self>) {
         let notificar = self.preferencias.notificaciones;
         for sonda in sondas.iter().filter(|s| !s.arrancando) {
@@ -306,7 +278,6 @@ impl Panel {
             if p.fallos_salud < FALLOS_SALUD || p.no_responde.is_some() {
                 continue;
             }
-            // «No responde desde hace…» cuenta desde la primera sonda que falló.
             p.no_responde = Some(primer_fallo);
             let nombre = p.nombre();
             self.linea_de_sistema(
@@ -333,8 +304,6 @@ impl Panel {
         }
     }
 
-    /// Pasa el proyecto de «Iniciando» a «Ejecutando», lo anota en el registro
-    /// y deja seguir a los grupos que lo esperaban.
     fn marcar_listo(&mut self, id: usize, motivo: Option<Motivo>, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto_mut(id).filter(|p| p.iniciando()) else {
             return;
@@ -346,9 +315,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Arranca el proyecto ya, sin mirar sus dependencias: lo que usan los
-    /// grupos, los reinicios y las cadenas de dependencias. Las personas y los
-    /// agentes pasan por [`Panel::ejecutar`].
     pub(super) fn lanzar(&mut self, id: usize, cx: &mut Context<Self>) {
         let colores = self.preferencias.colores;
         let Some(p) = self.proyecto_mut(id) else {
@@ -363,7 +329,6 @@ impl Panel {
             cx.notify();
             return;
         };
-        // El puerto que usa en lugar del suyo, mientras no cambie de comando.
         if p.otro_puerto.as_ref().is_some_and(|o| o.comando != comando) {
             p.otro_puerto = None;
         }
@@ -379,7 +344,6 @@ impl Panel {
             Some(instalar) => format!("{instalar} && {comando}"),
             None => comando,
         };
-        // Archivos .env < [env] de executor.toml < lo escrito en los ajustes.
         let archivos = p.archivos_entorno_efectivos();
         let (mut entorno, ilegibles) = dotenv::cargar(&p.ruta, &archivos);
         let del_repo = p
@@ -411,7 +375,6 @@ impl Panel {
         p.ultima_salida = None;
         p.compilando = false;
         let mut cabecera = format!("$ {linea}");
-        // De dónde sale el entorno: los archivos (en su orden) y las claves escritas a mano.
         let mut archivos = archivos;
         dotenv::ordenar(&mut archivos);
         let repo = if claves_repo {
@@ -464,7 +427,6 @@ impl Panel {
                 let mut eventos = ejecucion.eventos;
                 p._lector = Some(cx.spawn(async move |this, cx| {
                     while let Some(evento) = eventos.next().await {
-                        // Agrupa lo que ya llegó para redibujar una vez por lote.
                         let mut lote = vec![evento];
                         while let Ok(evento) = eventos.try_recv() {
                             lote.push(evento);
@@ -496,9 +458,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Si el proyecto se reinicia al guardar y está en marcha, empieza a vigilar
-    /// su carpeta (si no lo hacía ya). Los cambios que llegan juntos (un
-    /// formateador que toca varios archivos) se esperan 400 ms y cuentan como uno.
     pub(super) fn vigilar_carpeta(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto_mut(id) else {
             return;
@@ -543,8 +502,6 @@ impl Panel {
         p._vigia = Some((vigia, tarea));
     }
 
-    /// Cambiaron archivos de la carpeta: reinicia el proceso, o lo vuelve a
-    /// arrancar si se había caído (al arreglar un error de compilación, por ejemplo).
     fn al_cambiar_archivos(
         &mut self,
         id: usize,
@@ -585,7 +542,6 @@ impl Panel {
             return;
         };
         let (primera_nueva, base_antes) = (p.registro.fin(), p.registro.base());
-        // Lo que se ve de un proyecto aunque no esté elegido (la barra lateral y la paleta).
         let resumen = |p: &Proyecto| {
             (
                 p.sin_leer,
@@ -611,7 +567,6 @@ impl Panel {
                         p.url = diagnostico::extraer_url(&texto);
                     }
                     if p.puerto_ocupado.is_none() {
-                        // Si el aviso no dice cuál (Python, Django), se deduce del proyecto.
                         p.puerto_ocupado = diagnostico::puerto_ocupado(&texto)
                             .map(|puerto| puerto.or_else(|| p.puerto_esperado()));
                         if let Some(Some(puerto)) = p.puerto_ocupado {
@@ -650,7 +605,6 @@ impl Panel {
                 Evento::Termino(fin) => termino = Some(fin),
             }
         }
-        // Si en el mismo lote terminó, ya no hace falta darlo por listo.
         let se_dio_por_listo = termino.is_none() && listo.is_some();
         if se_dio_por_listo && let Some(linea) = dar_por_listo(p, listo) {
             p.registro.agregar(linea, TipoLinea::Sistema);
@@ -666,24 +620,17 @@ impl Panel {
             self.avanzar_grupos(cx);
         }
         if self.seleccionado == Some(id) {
-            // También las líneas que agregó `al_terminar`.
             self.al_crecer_registro(id, primera_nueva, base_antes);
         } else if !cambio_visible && self.paleta.is_none() {
-            // Salida de un proyecto que no está a la vista: no hay nada que redibujar.
             return;
         }
         cx.notify();
     }
 
-    /// Tras agregar líneas al registro del proyecto `id` (las que empiezan en
-    /// `primera_nueva`; `base_antes` era su base): si está a la vista, quita de la
-    /// búsqueda y de la selección lo que se descartó, busca en lo nuevo y baja
-    /// al final.
     fn al_crecer_registro(&mut self, id: usize, primera_nueva: usize, base_antes: usize) {
         if self.seleccionado != Some(id) {
             return;
         }
-        // `self.proyectos` directo, para poder cambiar la búsqueda a la vez.
         let Some(p) = self.proyectos.iter().find(|p| p.id == id) else {
             return;
         };
@@ -704,8 +651,6 @@ impl Panel {
         self.bajar_al_final();
     }
 
-    /// Agrega un aviso de Executor al registro del proyecto, al día con la
-    /// búsqueda si está a la vista.
     pub(super) fn linea_de_sistema(&mut self, id: usize, texto: String) {
         let Some(p) = self.proyecto_mut(id) else {
             return;
@@ -715,7 +660,6 @@ impl Panel {
         self.al_crecer_registro(id, primera_nueva, base_antes);
     }
 
-    /// Cancela el reinicio automático pendiente y lo dice en el registro.
     pub(super) fn cancelar_reintento(&mut self, id: usize) {
         if let Some(p) = self.proyecto_mut(id) {
             p.cancelar_reintento();
@@ -730,8 +674,6 @@ impl Panel {
         }
     }
 
-    /// Busca en segundo plano quién tiene el puerto (recorre los descriptores de
-    /// todos los procesos) y lo anota si no es el propio proyecto.
     fn buscar_dueno_puerto(&mut self, id: usize, puerto: u16, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let dueno = cx
@@ -742,7 +684,6 @@ impl Panel {
                 let Some(p) = this.proyecto_mut(id) else {
                     return;
                 };
-                // Si mientras tanto se volvió a ejecutar, el aviso ya no vale.
                 if p.puerto_ocupado != Some(Some(puerto)) {
                     return;
                 }
@@ -801,7 +742,6 @@ impl Panel {
             ),
         };
         p.registro.agregar(mensaje, TipoLinea::Sistema);
-        // Guardado en disco, para verlo la próxima vez que se abra Executor.
         let (ruta, clave, historial) = (p.ruta.clone(), p.clave.clone(), p.para_historial());
         cx.background_executor()
             .spawn(async move {
@@ -811,7 +751,6 @@ impl Panel {
         let fallo = !pedido && fin != Fin::Codigo(0);
         let reiniciar = std::mem::take(&mut p.reiniciar);
 
-        // Reinicio automático con espera creciente si se cae varias veces seguidas.
         let mut espera = None;
         if fallo && p.reinicio_automatico && !reiniciar {
             if duro >= VIDA_ESTABLE {
@@ -857,7 +796,6 @@ impl Panel {
             }));
         }
 
-        // Si no va a volver a arrancar, el enlace público ya no lleva a nada.
         let vuelve = reiniciar || espera.is_some();
 
         if fallo && notificar {
@@ -896,7 +834,6 @@ impl Panel {
             self.cerrar_tunel(id, cx);
         }
         if reiniciar {
-            // Fuera de esta tarea, que es la que está terminando.
             cx.spawn(async move |this, cx| {
                 this.update(cx, |this, cx| this.lanzar(id, cx)).ok();
             })
@@ -907,7 +844,6 @@ impl Panel {
     }
 
     pub(super) fn detener(&mut self, id: usize, cx: &mut Context<Self>) {
-        // Si espera a sus dependencias, deja de esperar: no hay proceso que detener.
         if self.cancelar_cadena(id) {
             cx.notify();
             return;
@@ -915,8 +851,6 @@ impl Panel {
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
-        // Detenerlo a mano (no para reiniciar) deja de vigilar su carpeta y
-        // cierra su enlace público.
         let a_mano = !p.reiniciar;
         if a_mano {
             p._vigia = None;
@@ -979,9 +913,6 @@ impl Panel {
         }
     }
 
-    /// Vuelve a arrancar el proyecto en el siguiente puerto libre, en vez del que
-    /// está ocupado: con `PORT` y, si la herramienta no lo lee, con su opción
-    /// (ver [`puerto::cambiar`]). Vale para esta sesión de Executor.
     pub(super) fn usar_otro_puerto(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto(id) else {
             return;
@@ -991,7 +922,6 @@ impl Panel {
         else {
             return;
         };
-        // Si ya usaba otro y también está ocupado, se sigue contando el original.
         let original = p
             .otro_puerto
             .as_ref()
@@ -1039,7 +969,6 @@ impl Panel {
         .detach();
     }
 
-    /// Deja de usar el otro puerto y, si está en marcha, lo reinicia en el suyo.
     pub(super) fn volver_al_puerto(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto_mut(id) else {
             return;
@@ -1055,8 +984,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Cierra el proceso que tiene ocupado el puerto y, cuando se libera, vuelve
-    /// a arrancar el proyecto. Si el dueño es otro proyecto de Executor, lo detiene.
     pub(super) fn liberar_puerto(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto(id) else {
             return;
@@ -1064,8 +991,6 @@ impl Panel {
         let (Some(Some(puerto)), Some(visto)) = (p.puerto_ocupado, p.dueno_puerto.clone()) else {
             return;
         };
-        // Se vuelve a mirar, porque el pid pudo cambiar de dueño desde que se
-        // avisó; en segundo plano, porque recorre todos los procesos.
         cx.spawn(async move |this, cx| {
             let (dueno, en_uso) = cx
                 .background_executor()
@@ -1083,8 +1008,6 @@ impl Panel {
         .detach();
     }
 
-    /// Sigue con [`Self::liberar_puerto`] tras volver a mirar quién tiene el
-    /// puerto: `dueno` es el mismo que se avisó, si todavía lo tiene.
     fn cerrar_dueno_puerto(
         &mut self,
         id: usize,
@@ -1166,7 +1089,6 @@ impl Panel {
         .detach();
     }
 
-    /// Manda lo escrito en el campo de entrada al proceso del proyecto a la vista.
     pub(super) fn enviar_entrada(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let texto = self.campo_entrada.read(cx).texto().to_string();
         let Some(id) = self.seleccionado else {
@@ -1212,7 +1134,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// ↑ ↓ en el campo de entrada: recorre lo que ya se envió.
     pub(super) fn recorrer_historial(&mut self, paso: isize, cx: &mut Context<Self>) {
         let Some(total) = self
             .actual()
@@ -1239,8 +1160,6 @@ impl Panel {
     }
 }
 
-/// Pasa de «Iniciando» a «Ejecutando». Si se sabe por qué (`motivo`), anota
-/// cuánto tardó y devuelve la línea para el registro.
 fn dar_por_listo(p: &mut Proyecto, motivo: Option<Motivo>) -> Option<String> {
     p.estado = Estado::Ejecutando;
     let motivo = motivo?;
@@ -1266,17 +1185,13 @@ fn dar_por_listo(p: &mut Proyecto, motivo: Option<Motivo>) -> Option<String> {
     })
 }
 
-/// Lo que contestó la sonda de salud de un proyecto en una vuelta del pulso.
 struct Sonda {
     id: usize,
     url: String,
-    /// Si el proyecto estaba arrancando (la sonda decide cuándo está listo).
     arrancando: bool,
     codigo: Option<u16>,
 }
 
-/// ¿Lleva [`ESPERA_SIN_SENAL`] en marcha y [`SILENCIO`] sin escribir, o ya
-/// [`TOPE_SIN_SENAL`]?
 fn sin_senal(
     inicio: Option<Instant>,
     ultima_salida: Option<Instant>,
@@ -1310,14 +1225,10 @@ mod tests {
     fn sin_senal_espera_silencio_o_el_tope() {
         let ahora = Instant::now() + Duration::from_secs(60);
         let hace = |s| Some(ahora - Duration::from_secs(s));
-        // Recién arrancado: todavía no.
         assert!(!sin_senal_t(hace(5), None, ahora));
-        // Pasada la espera y callado (o sin haber escrito nunca): sí.
         assert!(sin_senal_t(hace(12), hace(4), ahora));
         assert!(sin_senal_t(hace(12), None, ahora));
-        // Pasada la espera, pero sigue escribiendo: aún no…
         assert!(!sin_senal_t(hace(12), hace(1), ahora));
-        // …salvo que llegue al tope.
         assert!(sin_senal_t(hace(31), hace(1), ahora));
         assert!(!sin_senal_t(None, None, ahora));
     }

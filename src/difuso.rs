@@ -1,18 +1,11 @@
-//! Búsqueda aproximada para la paleta de comandos: «ejtw» encuentra «Ejecutar
-//! tienda-web». No distingue mayúsculas ni tildes, y premia las letras seguidas y
-//! las que empiezan palabra.
-
 use std::ops::Range;
 
-/// Qué tan bien encaja un texto con la consulta y qué letras coinciden.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Coincidencia {
     pub puntos: i32,
-    /// Rangos de bytes del texto que coinciden, para resaltarlos.
     pub rangos: Vec<Range<usize>>,
 }
 
-/// Letra en minúscula y sin tilde, para comparar.
 fn plegar(c: char) -> char {
     let c = c.to_lowercase().next().unwrap_or(c);
     match c {
@@ -26,9 +19,6 @@ fn plegar(c: char) -> char {
     }
 }
 
-/// Puntúa `texto` contra `consulta`. Cada palabra de la consulta tiene que
-/// aparecer, en orden de letras, en algún sitio del texto; una consulta vacía
-/// encaja con todo.
 pub fn puntuar(consulta: &str, texto: &str) -> Option<Coincidencia> {
     let letras: Vec<(usize, char, char)> = texto
         .char_indices()
@@ -49,7 +39,6 @@ pub fn puntuar(consulta: &str, texto: &str) -> Option<Coincidencia> {
     }
     total.rangos.sort_by_key(|r| r.start);
     total.rangos.dedup();
-    // Junta los rangos contiguos.
     let mut juntos: Vec<Range<usize>> = Vec::new();
     for r in total.rangos {
         match juntos.last_mut() {
@@ -70,8 +59,6 @@ fn empieza_palabra(letras: &[(usize, char, char)], k: usize) -> bool {
     !antes.is_alphanumeric() || (antes.is_lowercase() && ahora.is_uppercase())
 }
 
-/// Busca las letras de `palabra` en orden. Prueba a empezar en cada aparición
-/// de la primera letra y se queda con la que más puntos da.
 fn puntuar_palabra(palabra: &[char], letras: &[(usize, char, char)]) -> Option<(i32, Vec<usize>)> {
     let primera = *palabra.first()?;
     let mut mejor: Option<(i32, Vec<usize>)> = None;
@@ -79,7 +66,6 @@ fn puntuar_palabra(palabra: &[char], letras: &[(usize, char, char)]) -> Option<(
         let mut posiciones = vec![inicio];
         let mut k = inicio + 1;
         for &c in &palabra[1..] {
-            // Prefiere seguir pegado; si no, la próxima que empiece palabra; si no, la próxima.
             let siguiente = if letras.get(k).is_some_and(|l| l.2 == c) {
                 Some(k)
             } else {
@@ -123,7 +109,6 @@ fn puntos_de(posiciones: &[usize], letras: &[(usize, char, char)]) -> i32 {
             }
         }
     }
-    // Mejor cuanto antes empieza.
     puntos - (posiciones[0] as i32).min(10)
 }
 

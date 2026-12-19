@@ -1,15 +1,9 @@
-//! Una petición GET mínima para las sondas de salud: solo `http://` (lo que
-//! sirve un proyecto en desarrollo), sin dependencias. Basta con leer la línea
-//! de estado de la respuesta.
-
 use std::{
     io::{BufRead, BufReader, Write},
     net::{TcpStream, ToSocketAddrs},
     time::Duration,
 };
 
-/// El código de estado con que contesta `url`, o `None` si no es `http://`, no
-/// se puede conectar o no contesta antes de `limite`.
 pub fn estado(url: &str, limite: Duration) -> Option<u16> {
     let resto = url.trim().strip_prefix("http://")?;
     let (anfitrion, ruta) = match resto.find(['/', '?']) {
@@ -23,33 +17,27 @@ pub fn estado(url: &str, limite: Duration) -> Option<u16> {
         ruta.to_string()
     };
     let (host, puerto) = separar(anfitrion)?;
-    // `localhost` puede ser ::1 y 127.0.0.1: vale el primero que conteste.
     let mut conexion = (host, puerto)
         .to_socket_addrs()
         .ok()?
         .find_map(|direccion| TcpStream::connect_timeout(&direccion, limite).ok())?;
     conexion.set_read_timeout(Some(limite)).ok()?;
     conexion.set_write_timeout(Some(limite)).ok()?;
-    // De una vez: un servidor que lee una sola vez tiene así el pedido entero.
     let pedido = format!(
         "GET {ruta} HTTP/1.1\r\nHost: {anfitrion}\r\nUser-Agent: executor\r\nAccept: */*\r\nConnection: close\r\n\r\n"
     );
     conexion.write_all(pedido.as_bytes()).ok()?;
     let mut linea = String::new();
     BufReader::new(conexion).read_line(&mut linea).ok()?;
-    // `HTTP/1.1 200 OK`
     let mut partes = linea.split_whitespace();
     partes.next().filter(|v| v.starts_with("HTTP/"))?;
     partes.next()?.parse().ok()
 }
 
-/// ¿Cuenta como sano? Como las sondas de Kubernetes: de 200 a 399.
 pub fn sano(estado: u16) -> bool {
     (200..400).contains(&estado)
 }
 
-/// `localhost:3000` → (`localhost`, 3000); `[::1]:8080` → (`::1`, 8080); sin
-/// puerto, el 80.
 fn separar(anfitrion: &str) -> Option<(&str, u16)> {
     if let Some(resto) = anfitrion.strip_prefix('[') {
         let (host, tras) = resto.split_once(']')?;
@@ -71,7 +59,6 @@ mod tests {
 
     use super::*;
 
-    /// Un servidor de una sola respuesta; devuelve su puerto y lo que le pidieron.
     fn servidor(respuesta: &'static str) -> (u16, thread::JoinHandle<String>) {
         let oyente = TcpListener::bind("127.0.0.1:0").unwrap();
         let puerto = oyente.local_addr().unwrap().port();

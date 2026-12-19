@@ -1,7 +1,3 @@
-//! Variables de entorno escritas a mano en los ajustes de un proyecto.
-
-/// Lee `CLAVE=valor` separadas por espacios, con comillas simples o dobles para
-/// valores con espacios. Devuelve las variables válidas y las piezas que no lo son.
 pub fn leer_entorno(texto: &str) -> (Vec<(String, String)>, Vec<String>) {
     let mut variables = Vec::new();
     let mut invalidas = Vec::new();
@@ -24,10 +20,6 @@ pub(super) fn clave_valida(clave: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// ¿La barra invertida escapa a `siguiente`? Entre comillas simples, nunca.
-/// En Windows es el separador de las rutas (`RUTA=C:\tools`): solo escapa
-/// comillas y espacios. En Linux, como en un shell: fuera de comillas, todo;
-/// entre comillas dobles, solo `"`, `\`, `$` y `` ` ``.
 fn escapa(comilla: Option<char>, siguiente: Option<char>) -> bool {
     let Some(s) = siguiente else {
         return false;

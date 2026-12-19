@@ -1,7 +1,3 @@
-//! El enlace público de un proyecto (ver [`crate::tunel`]): abrirlo, leer su
-//! salida hasta que da la URL, copiarla y cerrarlo. Sigue abierto mientras el
-//! proyecto se reinicia (la URL no cambia) y se cierra cuando se detiene.
-
 use std::collections::VecDeque;
 
 use futures::StreamExt;
@@ -14,12 +10,9 @@ use crate::{
     tr, tunel,
 };
 
-/// Líneas de la salida del túnel que se guardan para contar por qué falló.
 const ULTIMAS: usize = 8;
 
 impl Panel {
-    /// El puerto local del proyecto, si ya se sabe: el de su URL o el primero
-    /// en que escucha.
     fn puerto_para_compartir(p: &Proyecto) -> Option<u16> {
         let de_la_url = p.url.as_deref().and_then(|url| {
             let host = url.split("://").nth(1)?.split('/').next()?;
@@ -28,8 +21,6 @@ impl Panel {
         de_la_url.or_else(|| p.medidas.puertos.first().copied())
     }
 
-    /// ¿Se puede abrir un enlace público ahora? Hace falta que esté en marcha y
-    /// saber en qué puerto escucha.
     pub(super) fn se_puede_compartir(p: &Proyecto) -> bool {
         p.corriendo() && p.tunel.is_none() && Self::puerto_para_compartir(p).is_some()
     }
@@ -97,7 +88,6 @@ impl Panel {
         let Some(p) = self.proyecto_mut(id) else {
             return;
         };
-        // Un túnel que ya se cerró (o al que reemplazó otro) no cuenta.
         let Some(tunel) = p.tunel.as_mut().filter(|t| t.pgid == pgid) else {
             return;
         };
@@ -139,7 +129,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// El túnel terminó sin que se cerrara desde Executor: se cuenta por qué.
     fn tunel_terminado(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(tunel) = self.proyecto_mut(id).and_then(|p| p.tunel.take()) else {
             return;
@@ -192,7 +181,6 @@ impl Panel {
         }
     }
 
-    /// Cierra el enlace público del proyecto, si tiene uno.
     pub(super) fn cerrar_tunel(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(tunel) = self.proyecto_mut(id).and_then(|p| p.tunel.take()) else {
             return;

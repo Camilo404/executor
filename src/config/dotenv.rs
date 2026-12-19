@@ -1,16 +1,11 @@
-//! Los archivos `.env` de la carpeta de un proyecto: cuáles hay y qué
-//! variables traen. Se aplican solo los que se eligen en los ajustes.
-
 use std::{fs, path::Path};
 
 use super::entorno::clave_valida;
 
-/// Sufijos de archivos que son plantillas o secretos cifrados, no variables.
 const NO_SON_ENTORNO: &[&str] = &[
     "example", "sample", "template", "dist", "schema", "vault", "keys", "swp", "bak",
 ];
 
-/// ¿`nombre` es un archivo de variables: `.env`, `.env.local`, `.env.development`…?
 pub fn es_archivo_entorno(nombre: &str) -> bool {
     let Some(resto) = nombre.strip_prefix(".env") else {
         return false;
@@ -18,7 +13,6 @@ pub fn es_archivo_entorno(nombre: &str) -> bool {
     if resto.is_empty() {
         return true;
     }
-    // `.envrc` (direnv) es un script, no una lista de variables.
     let Some(sufijo) = resto.strip_prefix('.') else {
         return false;
     };
@@ -27,7 +21,6 @@ pub fn es_archivo_entorno(nombre: &str) -> bool {
         && !sufijo.split('.').any(|s| NO_SON_ENTORNO.contains(&s))
 }
 
-/// Los archivos de variables de `dir`, en el orden en que se aplican.
 pub fn archivos_en(dir: &Path) -> Vec<String> {
     let Ok(entradas) = fs::read_dir(dir) else {
         return Vec::new();
@@ -42,8 +35,6 @@ pub fn archivos_en(dir: &Path) -> Vec<String> {
     nombres
 }
 
-/// Ordena como Vite y Next: `.env` < `.env.local` < `.env.<modo>` <
-/// `.env.<modo>.local`. Los de después pisan a los de antes.
 pub fn ordenar(nombres: &mut [String]) {
     nombres.sort_by_cached_key(|n| {
         let partes: Vec<&str> = n.split('.').skip(2).collect();
@@ -53,8 +44,6 @@ pub fn ordenar(nombres: &mut [String]) {
     });
 }
 
-/// Lee las variables de los archivos `nombres` de `dir`, en su orden. Devuelve
-/// también los que no se pudieron leer, con el motivo.
 pub fn cargar(dir: &Path, nombres: &[String]) -> (Vec<(String, String)>, Vec<String>) {
     let mut ordenados: Vec<String> = nombres
         .iter()
@@ -77,7 +66,6 @@ pub fn cargar(dir: &Path, nombres: &[String]) -> (Vec<(String, String)>, Vec<Str
     (variables, fallos)
 }
 
-/// Agrega la variable o, si ya estaba, cambia su valor (sin moverla).
 pub fn poner(variables: &mut Vec<(String, String)>, clave: String, valor: String) {
     match variables.iter_mut().find(|(k, _)| *k == clave) {
         Some(v) => v.1 = valor,
@@ -85,9 +73,6 @@ pub fn poner(variables: &mut Vec<(String, String)>, clave: String, valor: String
     }
 }
 
-/// Lee un archivo `.env`: `CLAVE=valor` por línea, con `export` delante o no,
-/// comentarios con `#`, y valores entre comillas que pueden ocupar varias
-/// líneas. Entre comillas dobles, `\n` es un salto de línea. No expande `${VAR}`.
 pub fn leer(texto: &str) -> Vec<(String, String)> {
     let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto);
     let mut variables = Vec::new();
@@ -118,7 +103,6 @@ pub fn leer(texto: &str) -> Vec<(String, String)> {
     variables
 }
 
-/// Un valor sin comillas termina donde empieza un comentario (` #`).
 fn sin_comentario(valor: &str) -> &str {
     valor
         .char_indices()
@@ -126,8 +110,6 @@ fn sin_comentario(valor: &str) -> &str {
         .map_or(valor, |(i, _)| &valor[..i])
 }
 
-/// El valor que empieza tras la comilla `comilla`, hasta la que lo cierra,
-/// aunque esté en otra línea. Si no se cierra, hasta el final del archivo.
 fn entre_comillas<'a>(
     inicio: &'a str,
     comilla: char,
@@ -156,7 +138,6 @@ fn entre_comillas<'a>(
     }
 }
 
-/// Posición de la comilla que cierra; entre dobles, sin contar las escapadas.
 fn cierre(texto: &str, comilla: char) -> Option<usize> {
     let mut escapada = false;
     for (i, c) in texto.char_indices() {
@@ -171,7 +152,6 @@ fn cierre(texto: &str, comilla: char) -> Option<usize> {
     None
 }
 
-/// `\n`, `\r`, `\t`, `\"` y `\\`; cualquier otra barra se queda como está.
 fn desescapar(texto: &str) -> String {
     let mut limpio = String::with_capacity(texto.len());
     let mut chars = texto.chars().peekable();

@@ -1,7 +1,3 @@
-//! La ventana «Puertos en uso»: todo lo que escucha en la máquina, quién lo
-//! tiene, a qué proyecto de Executor pertenece o a cuál bloquea, y cómo
-//! cerrarlo. Se repasa cada 2 s mientras está abierta.
-
 use std::time::Duration;
 
 use gpui::{Context, Task};
@@ -9,7 +5,6 @@ use gpui::{Context, Task};
 use super::{Panel, modelo::*};
 use crate::{sistema, tr};
 
-/// Cada cuánto se vuelve a mirar mientras la ventana está abierta.
 const REPASO: Duration = Duration::from_secs(2);
 
 impl Panel {
@@ -26,7 +21,6 @@ impl Panel {
     }
 
     pub(super) fn cerrar_puertos(&mut self, cx: &mut Context<Self>) {
-        // Al soltar el mapa se suelta su tarea, y con ella el repaso.
         self.puertos = None;
         cx.notify();
     }
@@ -54,15 +48,12 @@ impl Panel {
         })
     }
 
-    /// Vuelve a mirar ya, sin esperar al repaso (tras cerrar algo).
     fn repasar_puertos_ya(&mut self, cx: &mut Context<Self>) {
         if let Some(mapa) = &mut self.puertos {
             mapa._repaso = Self::repasar_puertos(cx);
         }
     }
 
-    /// Cierra el proceso que escucha en `puerto`. Si es de un proyecto de
-    /// Executor, lo detiene; si no, el primer clic pide confirmación.
     pub(super) fn cerrar_puerto(&mut self, escucha: &sistema::Escucha, cx: &mut Context<Self>) {
         let Some(dueno) = &escucha.dueno else {
             return;
@@ -98,8 +89,6 @@ impl Panel {
         self.repasar_puertos_ya(cx);
     }
 
-    /// Lo que se sabe de un puerto desde Executor: el proyecto que escucha en
-    /// él y los que no pudieron arrancar porque está ocupado.
     pub(super) fn puerto_en_executor(
         &self,
         escucha: &sistema::Escucha,

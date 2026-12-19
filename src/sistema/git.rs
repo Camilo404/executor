@@ -1,8 +1,3 @@
-//! En qué rama está la carpeta de un proyecto, cuántos cambios tiene sin
-//! confirmar y cómo va frente a su rama del remoto; cambiar de rama, buscar
-//! cambios en el remoto (fetch) y traerlos (pull). La rama se lee de
-//! `.git/HEAD` (barato); lo demás, con `git`.
-
 use std::{
     fs,
     io::Read,
@@ -12,9 +7,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// La carpeta `.git` del repositorio que contiene `dir` (subiendo por sus
-/// padres, para los proyectos dentro de un monorepo). En un worktree o un
-/// submódulo, `.git` es un archivo con `gitdir: <ruta>`.
 fn carpeta_git(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().find_map(|d| {
         let git = d.join(".git");
@@ -27,8 +19,6 @@ fn carpeta_git(dir: &Path) -> Option<PathBuf> {
     })
 }
 
-/// La rama actual, o los primeros 7 caracteres del commit si está suelta
-/// (detached HEAD). `None` si la carpeta no está en un repositorio.
 pub fn rama(dir: &Path) -> Option<String> {
     let head = fs::read_to_string(carpeta_git(dir)?.join("HEAD")).ok()?;
     rama_de_head(&head)
@@ -53,8 +43,6 @@ fn rama_de_head(head: &str) -> Option<String> {
     }
 }
 
-/// La rama frente a la suya del remoto (`origin/main`): commits que tiene el
-/// remoto y aquí no (por traer) y al revés (por subir), según el último fetch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sincronia {
     pub remota: String,
@@ -62,17 +50,12 @@ pub struct Sincronia {
     pub por_subir: usize,
 }
 
-/// Lo que dice `git status` de la carpeta.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Estado {
-    /// Archivos con cambios sin confirmar (nuevos incluidos), solo dentro de
-    /// la carpeta, para no contar los del resto del monorepo.
     pub cambios: usize,
-    /// `None` si la rama no sigue a ninguna del remoto.
     pub sincronia: Option<Sincronia>,
 }
 
-/// Lee `git status --porcelain=v2 --branch`.
 fn interpretar_estado(texto: &str) -> Estado {
     let mut estado = Estado::default();
     let (mut remota, mut ab) = (None, None);
@@ -80,7 +63,6 @@ fn interpretar_estado(texto: &str) -> Estado {
         if let Some(r) = linea.strip_prefix("# branch.upstream ") {
             remota = Some(r.trim().to_string());
         } else if let Some(cuentas) = linea.strip_prefix("# branch.ab ") {
-            // `+1 -2`: uno por subir, dos por traer.
             let mut partes = cuentas.split_whitespace();
             let subir = partes
                 .next()
@@ -104,13 +86,11 @@ fn interpretar_estado(texto: &str) -> Estado {
     estado
 }
 
-/// Cambios sin confirmar y sincronía con el remoto. `None` si git no está o falla.
 pub fn estado(dir: &Path) -> Option<Estado> {
     let mut comando = Command::new("git");
     comando
         .args(["status", "--porcelain=v2", "--branch", "--", "."])
         .current_dir(dir)
-        // Que mirar no bloquee el índice mientras el usuario hace commit.
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
         .stderr(Stdio::null());
@@ -126,7 +106,6 @@ pub fn estado(dir: &Path) -> Option<Estado> {
         .then(|| interpretar_estado(&String::from_utf8_lossy(&salida.stdout)))
 }
 
-/// Un `git` en `dir`, sin ventana de consola en Windows.
 fn git(dir: &Path, args: &[&str]) -> Command {
     let mut comando = Command::new("git");
     comando.args(args).current_dir(dir).stdin(Stdio::null());
@@ -138,23 +117,16 @@ fn git(dir: &Path, args: &[&str]) -> Command {
     comando
 }
 
-/// Una rama a la que se puede cambiar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rama {
-    /// Como se escribe en `git switch`: `main`, `feature/x`.
     pub nombre: String,
-    /// Solo existe en un remoto (`origin/x`): cambiar a ella crea la local.
     pub remoto: Option<String>,
     pub actual: bool,
-    /// Fecha del último commit, en segundos desde 1970.
     pub fecha: u64,
 }
 
 const FORMATO_RAMAS: &str = "%(HEAD)%09%(refname)%09%(committerdate:unix)";
 
-/// Lee la salida de `git for-each-ref` con [`FORMATO_RAMAS`]: la actual
-/// primero, luego las locales y al final las remotas que no tienen copia
-/// local, cada grupo de la más reciente a la más vieja.
 fn interpretar_ramas(texto: &str) -> Vec<Rama> {
     let mut locales = Vec::new();
     let mut remotas: Vec<Rama> = Vec::new();
@@ -192,7 +164,6 @@ fn interpretar_ramas(texto: &str) -> Vec<Rama> {
     locales
 }
 
-/// Las ramas del repositorio de `dir`.
 pub fn ramas(dir: &Path) -> Result<Vec<Rama>, String> {
     let salida = git(
         dir,
@@ -211,10 +182,7 @@ pub fn ramas(dir: &Path) -> Result<Vec<Rama>, String> {
     Ok(interpretar_ramas(&String::from_utf8_lossy(&salida.stdout)))
 }
 
-/// Cambia a la rama `nombre` (con `crear`, la crea desde la actual). Si git se
-/// niega (cambios que chocan, un nombre que no vale), devuelve su motivo.
 pub fn cambiar(dir: &Path, nombre: &str, crear: bool) -> Result<(), String> {
-    // Un nombre que empiece con `-` se leería como una opción de git.
     if nombre.is_empty() || nombre.starts_with('-') {
         return Err(format!("«{nombre}» no es un nombre de rama válido"));
     }
@@ -231,8 +199,6 @@ pub fn cambiar(dir: &Path, nombre: &str, crear: bool) -> Result<(), String> {
     }
 }
 
-/// Corre `git` sin que pueda quedarse esperando una contraseña: sin terminal
-/// para preguntar y, si pasa de `limite`, se corta. Devuelve su stderr si falla.
 fn git_con_limite(dir: &Path, args: &[&str], limite: Duration) -> Result<(), String> {
     let mut hijo = git(dir, args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -271,7 +237,6 @@ fn git_con_limite(dir: &Path, args: &[&str], limite: Duration) -> Result<(), Str
     }
 }
 
-/// Busca cambios en el remoto (`git fetch`), para saber qué hay por traer.
 pub fn buscar(dir: &Path) -> Result<(), String> {
     git_con_limite(
         dir,
@@ -280,17 +245,13 @@ pub fn buscar(dir: &Path) -> Result<(), String> {
     )
 }
 
-/// Lo que trajo un pull.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Traido {
     pub commits: usize,
-    /// Los archivos que cambiaron, como los da git (relativos a la raíz del repositorio).
     pub archivos: Vec<String>,
 }
 
 impl Traido {
-    /// Los archivos de dependencias que cambiaron (lockfiles, manifiestos):
-    /// habrá que instalarlas antes de reiniciar.
     pub fn dependencias(&self) -> Vec<&str> {
         const ARCHIVOS: &[&str] = &[
             "package.json",
@@ -325,8 +286,6 @@ impl Traido {
     }
 }
 
-/// Trae los cambios de la rama del remoto, solo si se puede avanzar sin
-/// fusionar (`--ff-only`): nunca crea un commit de fusión ni deja conflictos.
 pub fn traer(dir: &Path) -> Result<Traido, String> {
     let cabeza = || -> Option<String> {
         let salida = git(dir, &["rev-parse", "HEAD"]).output().ok()?;
@@ -365,8 +324,6 @@ pub fn traer(dir: &Path) -> Result<Traido, String> {
     })
 }
 
-/// El motivo de un fetch o un pull que falló, en palabras claras para los
-/// casos de siempre; si no, lo que dijo git.
 fn motivo_remoto(stderr: &[u8]) -> String {
     let texto = String::from_utf8_lossy(stderr).to_lowercase();
     let es = |frases: &[&str]| frases.iter().any(|f| texto.contains(f));
@@ -414,7 +371,6 @@ fn motivo_remoto(stderr: &[u8]) -> String {
     }
 }
 
-/// Lo que dice git al fallar, sin los consejos (`hint:`) ni las listas de archivos.
 fn motivo(stderr: &[u8]) -> String {
     let texto = String::from_utf8_lossy(stderr);
     let lineas: Vec<&str> = texto
@@ -533,7 +489,6 @@ mod tests {
                 .map(|o| o.status.success());
             ok.unwrap_or(false)
         };
-        // Sin git instalado no hay nada que probar.
         if !correr(&["init", "-q", "-b", "main"]) {
             return;
         }
@@ -565,7 +520,7 @@ mod tests {
         };
         let raiz = dir.path();
         if !correr(raiz, &["init", "-q", "--bare", "-b", "main", "remoto.git"]) {
-            return; // sin git no hay nada que probar
+            return;
         }
         let (aqui, otro) = (raiz.join("aqui"), raiz.join("otro"));
         assert!(correr(raiz, &["clone", "-q", "remoto.git", "aqui"]));
@@ -590,7 +545,6 @@ mod tests {
         assert_eq!(traido.dependencias(), ["Cargo.lock"]);
         assert_eq!(traer(&aqui).unwrap(), Traido::default());
 
-        // Las dos ramas con commits propios: no avanza y lo explica.
         fs::write(otro.join("b.txt"), "remoto").unwrap();
         assert!(correr(&otro, &["add", "."]));
         assert!(correr(&otro, &["commit", "-q", "-m", "tres"]));

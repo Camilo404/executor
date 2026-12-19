@@ -1,14 +1,9 @@
-//! Python: Django, FastAPI, Flask, Streamlit, scripts de `pyproject` y pytest,
-//! con `uv`, `poetry` o el entorno virtual.
-
 use std::path::Path;
 
 use super::{Deteccion, PYTHON, hay_programa, leer_texto, ruta_shell};
 
-/// Dónde deja los programas un entorno virtual.
 const BIN_VENV: &str = if cfg!(windows) { "Scripts" } else { "bin" };
 
-/// Las carpetas donde se suele crear el entorno virtual.
 const VENVS: [&str; 3] = [".venv", "venv", "env"];
 
 pub(super) fn python(dir: &Path, d: &mut Deteccion) {
@@ -83,22 +78,17 @@ pub(super) fn python(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// ¿Aparece `paquete` como nombre completo? `flask-cors` no cuenta como
-/// `flask`, pero `flask>=3`, `"flask"`, `fastapi[standard]` o
-/// `[tool.pytest.ini_options]` sí cuentan.
 fn menciona(texto: &str, paquete: &str) -> bool {
     texto
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .any(|palabra| palabra == paquete)
 }
 
-/// Nombres de `[project.scripts]` (o `[tool.poetry.scripts]`) de un pyproject.toml.
 fn scripts_pyproject(texto: &str) -> Vec<String> {
     let mut dentro = false;
     let mut nombres = Vec::new();
     for linea in texto.lines().map(str::trim) {
         if linea.starts_with('[') {
-            // Puede llevar un comentario detrás: `[project.scripts]  # cli`.
             let cabecera = linea.split('#').next().unwrap_or_default().trim_end();
             dentro = matches!(cabecera, "[project.scripts]" | "[tool.poetry.scripts]");
         } else if dentro
@@ -154,8 +144,6 @@ mod tests {
         prueba::{carpeta, lineas},
     };
 
-    /// Un programa del entorno virtual: el archivo que se crea y cómo se escribe
-    /// en la línea de comandos.
     fn del_venv(nombre: &str) -> (String, String) {
         if cfg!(windows) {
             (

@@ -1,16 +1,7 @@
-//! El icono de Executor en la bandeja del sistema: cuando la ventana se
-//! cierra, la app sigue ahí con sus procesos, y desde el menú se arrancan o se
-//! detienen, se vuelve a abrir la ventana o se sale del todo.
-//!
-//! En Linux es un StatusNotifierItem (Waybar, quickshell, KDE…). En los demás
-//! sistemas todavía no hay bandeja y cerrar la ventana sale como siempre.
-
-// Fuera de Linux todavía no hay icono: el dibujo y el menú esperan su turno.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use futures::channel::mpsc::UnboundedReceiver;
 
-/// Lo que se pide desde el menú de la bandeja.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pedido {
     Mostrar,
@@ -21,7 +12,6 @@ pub enum Pedido {
     Salir,
 }
 
-/// Cómo está un proyecto, para el menú y el color del icono.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Marca {
     Quieto,
@@ -32,11 +22,8 @@ pub enum Marca {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resumen {
-    /// `(id, nombre, marca)`.
     pub proyectos: Vec<(usize, String, Marca)>,
-    /// `(id, nombre, si hay algo de él en marcha)`.
     pub grupos: Vec<(usize, String, bool)>,
-    /// Textos del menú en el idioma de la interfaz.
     pub textos: Textos,
 }
 
@@ -63,22 +50,18 @@ impl Resumen {
     }
 }
 
-/// Mezcla dos colores `0xRRGGBB`: `t` = 0 da `a`, 1 da `b`.
 fn mezclar(a: u32, b: u32, t: f32) -> [u8; 3] {
     let canal = |c: u32, desplazamiento: u32| ((c >> desplazamiento) & 0xff) as f32;
     let m = |d| (canal(a, d) + (canal(b, d) - canal(a, d)) * t).round() as u8;
     [m(16), m(8), m(0)]
 }
 
-/// Distancia de `(x, y)` al segmento `a`–`b`.
 fn distancia(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
     ((x - a.0 - t * dx).powi(2) + (y - a.1 - t * dy).powi(2)).sqrt()
 }
 
-/// El logo (`>_` sobre el degradado de la app) en ARGB, de `lado` × `lado`,
-/// con un punto del color del estado abajo a la derecha.
 pub fn pixeles(lado: usize, marca: Option<Marca>) -> Vec<u8> {
     use crate::ui::color;
     let s = lado as f32 / 32.;
@@ -92,13 +75,11 @@ pub fn pixeles(lado: usize, marca: Option<Marca>) -> Vec<u8> {
     for fila in 0..lado {
         for col in 0..lado {
             let (x, y) = (col as f32 + 0.5, fila as f32 + 0.5);
-            // Cuadrado redondeado: cuánto de este píxel queda dentro (bordes suaves).
             let dx = (radio - x).max(x - (lado as f32 - radio)).max(0.);
             let dy = (radio - y).max(y - (lado as f32 - radio)).max(0.);
             let fuera = (dx * dx + dy * dy).sqrt() - radio;
             let mut alfa = (0.5 - fuera).clamp(0., 1.);
             let mut rgb = mezclar(color::ACENTO, color::ACENTO_2, (x + y) / (2. * lado as f32));
-            // `>` y `_` en blanco.
             let trazo = distancia(x, y, (8. * s, 10. * s), (14. * s, 16. * s))
                 .min(distancia(x, y, (14. * s, 16. * s), (8. * s, 22. * s)))
                 .min(distancia(x, y, (15. * s, 22. * s), (19. * s, 22. * s)));
@@ -225,7 +206,6 @@ mod linux {
     }
 }
 
-/// El icono en la bandeja mientras exista.
 pub struct Bandeja {
     #[cfg(target_os = "linux")]
     icono: ksni::blocking::Handle<linux::Icono>,
@@ -233,7 +213,6 @@ pub struct Bandeja {
 }
 
 impl Bandeja {
-    /// Cambia lo que muestra, solo si cambió algo: cada cambio viaja por D-Bus.
     pub fn mostrar(&mut self, resumen: Resumen) {
         if resumen == self.ultimo {
             return;
@@ -244,7 +223,6 @@ impl Bandeja {
     }
 }
 
-/// Pone el icono en la bandeja, si el escritorio tiene una.
 pub fn crear(resumen: Resumen) -> Option<(Bandeja, UnboundedReceiver<Pedido>)> {
     #[cfg(target_os = "linux")]
     {
@@ -279,7 +257,6 @@ mod tests {
     fn el_icono_es_argb_del_tamano_pedido() {
         let datos = pixeles(32, Some(Marca::EnMarcha));
         assert_eq!(datos.len(), 32 * 32 * 4);
-        // La esquina queda transparente y el centro, opaco.
         assert_eq!(datos[0], 0);
         let centro = (16 * 32 + 16) * 4;
         assert_eq!(datos[centro], 255);

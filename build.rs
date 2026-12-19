@@ -1,8 +1,3 @@
-//! En Windows, mete el icono en el ejecutable (`windows/executor.rc`). Hace
-//! falta un compilador de recursos (`rc.exe`, que viene con las herramientas de
-//! compilación de Visual Studio, o `llvm-rc`); al compilar desde otro sistema,
-//! el ejecutable sale sin icono.
-
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=windows/executor.rc");

@@ -1,20 +1,3 @@
-//! La ventana principal: la lista de proyectos, sus procesos y el registro.
-//!
-//! El estado vive en [`Panel`] y cada archivo agrega una parte de su lógica:
-//! - `modelo`: proyectos, su estado y su registro de salida (datos, sin dibujo).
-//! - `acciones`: atajos de teclado y a qué método llama cada uno.
-//! - `proyectos`: agregar, quitar, elegir y ordenar proyectos.
-//! - `ejecucion`: arrancar, detener y medir procesos; reinicio automático.
-//! - `ajustes`: comandos propios y ajustes de cada proyecto.
-//! - `grupos`: proyectos que se arrancan juntos y en orden.
-//! - `dependencias`: lo que arranca antes de un proyecto al ejecutarlo.
-//! - `git`: buscar cambios en el remoto y traerlos (pull).
-//! - `registro`: filtro, búsqueda, selección, copiar y exportar la salida.
-//! - `paleta`: la paleta de comandos (Ctrl K).
-//! - `puertos`: la ventana con todo lo que escucha en la máquina.
-//! - `tunel`: el enlace público de un proyecto.
-//! - `vista`: cómo se dibuja todo.
-
 mod acciones;
 mod actualizar;
 mod ajustes;
@@ -66,7 +49,6 @@ pub struct Panel {
     _aviso: Option<Task<()>>,
     foco: FocusHandle,
     seleccion: Option<Seleccion>,
-    /// Muestra «Copiado» en el botón durante un momento.
     copiado: bool,
     _copiado: Option<Task<()>>,
     filtro: Filtro,
@@ -81,37 +63,25 @@ pub struct Panel {
     campo_entorno: Entity<Campo>,
     campo_listo: Entity<Campo>,
     campo_despues: Entity<Campo>,
-    /// Los archivos `.env` de la carpeta del proyecto a la vista, con cuántas
-    /// variables trae cada uno (`None` si no se pudo leer). Se miran al abrir los ajustes.
     archivos_vistos: Vec<(String, Option<usize>)>,
     grupos: Vec<Grupo>,
     siguiente_grupo: usize,
-    /// Proyectos que esperan a sus dependencias para arrancar.
     cadenas: Vec<dependencias::Cadena>,
-    /// El grupo cuya ventana está abierta.
     editor_grupo: Option<EditorGrupo>,
     campo_grupo: Entity<Campo>,
     atajos: bool,
-    /// La ventana «Puertos en uso», si está abierta.
     puertos: Option<MapaPuertos>,
     paleta: Option<Paleta>,
     campo_paleta: Entity<Campo>,
-    /// Campo para escribirle al proceso.
     campo_entrada: Entity<Campo>,
-    /// Qué entrada del historial se está mostrando en el campo de entrada.
     posicion_historial: Option<usize>,
-    /// Número absoluto de la última línea de error a la que se saltó con F8.
     salto_error: Option<usize>,
-    /// Proyecto al que se le pidió quitar y espera la confirmación.
     confirmar_quitar: Option<usize>,
     _confirmar: Option<Task<()>>,
     ventana_activa: bool,
     memoria_total: Option<u64>,
-    /// Una versión nueva, si la hay, y en qué va su instalación.
     actualizacion: Option<Actualizacion>,
-    /// Versión que se escondió con «×»: no se vuelve a mostrar hasta que haya otra.
     actualizacion_oculta: Option<String>,
-    /// El reinicio pide un segundo clic si hay proyectos en marcha.
     confirmar_reinicio: bool,
     _confirmar_reinicio: Option<Task<()>>,
     _actualizacion: Option<Task<()>>,
@@ -119,17 +89,13 @@ pub struct Panel {
     _guardar: Option<Task<()>>,
     _pulso: Task<()>,
     _git: Task<()>,
-    /// Las órdenes que llegan desde la terminal (`executor status`…).
     _terminal: Option<Task<()>>,
     _suscripciones: Vec<Subscription>,
-    /// Las que dependen de la ventana: se rehacen cada vez que se abre.
     _ventana: Vec<Subscription>,
-    /// El icono de la bandeja, si el escritorio tiene una.
     bandeja: Option<crate::bandeja::Bandeja>,
     _bandeja: Option<Task<()>>,
 }
 
-/// Textos de ejemplo de los campos, en el idioma actual.
 struct Marcadores {
     busqueda: &'static str,
     etiqueta: &'static str,
@@ -172,7 +138,6 @@ impl Marcadores {
     }
 }
 
-/// Colores del campo de texto: cursor, selección y texto de ejemplo.
 fn colores_campo() -> (Hsla, Hsla, Hsla) {
     (
         alfa(color::ACENTO, 1.).into(),
@@ -199,10 +164,7 @@ impl Panel {
         let campo_paleta = campo(m.paleta, cx);
         let campo_entrada = campo(m.entrada, cx);
 
-        let suscripciones = vec![
-            // Al cerrar, el registro de lo que corrió en esta sesión queda en disco.
-            cx.on_release(|this: &mut Self, _| this.guardar_historiales()),
-        ];
+        let suscripciones = vec![cx.on_release(|this: &mut Self, _| this.guardar_historiales())];
 
         let panel = cx.entity().downgrade();
         cx.on_system_notification_response(move |respuesta, cx| {
@@ -309,8 +271,6 @@ impl Panel {
         panel
     }
 
-    /// Engancha el panel a una ventana (la primera o una que se vuelve a abrir
-    /// desde la bandeja): el foco, los campos de texto, la activación y el tamaño.
     pub fn conectar_ventana(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.foco, cx);
         self._ventana = vec![
@@ -345,14 +305,12 @@ impl Panel {
         cx.notify();
     }
 
-    /// Al salir: el registro de lo que corrió en esta sesión queda en disco.
     pub fn guardar_historiales(&self) {
         for p in self.proyectos.iter().filter(|p| p.corrio_en_esta_sesion()) {
             let _ = crate::historial::guardar(&p.ruta, p.clave.as_deref(), &p.para_historial());
         }
     }
 
-    /// ¿Cerrar la ventana la esconde en la bandeja (en vez de salir)?
     pub fn tiene_bandeja(&self) -> bool {
         self.bandeja.is_some()
     }
@@ -365,7 +323,6 @@ impl Panel {
         self.proyectos.iter_mut().find(|p| p.id == id)
     }
 
-    /// El proyecto cuyo proceso es el grupo `grupo`.
     fn proyecto_del_grupo(&self, grupo: Option<i32>) -> Option<&Proyecto> {
         grupo.and_then(|g| self.proyectos.iter().find(|p| p.pgid == Some(g)))
     }
@@ -396,7 +353,6 @@ impl Panel {
         }
     }
 
-    /// Cambia el idioma de la interfaz. `None` vuelve al del sistema.
     pub(super) fn elegir_idioma(&mut self, elegido: Option<Idioma>, cx: &mut Context<Self>) {
         self.preferencias.idioma = elegido;
         idioma::poner(elegido.unwrap_or_else(idioma::del_sistema));
@@ -425,7 +381,6 @@ impl Panel {
         self.guardar(cx);
     }
 
-    /// Guarda dentro de un momento, para no escribir a cada tecla.
     fn guardar_luego(&mut self, cx: &mut Context<Self>) {
         self._guardar = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -451,7 +406,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Esc cierra lo que esté abierto, de lo más reciente a lo más general.
     fn escapar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.paleta.is_some() {
             self.cerrar_paleta(window, cx);
@@ -497,7 +451,6 @@ impl Panel {
         }
     }
 
-    /// Avisa de que al abrir se cerraron procesos de una sesión anterior.
     pub fn avisar_huerfanos(&mut self, procesos: usize, cx: &mut Context<Self>) {
         if procesos == 0 {
             return;

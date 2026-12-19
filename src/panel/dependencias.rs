@@ -1,9 +1,3 @@
-//! Lo que arranca antes de un proyecto: «Arranca después de» en sus ajustes o
-//! `depends_on` en su `executor.toml`. Al ejecutarlo, sus dependencias que no
-//! están listas arrancan antes, en orden (las de cada una primero) y cada una
-//! cuando la anterior está lista, como en un grupo; mientras tanto el proyecto
-//! queda en [`Estado::EnEspera`].
-
 use std::time::Instant;
 
 use gpui::{Context, SharedString};
@@ -16,20 +10,15 @@ use super::{
 };
 use crate::{formato, tr};
 
-/// Las dependencias que faltan de un proyecto que se pidió ejecutar.
 pub(super) struct Cadena {
     pub(super) objetivo: usize,
-    /// En el orden en que arrancan.
     antes: Vec<usize>,
     paso: usize,
-    /// Si ya se lanzó la dependencia de `paso`.
     lanzado: bool,
     inicio: Instant,
 }
 
 impl Panel {
-    /// Ejecuta el proyecto como lo pide una persona o un agente: si tiene
-    /// dependencias que no están listas, las arranca antes.
     pub(super) fn ejecutar(&mut self, id: usize, cx: &mut Context<Self>) {
         let Some(p) = self.proyecto(id) else {
             return;
@@ -74,9 +63,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Las dependencias de `id` en el orden en que arrancan, las de cada una
-    /// antes que ella. Los nombres que no encuentra y los ciclos se cuentan en
-    /// su registro y se saltan.
     fn orden_de_dependencias(&mut self, id: usize) -> Vec<usize> {
         let (mut orden, mut avisos) = (Vec::new(), Vec::new());
         self.visitar(id, &mut Vec::new(), &mut orden, &mut avisos);
@@ -145,9 +131,6 @@ impl Panel {
         orden.push(id);
     }
 
-    /// Lleva adelante las cadenas: lanza la dependencia que toca, pasa a la
-    /// siguiente cuando está lista y, al final, lanza el proyecto. Se llama
-    /// con cada cambio de estado (desde [`Panel::avanzar_grupos`]).
     pub(super) fn avanzar_cadenas(&mut self, cx: &mut Context<Self>) {
         let mut i = 0;
         while i < self.cadenas.len() {
@@ -246,8 +229,6 @@ impl Panel {
         );
     }
 
-    /// Si `id` espera a sus dependencias, deja de esperar (las que ya
-    /// arrancaron siguen en marcha). Devuelve si esperaba.
     pub(super) fn cancelar_cadena(&mut self, id: usize) -> bool {
         let antes = self.cadenas.len();
         self.cadenas.retain(|c| c.objetivo != id);

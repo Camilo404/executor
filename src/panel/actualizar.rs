@@ -1,6 +1,3 @@
-//! Buscar versiones nuevas, descargarlas, instalarlas (en una terminal con
-//! pacman en Linux; sola en Windows) y reiniciar Executor para usarlas.
-
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
@@ -16,16 +13,12 @@ use crate::{
     proceso, tr,
 };
 
-/// La primera búsqueda espera un poco, para no competir con el arranque.
 const PRIMERA_BUSQUEDA: Duration = Duration::from_secs(10);
 const ENTRE_BUSQUEDAS: Duration = Duration::from_secs(6 * 60 * 60);
-/// Cuánto se espera a que la terminal termine de instalar.
 #[cfg(unix)]
 const ESPERA_TERMINAL: Duration = Duration::from_secs(15 * 60);
 
 impl Panel {
-    /// Busca sola cada pocas horas, solo si corre el binario del paquete: a
-    /// quien la ejecuta con `cargo run` no le sirve el paquete publicado.
     pub(super) fn buscar_actualizaciones_de_vez_en_cuando(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             if !actualizacion::buscar_sola() {
@@ -48,7 +41,6 @@ impl Panel {
         })
     }
 
-    /// Desde la paleta: busca ya y cuenta el resultado, sea cual sea.
     pub(super) fn buscar_actualizaciones(&mut self, cx: &mut Context<Self>) {
         self.avisar(
             t("Buscando actualizaciones…", "Looking for updates…"),
@@ -66,9 +58,6 @@ impl Panel {
         .detach();
     }
 
-    /// Lo que encontró una búsqueda. Si la hizo el usuario, se le dice siempre;
-    /// si fue automática, solo se muestra una versión nueva (los errores de red
-    /// de fondo no interesan).
     fn al_buscar(
         &mut self,
         resultado: Result<Option<Release>, String>,
@@ -78,7 +67,6 @@ impl Panel {
         match resultado {
             Ok(Some(release)) => {
                 let version = release.version.clone();
-                // Si ya se está instalando esa misma versión, no se empieza de nuevo.
                 let misma = self
                     .actualizacion
                     .as_ref()
@@ -88,7 +76,6 @@ impl Panel {
                         release,
                         estado: EstadoActualizacion::Disponible,
                     });
-                    // Lo que estaba bajando o instalando era de otra versión.
                     self._actualizacion = None;
                 }
                 if pedida {
@@ -118,7 +105,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Esconde el aviso de esta versión hasta que salga otra.
     pub(super) fn ocultar_actualizacion(&mut self, cx: &mut Context<Self>) {
         if let Some(a) = &self.actualizacion {
             self.actualizacion_oculta = Some(a.release.version.clone());
@@ -126,14 +112,12 @@ impl Panel {
         }
     }
 
-    /// Descarga el paquete y abre la terminal que lo instala.
     pub(super) fn actualizar(&mut self, cx: &mut Context<Self>) {
         let Some(a) = &mut self.actualizacion else {
             return;
         };
         match &a.estado {
             EstadoActualizacion::Descargando | EstadoActualizacion::Instalada => return,
-            // Ya descargado: solo hace falta otra terminal.
             EstadoActualizacion::Instalando(paquete) => {
                 let paquete = paquete.clone();
                 self.instalar(paquete, cx);
@@ -164,8 +148,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Abre la terminal con `sudo pacman -U` y espera a que deje la marca de
-    /// que instaló.
     #[cfg(unix)]
     fn instalar(&mut self, paquete: PathBuf, cx: &mut Context<Self>) {
         use crate::sistema;
@@ -201,8 +183,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Pone el `.exe` descargado en lugar del instalado. No hace falta
-    /// terminal ni permisos: está en la carpeta de programas del usuario.
     #[cfg(windows)]
     fn instalar(&mut self, paquete: PathBuf, cx: &mut Context<Self>) {
         let Some(a) = &mut self.actualizacion else {
@@ -241,13 +221,11 @@ impl Panel {
                 cx,
             );
         } else {
-            // Se cerró la terminal sin instalar, o pasó demasiado tiempo.
             a.estado = EstadoActualizacion::Disponible;
         }
         cx.notify();
     }
 
-    /// Deja de esperar a la terminal: la versión vuelve a estar disponible.
     pub(super) fn cancelar_actualizacion(&mut self, cx: &mut Context<Self>) {
         if let Some(a) = &mut self.actualizacion {
             a.estado = EstadoActualizacion::Disponible;
@@ -256,7 +234,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Cuántos proyectos detiene un reinicio.
     pub(super) fn en_marcha(&self) -> usize {
         self.proyectos
             .iter()
@@ -264,8 +241,6 @@ impl Panel {
             .count()
     }
 
-    /// Cierra Executor y abre la versión instalada. Si hay proyectos en
-    /// marcha, el primer clic pide confirmación: reiniciar los detiene.
     pub(super) fn reiniciar_app(&mut self, cx: &mut Context<Self>) {
         if self.en_marcha() > 0 && !self.confirmar_reinicio {
             self.confirmar_reinicio = true;
@@ -282,7 +257,6 @@ impl Panel {
         }
         self.confirmar_reinicio = false;
         self.guardar(cx);
-        // Antes de abrir la nueva: que no encuentre los puertos ocupados.
         proceso::detener_al_salir();
         let instalada = actualizacion::ruta_instalada();
         let binario = if instalada.exists() {
@@ -295,7 +269,6 @@ impl Panel {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        // Que no dependa de esta: ni su grupo de procesos ni su consola.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut nueva, 0);
         #[cfg(windows)]

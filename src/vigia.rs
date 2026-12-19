@@ -1,7 +1,3 @@
-//! Vigila la carpeta de un proyecto y avisa de los archivos que cambian, sin
-//! contar lo que generan las propias herramientas (dependencias, compilados,
-//! cachés, logs, bases de datos locales): si no, cada arranque provocaría otro.
-
 use std::path::{Component, Path, PathBuf};
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
@@ -10,7 +6,6 @@ use notify::{
     event::{AccessKind, ModifyKind},
 };
 
-/// Carpetas que nunca se vigilan, estén donde estén.
 const CARPETAS_IGNORADAS: &[&str] = &[
     ".git",
     ".hg",
@@ -55,8 +50,6 @@ const CARPETAS_IGNORADAS: &[&str] = &[
     ".vscode",
 ];
 
-/// Extensiones y finales de archivos que escriben los procesos al correr, o los
-/// editores mientras guardan.
 const FINALES_IGNORADOS: &[&str] = &[
     ".log",
     ".pid",
@@ -75,7 +68,6 @@ const FINALES_IGNORADOS: &[&str] = &[
     ".DS_Store",
 ];
 
-/// ¿Un cambio en `relativa` (dentro de la carpeta del proyecto) no cuenta?
 pub fn ignorado(relativa: &Path) -> bool {
     let partes: Vec<&str> = relativa
         .components()
@@ -88,26 +80,19 @@ pub fn ignorado(relativa: &Path) -> bool {
         return true;
     };
     let carpetas = &partes[..partes.len() - 1];
-    // También el nombre final: en Windows, un cambio dentro de `node_modules`
-    // llega además como un cambio de la carpeta `node_modules` misma.
     partes.iter().any(|c| CARPETAS_IGNORADAS.contains(c))
         || carpetas
             .windows(2)
             .any(|w| CARPETAS_IGNORADAS.contains(&format!("{}/{}", w[0], w[1]).as_str()))
         || FINALES_IGNORADOS.iter().any(|f| nombre.ends_with(f))
-        // Los editores guardan en `.#archivo`, `4913` (vim) o `archivo.rs.12345~`.
         || nombre.starts_with(".#")
         || *nombre == "4913"
 }
 
-/// Mientras exista, avisa por el canal de los archivos que cambian.
 pub struct Vigia {
     _vigilante: RecommendedWatcher,
 }
 
-/// Empieza a vigilar `dir`. Se vigila la carpeta (sin bajar) y, por separado,
-/// cada subcarpeta que no se ignora: así no se recorren `node_modules` ni
-/// `target`, que pueden tener cientos de miles de archivos.
 pub fn vigilar(dir: &Path) -> notify::Result<(Vigia, UnboundedReceiver<PathBuf>)> {
     let (tx, rx) = unbounded();
     let raiz = dir.to_path_buf();
@@ -138,7 +123,6 @@ pub fn vigilar(dir: &Path) -> notify::Result<(Vigia, UnboundedReceiver<PathBuf>)
         let ruta = entrada.path();
         let nombre = entrada.file_name();
         if ruta.is_dir() && !ignorado(&Path::new(&nombre).join("x")) {
-            // Una carpeta que no se puede vigilar (permisos) no impide el resto.
             let _ = vigilante.watch(&ruta, RecursiveMode::Recursive);
         }
     }
@@ -194,8 +178,6 @@ mod tests {
         let (_vigia, mut rx) = vigilar(dir.path()).unwrap();
         std::fs::write(dir.path().join("node_modules/x/a.js"), "1").unwrap();
         std::fs::write(dir.path().join("src/bin/otra.rs"), "fn main() {}").unwrap();
-        // Junta lo que llegue en un par de segundos: según el sistema, el
-        // archivo puede venir acompañado de avisos de sus carpetas.
         let mut rutas = Vec::new();
         for _ in 0..20 {
             std::thread::sleep(std::time::Duration::from_millis(100));

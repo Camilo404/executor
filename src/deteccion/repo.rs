@@ -1,22 +1,3 @@
-//! `executor.toml`: lo que un repositorio dice de sí mismo, para que todo el
-//! equipo herede los mismos comandos, entorno y señal de listo:
-//!
-//! ```toml
-//! ready = "5173"                     # como «Listo cuando»: auto, un puerto, un texto o una URL
-//! env_files = [".env", ".env.local"]
-//! depends_on = ["db", "migrations"]  # como «Arranca después de»: lo que arranca antes
-//!
-//! [env]
-//! PORT = 5173
-//!
-//! [[commands]]
-//! name = "dev"
-//! run = "pnpm dev --host"
-//! ```
-//!
-//! Sus comandos van primero. Lo que cada persona pone en los ajustes del
-//! proyecto manda sobre lo del archivo.
-
 use std::{collections::BTreeMap, path::Path};
 
 use serde::Deserialize;
@@ -46,19 +27,15 @@ struct ComandoRepo {
     run: String,
 }
 
-/// Lo que el archivo pone por defecto en el proyecto.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AjustesRepo {
     pub entorno: Vec<(String, String)>,
     pub archivos_entorno: Vec<String>,
     pub listo: Option<String>,
-    /// Los proyectos que arrancan antes, por nombre.
     pub despues_de: Vec<String>,
-    /// El archivo existe pero no se pudo leer: por qué.
     pub error: Option<String>,
 }
 
-/// Un valor de `[env]` como texto: `5173`, `true` y `"x"` valen igual.
 fn como_texto(valor: &toml::Value) -> Option<String> {
     match valor {
         toml::Value::String(s) => Some(s.clone()),
@@ -162,7 +139,6 @@ mod tests {
             .collect();
         assert_eq!(comandos[0], ("todo", "pnpm dev --host"));
         assert_eq!(comandos[1], ("pnpm storybook", "pnpm storybook"));
-        // Lo que se detecta por su cuenta sigue después.
         assert!(comandos.len() > 2, "{comandos:?}");
         assert_eq!(d.tecnologias[0], ARCHIVO);
         let repo = d.repo.unwrap();
@@ -184,7 +160,6 @@ mod tests {
         let d = detectar_con("[[commands]]\nname = \"dev\"\n");
         let error = d.repo.unwrap().error.unwrap();
         assert!(error.contains("run"), "{error}");
-        // Sin comandos propios, queda lo detectado.
         assert_eq!(d.comandos[0].etiqueta, "dev");
         let d = detectar_con("comandos = 1\n");
         assert!(d.repo.unwrap().error.is_some());

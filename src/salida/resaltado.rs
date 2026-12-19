@@ -1,17 +1,10 @@
-//! Resalta la salida de los procesos. Se reconocen a mano las piezas típicas
-//! de un log: niveles, horas, etiquetas, URLs, rutas, cadenas, números y
-//! peticiones HTTP. Si el programa trae sus propios colores (ver
-//! [`con_colores`]), mandan los suyos y esto queda para lo que dejó sin pintar.
-
 use std::ops::Range;
 
 use super::ansi::Estilo;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clase {
-    /// Horas, fechas y niveles de depuración.
     Tenue,
-    /// `[vite]`, `[0]`, `[nodemon]`…
     Etiqueta,
     Url,
     Ruta,
@@ -22,11 +15,9 @@ pub enum Clase {
     Aviso,
     Info,
     Exito,
-    /// El color que puso el propio programa.
     Ansi(Estilo),
 }
 
-/// Tono de la línea entera, según lo que diga.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Nivel {
     #[default]
@@ -35,25 +26,18 @@ pub enum Nivel {
     Aviso,
 }
 
-/// Si la línea es parte de una pila de llamadas (stack trace).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Traza {
     #[default]
     No,
-    /// Un marco de la pila: `at f (x.js:1:2)`, `File "x.py", line 3`…
     Marco,
-    /// Una línea con sangría: cuenta solo si sigue a otra de la traza (el
-    /// código que Python muestra bajo cada marco, por ejemplo).
     Sangria,
 }
 
-/// ¿Es parte de una traza? Los errores del compilador de Rust (`-->`, `|`) no:
-/// su fragmento de código es lo más útil y no se pliega.
 pub fn traza(texto: &str) -> Traza {
     let t = texto.trim_start();
     let sangria = texto.len() - t.len();
     let empieza = |p: &str| t.starts_with(p);
-    // `#0 /x.php(12)`, o `12: std::rt::lang_start` (backtrace de Rust).
     let numerado = |separador: char| {
         let cifras = t.bytes().take_while(u8::is_ascii_digit).count();
         cifras > 0 && t[cifras..].starts_with(separador)
@@ -63,7 +47,7 @@ pub fn traza(texto: &str) -> Traza {
             || empieza("File \"")
             || empieza("from ")
             || (empieza("... ") && t.ends_with(" more"))
-            || (empieza("(") && t.contains(") ")) // Elixir: `(app 0.1.0) lib/x.ex:1: f/1`
+            || (empieza("(") && t.contains(") "))
             || numerado(':')))
         || (empieza("#")
             && t[1..].bytes().next().is_some_and(|b| b.is_ascii_digit())
@@ -81,11 +65,9 @@ pub fn traza(texto: &str) -> Traza {
 pub struct Resaltado {
     pub nivel: Nivel,
     pub traza: Traza,
-    /// Tramos ordenados y sin solaparse, en bytes del texto.
     pub tramos: Vec<(Range<usize>, Clase)>,
 }
 
-/// Verbos con los que cargo, go y compañía anuncian su progreso.
 const PROGRESO: &[&str] = &[
     "Compiling",
     "Checking",
@@ -162,10 +144,6 @@ pub fn analizar(texto: &str) -> Resaltado {
     }
 }
 
-/// Junta el realce con los colores del programa (`estilos`, ordenados y sin
-/// solaparse). Mandan los del programa; las URLs y las rutas se quedan como
-/// están, para poder abrirlas con Ctrl clic; lo demás del realce solo pinta
-/// donde el programa no pintó. El nivel de la línea no cambia.
 pub fn con_colores(r: Resaltado, estilos: Vec<(Range<usize>, Estilo)>) -> Resaltado {
     if estilos.is_empty() {
         return r;
@@ -177,7 +155,6 @@ pub fn con_colores(r: Resaltado, estilos: Vec<(Range<usize>, Estilo)>) -> Resalt
         .partition(|(_, c)| matches!(c, Clase::Url | Clase::Ruta));
     let mut tramos = enlaces.clone();
     for (rango, estilo) in &estilos {
-        // Lo que queda del tramo de color fuera de los enlaces.
         let mut desde = rango.start;
         for (enlace, _) in enlaces.iter().filter(|(e, _)| solapa(e, rango)) {
             if enlace.start > desde {
@@ -202,7 +179,6 @@ pub fn con_colores(r: Resaltado, estilos: Vec<(Range<usize>, Estilo)>) -> Resalt
 
 fn urls(m: &mut Marcas) {
     let texto = m.texto;
-    // Casi ninguna línea trae una URL: se descarta con una sola pasada.
     if !texto.contains("://") {
         return;
     }
@@ -225,12 +201,10 @@ fn buscar_url(texto: &str) -> Option<usize> {
         .min()
 }
 
-/// `12:34`, `12:34:56.789`, `10:29:27 AM`, `2026-12-17`, `2026-12-17T10:29:27Z`.
 fn horas(m: &mut Marcas) {
     let b = m.texto.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        // Ni pegado a una palabra ni dentro de `archivo.ts:8:14` o `10.8.2`.
         let antes_ok = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b":./".contains(&b[i - 1]));
         if !antes_ok || !b[i].is_ascii_digit() {
             i += 1;
@@ -244,7 +218,6 @@ fn horas(m: &mut Marcas) {
             .or_else(|| hora(b, i));
         match fin {
             Some(mut fin) => {
-                // Zona horaria y AM/PM.
                 if b.get(fin) == Some(&b'Z') {
                     fin += 1;
                 }
@@ -297,7 +270,6 @@ fn hora(b: &[u8], i: usize) -> Option<usize> {
             j = k;
         }
     }
-    // Que no siga una letra o número (p. ej. `1:23abc`, puerto `localhost:5173`).
     match b.get(j) {
         Some(b'Z') => Some(j),
         Some(c) if c.is_ascii_alphanumeric() => None,
@@ -305,7 +277,6 @@ fn hora(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// `[vite]`, `[0]`, `[INFO]`. Si dentro hay un nivel, toma su color.
 fn etiquetas(m: &mut Marcas) {
     let texto = m.texto;
     let mut desde = 0;
@@ -325,7 +296,6 @@ fn etiquetas(m: &mut Marcas) {
     }
 }
 
-/// `"…"`, `'…'` y `` `…` `` que abren tras un espacio o signo y cierran en la misma línea.
 fn cadenas(m: &mut Marcas) {
     let texto = m.texto;
     let mut i = 0;
@@ -360,11 +330,9 @@ fn palabras(m: &mut Marcas) {
     let mut anterior = "";
     let mut primera = true;
     for (inicio, crudo) in fichas(texto) {
-        // Signos alrededor que no son parte de la palabra.
         let sin_izq = crudo.trim_start_matches(['(', '"', '\'', '<', '{']);
         let palabra = sin_izq.trim_end_matches([',', '.', ';', ':', ')', '"', '\'', '>', '}', '!']);
         let inicio = inicio + (crudo.len() - sin_izq.len());
-        // `error[E0308]`: la etiqueta ya está marcada; aquí va solo la palabra.
         let palabra = match palabra.find('[') {
             Some(pos) if pos > 0 => &palabra[..pos],
             _ => palabra,
@@ -373,8 +341,6 @@ fn palabras(m: &mut Marcas) {
         if palabra.is_empty() {
             continue;
         }
-        // Un prefijo ya marcado (una hora) o una etiqueta (`[0]`, `[web]` de
-        // concurrently o turbo) no cuenta como primera palabra.
         let prefijo = !m.libre(inicio) || palabra.starts_with('[');
         let es_primera = primera && !prefijo;
         primera &= prefijo;
@@ -388,7 +354,6 @@ fn palabras(m: &mut Marcas) {
         } else if hay_metodo && let Some(c) = codigo_http(palabra) {
             Some(c)
         } else if let Some(c) = clase_de_palabra(palabra) {
-            // «0 errors», «no warnings»: no es un error.
             (!negada || !matches!(c, Clase::Error | Clase::Aviso)).then_some(c)
         } else if es_ruta(palabra) {
             Some(Clase::Ruta)
@@ -403,7 +368,6 @@ fn palabras(m: &mut Marcas) {
     }
 }
 
-/// Fichas separadas por espacios, con su posición en bytes.
 fn fichas(texto: &str) -> impl Iterator<Item = (usize, &str)> {
     let inicio = texto.as_ptr() as usize;
     texto
@@ -412,26 +376,19 @@ fn fichas(texto: &str) -> impl Iterator<Item = (usize, &str)> {
         .map(move |f| (f.as_ptr() as usize - inicio, f))
 }
 
-/// Bytes de la palabra clave más larga (`successfully`): si se agrega una más
-/// larga a [`clase_de_palabra`], hay que subirlo.
 const MAX_CLAVE: usize = 12;
 
 fn clase_de_palabra(palabra: &str) -> Option<Clase> {
     let p = palabra.trim_end_matches(':');
-    // `error[E0308]` de rustc.
     let p = p.split_once('[').map_or(p, |(a, _)| a);
     if p.is_empty() || p.len() > MAX_CLAVE {
         return None;
     }
-    // En minúsculas sin pedir memoria: las palabras clave son ASCII o símbolos
-    // sin mayúsculas, así que basta con bajar las letras ASCII.
     let mut buf = [0u8; MAX_CLAVE];
     let buf = &mut buf[..p.len()];
     buf.copy_from_slice(p.as_bytes());
     buf.make_ascii_lowercase();
     let p = std::str::from_utf8(buf).ok()?;
-    // Un `match` y no listas: el compilador lo resuelve por largo y bytes, y
-    // esto corre para cada palabra de cada línea.
     match p {
         "error" | "errors" | "err" | "fatal" | "panic" | "panicked" | "failed" | "failure"
         | "fail" | "exception" | "uncaught" | "critical" | "crit" | "✗" | "✘" | "⨯" => {
@@ -458,12 +415,9 @@ fn codigo_http(palabra: &str) -> Option<Clase> {
 }
 
 fn es_ruta(p: &str) -> bool {
-    // Toda ruta que se reconoce lleva una barra (también `./`, `../` y `~/`).
     if p.len() < 2 || !p.contains(['/', '\\']) || p.contains("://") {
         return false;
     }
-    // `C:\…` o `C:/…` en Windows: la unidad cuenta como raíz, y sus `:` no
-    // separan línea ni columna.
     let unidad = {
         let b = p.as_bytes();
         b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
@@ -474,7 +428,6 @@ fn es_ruta(p: &str) -> bool {
             .iter()
             .any(|r| p.starts_with(r));
     let con_barra = p.contains('/') || p.contains('\\');
-    // Nombre de archivo con extensión, con o sin `:línea:columna`.
     let base = sin_unidad.split(':').next().unwrap_or(sin_unidad);
     let archivo = base.rsplit(['/', '\\']).next().unwrap_or(base);
     let extension = archivo.rsplit_once('.').is_some_and(|(n, e)| {
@@ -542,7 +495,6 @@ mod tests {
             color: Some(0x4ade80),
             ..Default::default()
         };
-        // El programa pinta de verde desde «200» hasta el final.
         let r = con_colores(r, vec![(7..texto.len(), verde)]);
         let clases: Vec<_> = r
             .tramos

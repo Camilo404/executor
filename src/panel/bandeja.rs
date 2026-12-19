@@ -1,5 +1,3 @@
-//! Lo que el panel muestra en la bandeja y lo que hace con su menú.
-
 use futures::StreamExt;
 use gpui::Context;
 
@@ -11,7 +9,6 @@ use crate::{
 };
 
 impl Panel {
-    /// Pone el icono en la bandeja (si hay) y atiende su menú.
     pub(super) fn empezar_bandeja(&mut self, cx: &mut Context<Self>) {
         let Some((icono, mut pedidos)) = bandeja::crear(self.resumen_bandeja()) else {
             return;
@@ -29,7 +26,6 @@ impl Panel {
         }));
     }
 
-    /// Lleva a la bandeja el estado de ahora (si cambió).
     pub(super) fn refrescar_bandeja(&mut self) {
         if self.bandeja.is_some() {
             let resumen = self.resumen_bandeja();
@@ -79,7 +75,6 @@ impl Panel {
 
     fn pedido_bandeja(&mut self, pedido: Pedido, cx: &mut Context<Self>) {
         match pedido {
-            // Fuera de esta actualización: abrir la ventana vuelve a tocar el panel.
             Pedido::Mostrar => cx.defer(crate::ventana::mostrar),
             Pedido::Alternar(id) => {
                 if self
@@ -100,7 +95,6 @@ impl Panel {
         cx.notify();
     }
 
-    /// Ancho y alto con que se abre otra vez la ventana.
     pub fn tamano_ventana(&self) -> (f32, f32) {
         self.preferencias.ventana.unwrap_or((1180., 760.))
     }

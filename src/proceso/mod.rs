@@ -1,9 +1,3 @@
-//! Arranca y detiene comandos en su propio grupo de procesos, y entrega su salida
-//! línea a línea por un canal.
-//!
-//! Lo que depende del sistema (con qué shell se corre la línea, cómo se agrupan
-//! los procesos y cómo se les pide que terminen) está en `unix.rs` y `windows.rs`.
-
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -38,12 +32,8 @@ use crate::{
     },
 };
 
-/// Grupos de procesos en marcha, para poder detenerlos todos al salir. Se
-/// anotan también en disco, por si Executor termina sin poder cerrarlos.
 static ACTIVOS: Mutex<Vec<Grupo>> = Mutex::new(Vec::new());
 
-/// La lista, aunque un hilo haya fallado con ella en la mano: si no, al salir
-/// no se detendría nada.
 fn lista_activos() -> MutexGuard<'static, Vec<Grupo>> {
     ACTIVOS.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -52,16 +42,12 @@ pub fn activos() -> Vec<i32> {
     lista_activos().iter().map(|g| g.pgid).collect()
 }
 
-/// Cambia la lista de grupos activos y la anota en disco (con la lista
-/// bloqueada, para que las escrituras queden en orden).
 fn cambiar_activos(cambio: impl FnOnce(&mut Vec<Grupo>)) {
     let mut activos = lista_activos();
     cambio(&mut activos);
     huerfanos::anotar(&activos);
 }
 
-/// Al salir: detiene todo lo que está en marcha (espera como mucho 5 s) y deja
-/// anotados solo los grupos que sigan vivos (normalmente ninguno, y el archivo se borra).
 pub fn detener_al_salir() {
     detener_todos(&activos(), Duration::from_secs(5));
     cambiar_activos(|activos| activos.retain(|g| vivo(g.pgid)));
@@ -74,8 +60,6 @@ pub enum Fin {
 }
 
 pub enum Evento {
-    /// Una línea ya limpia, con su realce y la hora en que llegó: se preparan en
-    /// el hilo que lee, para que la ventana solo tenga que guardarla.
     Salida {
         texto: String,
         error: bool,
@@ -86,14 +70,11 @@ pub enum Evento {
 }
 
 pub struct Ejecucion {
-    /// Id del grupo de procesos: el shell y todo lo que lance.
     pub pgid: i32,
     pub eventos: UnboundedReceiver<Evento>,
     pub entrada: Entrada,
 }
 
-/// La entrada estándar del proceso. Se escribe desde un hilo aparte para que un
-/// proceso que no lee nunca bloquee la ventana; al soltarla, el proceso recibe EOF.
 pub struct Entrada(mpsc::Sender<Vec<u8>>);
 
 impl Entrada {
@@ -109,8 +90,6 @@ impl Entrada {
         Entrada(tx)
     }
 
-    /// Envía una línea (se le agrega el salto). Devuelve `false` si el proceso
-    /// ya cerró su entrada.
     pub fn enviar_linea(&self, texto: &str) -> bool {
         let mut bytes = texto.as_bytes().to_vec();
         bytes.push(b'\n');
@@ -118,17 +97,6 @@ impl Entrada {
     }
 }
 
-/// Ejecuta `linea` en el shell del usuario: en Linux, un login shell, para que
-/// cargue su PATH (mise, nvm, etc.) y respete las versiones fijadas en la
-/// carpeta; en Windows, `cmd.exe`.
-///
-/// La entrada estándar queda abierta: así se le pueden mandar teclas al proceso
-/// (`r` para recargar Vite, por ejemplo) y los modos «watch» que terminan al
-/// recibir EOF (esbuild, por ejemplo) siguen vivos.
-///
-/// Con `colores`, se les pide a los programas que pinten su salida aunque no
-/// escriban en una terminal (`FORCE_COLOR`, `CLICOLOR_FORCE`…); sin ellos, que no
-/// la pinten (`NO_COLOR`).
 pub fn iniciar(
     dir: &Path,
     linea: &str,
@@ -156,7 +124,6 @@ pub fn iniciar(
         .envs(entorno.iter().map(|(k, v)| (k, v)))
         .spawn()?;
     let pgid = plataforma::agrupar(&mut hijo)?;
-    // El shell todavía no se recogió con `wait`, así que sigue existiendo.
     if let Some(grupo) = Grupo::de(pgid) {
         cambiar_activos(|activos| activos.push(grupo));
     }
@@ -171,7 +138,6 @@ pub fn iniciar(
             Ok(estado) => plataforma::fin(estado),
             Err(_) => Fin::Codigo(-1),
         };
-        // Esperar a los lectores para no perder las últimas líneas.
         for lector in lectores {
             let _ = lector.join();
         }
@@ -215,8 +181,6 @@ fn leer(
     })
 }
 
-/// Detiene el grupo como lo haría Ctrl+C. Si sigue vivo, escala a SIGTERM
-/// (Ctrl+Break en Windows) y luego a SIGKILL (cerrar el job entero).
 pub fn detener(pgid: i32) {
     let avisado = plataforma::interrumpir(pgid);
     thread::spawn(move || {
@@ -230,10 +194,6 @@ pub fn detener(pgid: i32) {
     });
 }
 
-/// Cierra un grupo que dejó una sesión anterior de Executor: SIGTERM, y SIGKILL
-/// si a los 3 s sigue vivo. Mientras tanto cuenta como activo, así también se
-/// cierra si Executor se cierra antes, y sigue anotado si vuelve a caerse.
-/// (En Windows no hay huérfanos: los jobs se cierran con Executor.)
 pub fn cerrar_huerfano(grupo: Grupo) {
     cambiar_activos(|activos| activos.push(grupo));
     plataforma::terminar(grupo.pgid);
@@ -246,7 +206,6 @@ pub fn cerrar_huerfano(grupo: Grupo) {
     });
 }
 
-/// Para cerrar la app: detiene todos los grupos y espera como mucho `limite`.
 pub fn detener_todos(pgids: &[i32], limite: Duration) {
     let mut avisados = Vec::with_capacity(pgids.len());
     for &pgid in pgids {
@@ -267,7 +226,6 @@ fn vivo(pgid: i32) -> bool {
     plataforma::vivo(pgid)
 }
 
-/// Espera a que terminen los grupos, después de pedírselo.
 fn esperar(pgids: &[i32], limite: Duration) -> bool {
     let hasta = Instant::now() + limite;
     while Instant::now() < hasta {
@@ -286,7 +244,6 @@ fn esperar(pgids: &[i32], limite: Duration) -> bool {
 mod tests {
     use super::*;
 
-    /// La misma prueba escrita para el shell de cada sistema.
     fn segun(unix: &'static str, windows: &'static str) -> &'static str {
         if cfg!(windows) { windows } else { unix }
     }
@@ -353,7 +310,6 @@ mod tests {
     #[test]
     fn cierra_un_grupo_huerfano_aunque_ignore_ctrl_c() {
         use std::os::unix::process::CommandExt;
-        // Como el shell de un proyecto: un hijo en segundo plano ignora SIGINT.
         let mut hijo = std::process::Command::new("sh")
             .args(["-c", "trap '' INT; sleep 60 & wait"])
             .process_group(0)
@@ -373,7 +329,6 @@ mod tests {
     fn detener_mata_al_grupo_entero() {
         use futures::{StreamExt, executor::block_on};
         let dir = tempfile::TempDir::new().unwrap();
-        // En Linux, un hijo que ignora SIGINT: obliga a escalar la señal.
         let linea = segun("trap '' INT; sleep 60 & wait", "ping -n 60 127.0.0.1 >nul");
         let ej = iniciar(dir.path(), linea, &[], false).unwrap();
         thread::sleep(Duration::from_millis(300));
@@ -381,13 +336,10 @@ mod tests {
         detener_todos(&[ej.pgid], Duration::from_millis(500));
         let eventos: Vec<Evento> = block_on(ej.eventos.collect());
         assert!(matches!(eventos.last(), Some(Evento::Termino(_))));
-        // Los nietos huérfanos los recoge systemd un instante después.
         assert!(esperar(&[ej.pgid], Duration::from_secs(1)));
         assert!(inicio.elapsed() < Duration::from_secs(5));
     }
 
-    /// En Windows, Ctrl+C llega a la consola del comando, y el eco que le
-    /// llega a Executor no lo cierra (si lo cerrara, esta prueba no terminaría).
     #[cfg(windows)]
     #[test]
     fn detener_manda_ctrl_c_y_executor_sigue_vivo() {
@@ -405,8 +357,6 @@ mod tests {
         assert!(windows::job(ej.pgid).is_none(), "el job se soltó");
     }
 
-    /// Un `.cmd` que recibe Ctrl+C deja a cmd preguntando si termina el
-    /// trabajo por lotes; detener no debe quedarse esperando la respuesta.
     #[cfg(windows)]
     #[test]
     fn detener_no_se_queda_en_la_pregunta_del_trabajo_por_lotes() {
@@ -430,8 +380,6 @@ mod tests {
         );
     }
 
-    /// Al cerrarse el job, Windows cierra lo que tenía dentro: es lo que pasa
-    /// si Executor termina sin poder detener nada (se cuelga, lo matan).
     #[cfg(windows)]
     #[test]
     fn al_cerrarse_el_job_windows_cierra_lo_que_tenia() {
@@ -442,7 +390,6 @@ mod tests {
         let job = windows::job(ej.pgid).expect("el job está registrado");
         let pids = job.pids();
         assert!(!pids.is_empty());
-        // Se sueltan las dos referencias al job, la de Executor y la de la prueba.
         windows::soltar(ej.pgid);
         drop(job);
         let inicio = Instant::now();

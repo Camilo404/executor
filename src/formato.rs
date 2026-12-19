@@ -1,5 +1,3 @@
-//! Texto para mostrar: horas, duraciones, tamaños, rutas y plurales.
-
 use std::{
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -9,7 +7,6 @@ use gpui::SharedString;
 
 use crate::{idioma::t, tr};
 
-/// Una fecha y hora local, ya separada en sus partes.
 struct Local {
     anio: i32,
     mes: u32,
@@ -19,13 +16,11 @@ struct Local {
     segundo: u32,
 }
 
-/// `momento` en la zona horaria del sistema.
 #[cfg(unix)]
 fn local(momento: SystemTime) -> Option<Local> {
     let segundos = momento
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs()) as libc::time_t;
-    // SAFETY: localtime_r escribe en `tm`, que vive en esta pila.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&segundos, &mut tm).is_null() } {
         return None;
@@ -40,14 +35,12 @@ fn local(momento: SystemTime) -> Option<Local> {
     })
 }
 
-/// `momento` en la zona horaria del sistema.
 #[cfg(windows)]
 fn local(momento: SystemTime) -> Option<Local> {
     use windows_sys::Win32::{
         Foundation::{FILETIME, SYSTEMTIME},
         System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
     };
-    // FILETIME cuenta intervalos de 100 ns desde 1601.
     const DE_1601_A_1970: u64 = 116_444_736_000_000_000;
     let desde_1970 = momento.duration_since(UNIX_EPOCH).ok()?;
     let intervalos = DE_1601_A_1970 + (desde_1970.as_nanos() / 100) as u64;
@@ -55,7 +48,6 @@ fn local(momento: SystemTime) -> Option<Local> {
         dwLowDateTime: intervalos as u32,
         dwHighDateTime: (intervalos >> 32) as u32,
     };
-    // SAFETY: las estructuras son de datos planos y viven en esta pila.
     let (mut utc, mut local): (SYSTEMTIME, SYSTEMTIME) = unsafe { std::mem::zeroed() };
     let ok = unsafe {
         FileTimeToSystemTime(&archivo, &mut utc) != 0
@@ -71,7 +63,6 @@ fn local(momento: SystemTime) -> Option<Local> {
     })
 }
 
-/// `HH:MM:SS` en la hora local.
 pub fn hora_local(momento: SystemTime) -> String {
     match local(momento) {
         Some(l) => format!("{:02}:{:02}:{:02}", l.hora, l.minuto, l.segundo),
@@ -79,8 +70,6 @@ pub fn hora_local(momento: SystemTime) -> String {
     }
 }
 
-/// La hora local de ahora, `HH:MM:SS`. Se calcula una vez por segundo y por
-/// hilo: las líneas que llegan en el mismo segundo comparten el texto.
 pub fn hora_actual() -> SharedString {
     use std::cell::RefCell;
     thread_local! {
@@ -98,7 +87,6 @@ pub fn hora_actual() -> SharedString {
     })
 }
 
-/// `hoy 18:02`, `ayer 18:02` o `17 dic 18:02`, en la hora local.
 pub fn fecha_corta(momento: SystemTime) -> String {
     let (Some(l), Some(hoy)) = (local(momento), local(SystemTime::now())) else {
         return hora_local(momento);
@@ -131,7 +119,6 @@ pub fn fecha_corta(momento: SystemTime) -> String {
     }
 }
 
-/// `20261217-103015`, para nombres de archivo.
 pub fn marca_archivo(momento: SystemTime) -> String {
     match local(momento) {
         Some(l) => format!(
@@ -145,7 +132,6 @@ pub fn marca_archivo(momento: SystemTime) -> String {
     }
 }
 
-/// `45s`, `3m 05s`, `2h 14m`, `3d 4h`.
 pub fn duracion(d: Duration) -> String {
     let s = d.as_secs();
     match s {
@@ -156,8 +142,6 @@ pub fn duracion(d: Duration) -> String {
     }
 }
 
-/// `hace 5s`, `hace 3 min`, `hace 2 h`.
-/// Como [`duracion`], pero con décimas por debajo de 10 s: `2,4s` (`2.4s` en inglés).
 pub fn duracion_precisa(d: Duration) -> String {
     if d.as_secs() >= 10 {
         return duracion(d);
@@ -181,7 +165,6 @@ pub fn hace(d: Duration) -> String {
     }
 }
 
-/// `512 KB`, `84 MB`, `1.2 GB`.
 pub fn bytes(n: u64) -> String {
     const KB: f64 = 1024.;
     let n = n as f64;
@@ -198,7 +181,6 @@ pub fn sin_esquema(url: &str) -> &str {
     url.split_once("://").map_or(url, |(_, resto)| resto)
 }
 
-/// Ruta con `~` en lugar de la carpeta personal.
 pub fn ruta_corta(ruta: &Path) -> String {
     match dirs::home_dir().and_then(|casa| ruta.strip_prefix(casa).ok().map(Path::to_path_buf)) {
         Some(resto) => format!("~{}{}", std::path::MAIN_SEPARATOR, resto.display()),
@@ -206,7 +188,6 @@ pub fn ruta_corta(ruta: &Path) -> String {
     }
 }
 
-/// `1 línea` / `3 líneas`.
 pub fn plural(n: usize, singular: &str, plural: &str) -> String {
     if n == 1 {
         format!("1 {singular}")
@@ -225,7 +206,6 @@ mod tests {
         assert_eq!(duracion(Duration::from_secs(185)), "3m 05s");
         assert_eq!(duracion(Duration::from_secs(7260)), "2h 01m");
         assert_eq!(duracion(Duration::from_secs(90000)), "1d 1h");
-        // Los tests no cambian el idioma: queda el español, el de por defecto.
         assert_eq!(duracion_precisa(Duration::from_millis(2380)), "2,4s");
         assert_eq!(duracion_precisa(Duration::from_millis(12_400)), "12s");
         assert_eq!(hace(Duration::from_secs(2)), "ahora");
@@ -240,8 +220,6 @@ mod tests {
 
     #[test]
     fn la_hora_y_la_marca_coinciden() {
-        // Un momento fijo con minutos y segundos que no dependen de la zona horaria
-        // (las zonas se desplazan en múltiplos de 15 min).
         let momento = UNIX_EPOCH + Duration::from_secs(1_780_999_200 + 7 * 60 + 9);
         let hora = hora_local(momento);
         let marca = marca_archivo(momento);

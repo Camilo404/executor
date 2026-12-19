@@ -1,6 +1,3 @@
-//! Rust, Go, .NET, Java, PHP, Ruby, Elixir, Dart / Flutter, Zig, Swift y los
-//! generadores de sitios Hugo y Jekyll.
-
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -8,15 +5,11 @@ use super::{
     subcarpetas,
 };
 
-// ---------------------------------------------------------------- Rust, Go
-
 pub(super) fn rust(dir: &Path, d: &mut Deteccion) {
     let Some(manifiesto) = leer_texto(&dir.join("Cargo.toml")) else {
         return;
     };
     d.tecnologia("Rust");
-    // Un workspace virtual o una biblioteca no tienen binario propio: `cargo
-    // run` fallaría.
     let binario = manifiesto.contains("[[bin]]")
         || dir.join("src").join("main.rs").is_file()
         || dir.join("src").join("bin").is_dir();
@@ -49,10 +42,7 @@ pub(super) fn go(dir: &Path, d: &mut Deteccion) {
     d.comando("go test", "go test ./...");
 }
 
-// ---------------------------------------------------------------- .NET, Java
-
 pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
-    // Proyectos en la raíz, o hasta dos niveles abajo (p. ej. src/Api/Api.csproj).
     let mut proyectos = archivos_con_extension(dir, "csproj");
     if proyectos.is_empty() {
         for sub in subcarpetas(dir) {
@@ -65,7 +55,6 @@ pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
     if proyectos.is_empty() {
         return;
     }
-    // Primero los web; los de pruebas, al final (`dotnet run` no los arranca).
     let tipo = |p: &PathBuf| {
         let csproj = leer_texto(p).unwrap_or_default();
         if csproj.contains("Microsoft.NET.Sdk.Web") {
@@ -98,7 +87,6 @@ pub(super) fn dotnet(dir: &Path, d: &mut Deteccion) {
                 format!("{nombre} (watch)"),
                 format!(
                     "dotnet watch run --project {}",
-                    // dotnet entiende `/` también en Windows.
                     citar(&relativo.to_string_lossy().replace('\\', "/"))
                 ),
             );
@@ -130,9 +118,6 @@ pub(super) fn java(dir: &Path, d: &mut Deteccion) {
     }
 }
 
-/// El envoltorio del proyecto (`./mvnw`, `./gradlew`) si lo trae, o el
-/// programa instalado. En Windows el envoltorio es `mvnw.cmd` o `gradlew.bat`, y
-/// cmd lo encuentra como `.\mvnw`.
 fn envoltorio(dir: &Path, unix: &str, windows: &str, global: &str) -> String {
     if dir
         .join(if cfg!(windows) { windows } else { unix })
@@ -143,8 +128,6 @@ fn envoltorio(dir: &Path, unix: &str, windows: &str, global: &str) -> String {
         global.into()
     }
 }
-
-// ---------------------------------------------------------------- PHP, Ruby
 
 pub(super) fn php(dir: &Path, d: &mut Deteccion) {
     if dir.join("artisan").is_file() {
@@ -165,8 +148,6 @@ pub(super) fn ruby(dir: &Path, d: &mut Deteccion) {
     if dir.join("bin/rails").is_file() {
         d.tecnologia("Rails");
         if cfg!(windows) {
-            // Los binstubs son guiones de Ruby (y `bin/dev`, de sh): cmd no los
-            // ejecuta solos.
             d.comando("rails server", r"ruby bin\rails server");
             return;
         }
@@ -179,8 +160,6 @@ pub(super) fn ruby(dir: &Path, d: &mut Deteccion) {
         d.comando("rackup", "bundle exec rackup");
     }
 }
-
-// ---------------------------------------------------------------- otros lenguajes
 
 pub(super) fn elixir(dir: &Path, d: &mut Deteccion) {
     let Some(mix) = leer_texto(&dir.join("mix.exs")) else {
@@ -224,8 +203,6 @@ pub(super) fn swift(dir: &Path, d: &mut Deteccion) {
         d.comando("swift test", "swift test");
     }
 }
-
-// ---------------------------------------------------------------- sitios estáticos
 
 pub(super) fn hugo(dir: &Path, d: &mut Deteccion) {
     let configuracion = ["hugo.toml", "hugo.yaml", "hugo.json"]

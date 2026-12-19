@@ -1,5 +1,3 @@
-//! Colores, transparencias, degradados, sombras y la fuente monoespaciada.
-
 use gpui::{Background, BoxShadow, Rgba, linear_color_stop, linear_gradient, px, rgb};
 
 pub mod color {
@@ -26,7 +24,6 @@ pub mod color {
     pub const BLANCO: u32 = 0xffffff;
     pub const NEGRO: u32 = 0x000000;
 
-    // Registro
     pub const LOG_TEXTO: u32 = 0xc9cedd;
     pub const LOG_TENUE: u32 = 0x5f667c;
     pub const LOG_NUMERO_LINEA: u32 = 0x343a4d;
@@ -67,8 +64,6 @@ pub fn sombra_tarjeta() -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(10.), alfa(color::NEGRO, 0.35).into()).blur_radius(px(30.))]
 }
 
-/// Familia monoespaciada para el registro: Cascadia Mono (la de Windows
-/// Terminal) si está instalada, si no Consolas, que viene con Windows.
 #[cfg(windows)]
 pub fn fuente_monoespaciada() -> String {
     let fuentes = std::env::var_os("WINDIR")
@@ -86,7 +81,6 @@ pub fn fuente_monoespaciada() -> String {
     }
 }
 
-/// Familia monoespaciada que el sistema usa por defecto (vía fontconfig).
 #[cfg(not(windows))]
 pub fn fuente_monoespaciada() -> String {
     std::process::Command::new("fc-match")

@@ -1,11 +1,3 @@
-# Con cada push a main que cambie código, saca una versión: sube el número,
-# compila el paquete de Arch y el ejecutable de Windows y los publica en una
-# release de GitHub, con su etiqueta `v<versión>`. Executor busca ahí sus
-# actualizaciones.
-#
-# El número sube de a uno en el último lugar (0.2.3 → 0.2.4). Para un salto
-# mayor (0.3.0, 1.0.0), se pone esa versión en Cargo.toml y se sube. Un commit
-# con `[skip ci]` en el mensaje no saca versión.
 name: Release
 
 on:
@@ -21,14 +13,11 @@ on:
 permissions:
   contents: write
 
-# Uno detrás de otro: dos pushes seguidos no deben tomar el mismo número.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  # La última etiqueta + 1 en el parche, o la de Cargo.toml si se subió a mano
-  # por encima. En GitHub la etiqueta la crea la release al publicarse.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -66,8 +55,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      # makepkg no corre como root. La etiqueta se pone aquí para que el
-      # PKGBUILD tome de ella la versión.
       - name: Compilar el paquete
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -99,8 +86,6 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
 
-      # Con fxc.exe (los sombreadores de GPUI) y rc.exe (el icono), que trae
-      # el SDK de Windows del runner.
       - name: Compilar el ejecutable
         env:
           EXECUTOR_VERSION: ${{ needs.version.outputs.version }}

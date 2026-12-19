@@ -1,5 +1,3 @@
-//! La ventana sobrepuesta con los atajos de teclado.
-
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb,
 };
@@ -9,7 +7,6 @@ use crate::panel::{Panel, acciones::atajos};
 use crate::ui::{alfa, color, etiqueta_seccion, sombra_tarjeta, tecla};
 
 impl Panel {
-    /// Ventana sobrepuesta con los atajos de teclado.
     pub(super) fn ayuda(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("fondo-ayuda")
@@ -38,7 +35,6 @@ impl Panel {
                     .border_1()
                     .border_color(rgb(color::BORDE))
                     .shadow(sombra_tarjeta())
-                    // Que un clic dentro no cierre la ayuda.
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
