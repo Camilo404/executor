@@ -1,4 +1,7 @@
-use std::path::{Component, Path, PathBuf};
+use std::{
+    path::{Component, Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use notify::{
@@ -90,41 +93,68 @@ pub fn ignorado(relativa: &Path) -> bool {
 }
 
 pub struct Vigia {
-    _vigilante: RecommendedWatcher,
+    _vigilante: Arc<Mutex<RecommendedWatcher>>,
+}
+
+fn carpeta_ignorada(relativa: &Path) -> bool {
+    ignorado(&relativa.join("x"))
 }
 
 pub fn vigilar(dir: &Path) -> notify::Result<(Vigia, UnboundedReceiver<PathBuf>)> {
     let (tx, rx) = unbounded();
+    let (nuevas_tx, nuevas_rx) = std::sync::mpsc::channel::<PathBuf>();
     let raiz = dir.to_path_buf();
-    let mut vigilante =
-        notify::recommended_watcher(move |evento: notify::Result<notify::Event>| {
-            let Ok(evento) = evento else {
-                return;
-            };
-            let cuenta = match evento.kind {
-                EventKind::Create(_) | EventKind::Remove(_) => true,
-                EventKind::Modify(ModifyKind::Metadata(_)) => false,
-                EventKind::Modify(_) => true,
-                EventKind::Access(AccessKind::Close(notify::event::AccessMode::Write)) => true,
-                _ => false,
-            };
-            if !cuenta {
-                return;
-            }
-            for ruta in evento.paths {
-                let relativa = ruta.strip_prefix(&raiz).unwrap_or(&ruta);
-                if !ignorado(relativa) {
-                    let _ = tx.unbounded_send(relativa.to_path_buf());
-                }
-            }
-        })?;
-    vigilante.watch(dir, RecursiveMode::NonRecursive)?;
-    for entrada in std::fs::read_dir(dir)?.flatten() {
-        let ruta = entrada.path();
-        let nombre = entrada.file_name();
-        if ruta.is_dir() && !ignorado(&Path::new(&nombre).join("x")) {
-            let _ = vigilante.watch(&ruta, RecursiveMode::Recursive);
+    let vigilante = notify::recommended_watcher(move |evento: notify::Result<notify::Event>| {
+        let Ok(evento) = evento else {
+            return;
+        };
+        let cuenta = match evento.kind {
+            EventKind::Create(_) | EventKind::Remove(_) => true,
+            EventKind::Modify(ModifyKind::Metadata(_)) => false,
+            EventKind::Modify(_) => true,
+            EventKind::Access(AccessKind::Close(notify::event::AccessMode::Write)) => true,
+            _ => false,
+        };
+        if !cuenta {
+            return;
         }
+        let creado = matches!(evento.kind, EventKind::Create(_));
+        for ruta in evento.paths {
+            let relativa = ruta.strip_prefix(&raiz).unwrap_or(&ruta);
+            if POR_CARPETA && creado && !carpeta_ignorada(relativa) && ruta.is_dir() {
+                let _ = nuevas_tx.send(ruta.clone());
+            }
+            if !ignorado(relativa) {
+                let _ = tx.unbounded_send(relativa.to_path_buf());
+            }
+        }
+    })?;
+    let vigilante = Arc::new(Mutex::new(vigilante));
+    {
+        let mut v = vigilante.lock().unwrap_or_else(|e| e.into_inner());
+        v.watch(dir, RecursiveMode::NonRecursive)?;
+        for entrada in std::fs::read_dir(dir)?.flatten() {
+            let ruta = entrada.path();
+            if ruta.is_dir() && !carpeta_ignorada(Path::new(&entrada.file_name())) {
+                agregar(&mut v, &ruta, dir);
+            }
+        }
+    }
+    if POR_CARPETA {
+        let debil = Arc::downgrade(&vigilante);
+        let raiz = dir.to_path_buf();
+        std::thread::spawn(move || {
+            while let Ok(carpeta) = nuevas_rx.recv() {
+                let Some(vigilante) = debil.upgrade() else {
+                    break;
+                };
+                agregar(
+                    &mut vigilante.lock().unwrap_or_else(|e| e.into_inner()),
+                    &carpeta,
+                    &raiz,
+                );
+            }
+        });
     }
     Ok((
         Vigia {
@@ -132,6 +162,32 @@ pub fn vigilar(dir: &Path) -> notify::Result<(Vigia, UnboundedReceiver<PathBuf>)
         },
         rx,
     ))
+}
+
+const POR_CARPETA: bool = cfg!(target_os = "linux");
+
+fn agregar(vigilante: &mut RecommendedWatcher, carpeta: &Path, raiz: &Path) {
+    if !POR_CARPETA {
+        let _ = vigilante.watch(carpeta, RecursiveMode::Recursive);
+        return;
+    }
+    if vigilante
+        .watch(carpeta, RecursiveMode::NonRecursive)
+        .is_err()
+    {
+        return;
+    }
+    let Ok(entradas) = std::fs::read_dir(carpeta) else {
+        return;
+    };
+    for entrada in entradas.flatten() {
+        let ruta = entrada.path();
+        if entrada.file_type().is_ok_and(|t| t.is_dir())
+            && !carpeta_ignorada(ruta.strip_prefix(raiz).unwrap_or(&ruta))
+        {
+            agregar(vigilante, &ruta, raiz);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -189,6 +245,34 @@ mod tests {
         assert!(rutas.contains(&otra), "{rutas:?}");
         assert!(
             !rutas.iter().any(|r| r.starts_with("node_modules")),
+            "{rutas:?}"
+        );
+    }
+
+    #[test]
+    fn salta_lo_ignorado_anidado_y_sigue_carpetas_nuevas() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("web/node_modules/x")).unwrap();
+        std::fs::create_dir_all(dir.path().join("web/src")).unwrap();
+        let (_vigia, mut rx) = vigilar(dir.path()).unwrap();
+        std::fs::write(dir.path().join("web/node_modules/x/a.js"), "1").unwrap();
+        std::fs::create_dir_all(dir.path().join("web/src/nueva/honda")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::fs::write(dir.path().join("web/src/nueva/honda/b.js"), "2").unwrap();
+        let esperada = PathBuf::from("web/src/nueva/honda/b.js");
+        let mut rutas = Vec::new();
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            while let Ok(ruta) = rx.try_recv() {
+                rutas.push(ruta);
+            }
+            if rutas.contains(&esperada) {
+                break;
+            }
+        }
+        assert!(rutas.contains(&esperada), "{rutas:?}");
+        assert!(
+            !rutas.iter().any(|r| r.starts_with("web/node_modules")),
             "{rutas:?}"
         );
     }
