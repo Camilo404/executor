@@ -78,31 +78,61 @@ impl Filtro {
 #[derive(Default)]
 struct Indice {
     numeros: Vec<usize>,
+    largos: Vec<usize>,
     mas_larga: usize,
-    largo: usize,
 }
 
 impl Indice {
     fn agregar(&mut self, numero: usize, largo: usize) {
-        if self.numeros.is_empty() || largo > self.largo {
+        if self.numeros.is_empty() || largo > self.largos[self.mas_larga] {
             self.mas_larga = self.numeros.len();
-            self.largo = largo;
         }
         self.numeros.push(numero);
+        self.largos.push(largo);
     }
 
     fn vaciar(&mut self) {
         self.numeros.clear();
+        self.largos.clear();
         self.mas_larga = 0;
-        self.largo = 0;
     }
 
     fn quitar(&mut self, numero: usize) {
         if let Ok(i) = self.numeros.binary_search(&numero) {
             self.numeros.remove(i);
-            self.mas_larga = self.mas_larga.min(self.numeros.len().saturating_sub(1));
+            self.largos.remove(i);
+            if i < self.mas_larga {
+                self.mas_larga -= 1;
+            } else if i == self.mas_larga {
+                self.buscar_mas_larga();
+            }
         }
     }
+
+    fn recortar(&mut self, base: usize) {
+        let n = self.numeros.partition_point(|&numero| numero < base);
+        self.numeros.drain(..n);
+        self.largos.drain(..n);
+        if self.mas_larga >= n {
+            self.mas_larga -= n;
+        } else {
+            self.buscar_mas_larga();
+        }
+    }
+
+    fn buscar_mas_larga(&mut self) {
+        self.mas_larga = mas_larga(self.largos.iter().copied()).0;
+    }
+}
+
+fn mas_larga(largos: impl Iterator<Item = usize>) -> (usize, usize) {
+    largos.enumerate().fold((0, 0), |(i, max), (j, largo)| {
+        if j == 0 || largo > max {
+            (j, largo)
+        } else {
+            (i, max)
+        }
+    })
 }
 
 #[derive(Default)]
@@ -131,9 +161,7 @@ impl Registro {
         let mut descartadas = 0;
         if self.lineas.len() >= MAX_LINEAS {
             descartadas = MAX_LINEAS / 10;
-            self.lineas.drain(..descartadas);
-            self.base += descartadas;
-            self.recontar();
+            self.descartar(descartadas);
         }
         self.anotar(self.lineas.len(), &linea);
         self.lineas.push(linea);
@@ -257,6 +285,37 @@ impl Registro {
             if !oculta {
                 self.todo.agregar(numero, l.texto.len());
             }
+        }
+    }
+
+    fn descartar(&mut self, cuantas: usize) {
+        let base = self.base + cuantas;
+        let cruza = self.traza.is_some_and(|(desde, ..)| desde < base)
+            || self
+                .pliegues
+                .iter()
+                .any(|p| p.inicio < base && base < p.fin);
+        for l in self.lineas.drain(..cuantas) {
+            match l.nivel() {
+                Some(Nivel::Error) => self.errores -= 1,
+                Some(Nivel::Aviso) => self.avisos -= 1,
+                _ => {}
+            }
+        }
+        self.base = base;
+        if cruza {
+            self.recontar();
+            return;
+        }
+        self.pliegues.retain(|p| p.fin > base);
+        self.abiertos.retain(|&inicio| inicio >= base);
+        self.con_avisos.recortar(base);
+        self.con_errores.recortar(base);
+        self.todo.recortar(base);
+        if self.mas_larga >= cuantas {
+            self.mas_larga -= cuantas;
+        } else {
+            (self.mas_larga, self.largo_max) = mas_larga(self.lineas.iter().map(|l| l.texto.len()));
         }
     }
 
@@ -569,5 +628,88 @@ mod tests {
         assert_eq!(r.indice_visible(Filtro::Avisos, 1), None);
         assert_eq!(r.mas_larga(Filtro::Avisos), 0);
         assert_eq!(r.posicion_visible(1, Filtro::Avisos), 1);
+    }
+
+    fn foto(r: &Registro) -> Vec<String> {
+        let indices = [&r.todo, &r.con_avisos, &r.con_errores]
+            .map(|ix| format!("{:?} {:?} {}", ix.numeros, ix.largos, ix.mas_larga));
+        let mut foto = vec![
+            format!("{:?}", r.pliegues),
+            format!(
+                "{} {} {} {} {:?}",
+                r.errores, r.avisos, r.mas_larga, r.largo_max, r.traza
+            ),
+        ];
+        foto.extend(indices);
+        foto
+    }
+
+    fn llenar(r: &mut Registro, cuantas: usize) {
+        for i in 0..cuantas {
+            let texto = match i % 50 {
+                10 => "TypeError: boom".to_string(),
+                11..=18 => format!("    at f{i} (/app/x.js:{i}:1)"),
+                20 => "warning: hmm".to_string(),
+                _ => format!("línea {i} {}", "x".repeat(i % 17)),
+            };
+            r.agregar(texto, TipoLinea::Normal);
+        }
+    }
+
+    #[test]
+    fn descartar_en_el_sitio_equivale_a_recontar() {
+        let mut r = Registro::default();
+        llenar(&mut r, MAX_LINEAS);
+        r.alternar_pliegue(MAX_LINEAS - 50 + 12);
+        llenar(&mut r, 3_456);
+        assert!(r.base() > 0);
+        let en_el_sitio = foto(&r);
+        r.recontar();
+        assert_eq!(en_el_sitio, foto(&r));
+    }
+
+    #[test]
+    fn una_traza_que_cruza_el_corte_se_recuenta() {
+        let mut r = Registro::default();
+        for i in 0..MAX_LINEAS - 3 {
+            r.agregar(format!("línea {i}"), TipoLinea::Normal);
+        }
+        r.agregar("TypeError: boom".into(), TipoLinea::Error);
+        for i in 0..MAX_LINEAS / 10 + 20 {
+            r.agregar(format!("    at f{i} (/app/x.js:1:1)"), TipoLinea::Error);
+        }
+        for filtro in [Filtro::Todo, Filtro::Avisos, Filtro::Errores] {
+            for pos in 0..r.cantidad(filtro) {
+                let i = r.indice_visible(filtro, pos).unwrap();
+                assert_eq!(r.posicion_visible(i, filtro), pos);
+            }
+        }
+    }
+
+    #[test]
+    fn plegar_una_traza_mantiene_la_mas_larga() {
+        let mut r = Registro::default();
+        r.agregar("TypeError: boom".into(), TipoLinea::Error);
+        for i in 1..=6 {
+            let relleno = if i == 4 {
+                "y".repeat(200)
+            } else {
+                String::new()
+            };
+            r.agregar(
+                format!("    at f{i}{relleno} (/app/x.js:{i}:1)"),
+                TipoLinea::Error,
+            );
+        }
+        r.agregar(
+            "la última, más larga que las visibles de la traza".into(),
+            TipoLinea::Normal,
+        );
+        assert_eq!(r.cantidad(Filtro::Todo), 4);
+        let larga = r.indice_visible(Filtro::Todo, r.mas_larga(Filtro::Todo));
+        assert_eq!(larga, Some(7));
+        r.alternar_pliegue(3);
+        let larga = r.indice_visible(Filtro::Todo, r.mas_larga(Filtro::Todo));
+        assert_eq!(larga, Some(4));
     }
 }
