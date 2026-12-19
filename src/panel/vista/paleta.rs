@@ -7,7 +7,7 @@ use gpui::{
 
 use super::indicador_estado;
 use crate::panel::{Panel, modelo::Resultado};
-use crate::ui::{alfa, avatar, color, sombra_tarjeta};
+use crate::ui::{Icono, alfa, avatar, color, icono, sombra_tarjeta};
 use crate::{idioma::t, tr};
 
 const ALTO_FILA: f32 = 40.;
@@ -35,7 +35,7 @@ impl Panel {
                 .h(px(96.))
                 .text_xs()
                 .text_color(rgb(color::TENUE))
-                .child(div().text_lg().text_color(rgb(color::BORDE)).child("∅"))
+                .child(icono(Icono::Buscar, 22., rgb(color::BORDE)))
                 .child(tr!(
                     "Nada coincide con «{consulta}»",
                     "Nothing matches “{consulta}”"
@@ -91,12 +91,7 @@ impl Panel {
                                     rgb(color::BORDE_SUAVE)
                                 })
                                 .text_size(px(14.))
-                                .child(
-                                    div()
-                                        .text_size(px(16.))
-                                        .text_color(rgb(color::ACENTO_SUAVE))
-                                        .child("⌕"),
-                                )
+                                .child(icono(Icono::Buscar, 16., rgb(color::ACENTO_SUAVE)))
                                 .child(div().flex_1().min_w_0().child(self.campo_paleta.clone())),
                         )
                         .child(lista)
@@ -179,13 +174,15 @@ fn fila_paleta(r: &Resultado, elegido: bool) -> Div {
             .bg(rgb(color::ELEVADO))
             .border_1()
             .border_color(rgb(color::BORDE_SUAVE))
-            .text_size(px(11.))
-            .text_color(rgb(if elegido {
-                color::ACENTO_SUAVE
-            } else {
-                color::SECUNDARIO
-            }))
-            .child(e.icono),
+            .child(icono(
+                e.icono,
+                13.,
+                rgb(if elegido {
+                    color::ACENTO_SUAVE
+                } else {
+                    color::SECUNDARIO
+                }),
+            )),
     };
     let realce = HighlightStyle {
         color: Some(rgb(color::ACENTO_SUAVE).into()),

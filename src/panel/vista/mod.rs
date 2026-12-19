@@ -19,8 +19,8 @@ use gpui::{
 use super::{Panel, acciones::CONTEXTO, modelo::*};
 use crate::idioma::t;
 use crate::ui::{
-    Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, indicador, logo, pista,
-    sombra_tarjeta,
+    Icono, Tono, alfa, boton, caja_campo, campo::Campo, chip_de, color, icono, indicador, logo,
+    pista, sombra_tarjeta,
 };
 
 pub(super) const ANCHO_LATERAL: f32 = 248.;
@@ -33,10 +33,10 @@ impl Panel {
     pub(super) fn aviso(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let aviso = self.aviso.as_ref()?;
         let hex = aviso.tipo.color();
-        let icono = match aviso.tipo {
-            TipoAviso::Info => "i",
-            TipoAviso::Exito => "✓",
-            TipoAviso::Alerta => "!",
+        let simbolo = match aviso.tipo {
+            TipoAviso::Info => Icono::Info,
+            TipoAviso::Exito => Icono::Hecho,
+            TipoAviso::Alerta => Icono::Alerta,
         };
         let clave = aviso
             .texto
@@ -72,9 +72,7 @@ impl Panel {
                         .rounded_full()
                         .bg(alfa(hex, 0.18))
                         .text_color(rgb(hex))
-                        .text_xs()
-                        .font_weight(FontWeight::BOLD)
-                        .child(icono),
+                        .child(icono(simbolo, 11., rgb(hex))),
                 )
                 .child(
                     div()

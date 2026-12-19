@@ -6,7 +6,10 @@ use crate::{
     formato::{ruta_corta, sin_esquema},
     idioma::{self, t},
     tr,
-    ui::campo::{Campo, EventoCampo},
+    ui::{
+        Icono,
+        campo::{Campo, EventoCampo},
+    },
 };
 
 const CASTIGO_DETALLE: i32 = 15;
@@ -40,7 +43,7 @@ impl Panel {
                 titulo: p.nombre().to_string(),
                 detalle: detalle.into(),
                 proyecto: Some((p.nombre(), p.estado.clone())),
-                icono: "",
+                icono: Icono::Punto,
                 accion: AccionPaleta::IrA(p.id),
             });
         }
@@ -55,7 +58,7 @@ impl Panel {
                         "Also run “{etiqueta}” alongside"
                     ),
                     &linea,
-                    "⧉",
+                    Icono::Capas,
                     AccionPaleta::OtroALaVez(p.id),
                 ));
             }
@@ -90,7 +93,7 @@ impl Panel {
                 v.push(entrada(
                     tr!("Detener el grupo {nombre}", "Stop the {nombre} group"),
                     &orden,
-                    "■",
+                    Icono::Detener,
                     AccionPaleta::DetenerGrupo(g.id),
                 ));
             }
@@ -98,7 +101,7 @@ impl Panel {
                 v.push(entrada(
                     tr!("Arrancar el grupo {nombre}", "Start the {nombre} group"),
                     &orden,
-                    "▶",
+                    Icono::Ejecutar,
                     AccionPaleta::ArrancarGrupo(g.id),
                 ));
             }
@@ -108,7 +111,7 @@ impl Panel {
                     "Nombre, proyectos y orden de arranque",
                     "Name, projects and start order",
                 ),
-                "✎",
+                Icono::Editar,
                 AccionPaleta::EditarGrupo(g.id),
             ));
         }
@@ -119,7 +122,7 @@ impl Panel {
             entrada(
                 t("Agregar carpeta", "Add folder").into(),
                 t("Detecta cómo ejecutarla", "Detects how to run it"),
-                "+",
+                Icono::Mas,
                 AccionPaleta::Agregar,
             ),
             entrada(
@@ -128,7 +131,7 @@ impl Panel {
                     "Proyectos que arrancan juntos, cada uno cuando el anterior está listo",
                     "Projects that start together, each when the previous one is ready",
                 ),
-                "⧉",
+                Icono::Capas,
                 AccionPaleta::NuevoGrupo,
             ),
             entrada(
@@ -137,13 +140,13 @@ impl Panel {
                     "Los que tienen comando y están detenidos",
                     "Those with a command that are stopped",
                 ),
-                "▶",
+                Icono::Ejecutar,
                 AccionPaleta::EjecutarTodos,
             ),
             entrada(
                 t("Detener todos", "Stop all").into(),
                 t("Todo lo que está en marcha", "Everything that is running"),
-                "■",
+                Icono::Detener,
                 AccionPaleta::DetenerTodos,
             ),
             entrada(
@@ -153,7 +156,7 @@ impl Panel {
                     t("Mostrar las horas", "Show times").into()
                 },
                 t("Hora de llegada de cada línea", "Arrival time of each line"),
-                "◷",
+                Icono::Reloj,
                 AccionPaleta::Horas,
             ),
             entrada(
@@ -166,7 +169,7 @@ impl Panel {
                     "Aviso del escritorio cuando algo falla sin que lo veas",
                     "Desktop alert when something fails while you're not looking",
                 ),
-                "◉",
+                Icono::Campana,
                 AccionPaleta::Notificaciones,
             ),
             entrada(
@@ -187,7 +190,7 @@ impl Panel {
                     "Colores de la salida; se aplica al reiniciar el proceso",
                     "Output colors; applies when the process restarts",
                 ),
-                "◐",
+                Icono::Contraste,
                 AccionPaleta::Colores,
             ),
             entrada(
@@ -196,13 +199,13 @@ impl Panel {
                     "Todo lo que escucha en la máquina, de quién es y cómo cerrarlo",
                     "Everything listening on this machine, whose it is and how to close it",
                 ),
-                "⇄",
+                Icono::Puertos,
                 AccionPaleta::Puertos,
             ),
             entrada(
                 t("Atajos de teclado", "Keyboard shortcuts").into(),
                 t("Todos los atajos", "All the shortcuts"),
-                "?",
+                Icono::Ayuda,
                 AccionPaleta::Atajos,
             ),
         ]);
@@ -215,7 +218,7 @@ impl Panel {
                     "To use version {}",
                     a.release.version
                 ),
-                "↻",
+                Icono::Reiniciar,
                 AccionPaleta::ReiniciarApp,
             )),
             Some(a) => v.push(entrada(
@@ -228,7 +231,7 @@ impl Panel {
                     "Descarga el paquete y lo instala en una terminal",
                     "Downloads the package and installs it in a terminal",
                 ),
-                "↑",
+                Icono::Subir,
                 AccionPaleta::Actualizar,
             )),
             None => {}
@@ -240,7 +243,7 @@ impl Panel {
                 "You have version {}",
                 crate::actualizacion::VERSION
             ),
-            "↑",
+            Icono::Subir,
             AccionPaleta::BuscarActualizaciones,
         ));
 
@@ -255,7 +258,7 @@ impl Panel {
                 "Idioma de la interfaz · language",
                 "Interface language · idioma",
             ),
-            "Aa",
+            Icono::Idioma,
             AccionPaleta::Idioma(Some(otro)),
         ));
         if self.preferencias.idioma.is_some() {
@@ -270,7 +273,7 @@ impl Panel {
                     "Ahora está elegido a mano · language",
                     "Currently chosen by hand · idioma",
                 ),
-                "Aa",
+                Icono::Idioma,
                 AccionPaleta::Idioma(None),
             ));
         }
@@ -325,7 +328,7 @@ impl Panel {
                 entrada: entrada(
                     tr!("Crear la rama «{consulta}»", "Create branch “{consulta}”"),
                     &tr!("desde «{desde}»", "from “{desde}”"),
-                    "+",
+                    Icono::Rama,
                     AccionPaleta::CambiarRama {
                         proyecto: *proyecto,
                         nombre: consulta,
@@ -350,9 +353,9 @@ impl Panel {
                     etiqueta.to_string(),
                     linea,
                     match (activo == Some(linea), propio) {
-                        (true, _) => "✓",
-                        (false, true) => "✦",
-                        (false, false) => "$",
+                        (true, _) => Icono::Hecho,
+                        (false, true) => Icono::Destello,
+                        (false, false) => Icono::Terminal,
                     },
                     AccionPaleta::ElegirComando {
                         proyecto: id,
@@ -367,7 +370,7 @@ impl Panel {
                 "Escribe uno propio, p. ej. npm run dev -- --port 4000",
                 "Write your own, e.g. npm run dev -- --port 4000",
             ),
-            "+",
+            Icono::Mas,
             AccionPaleta::NuevoComando(id),
         ));
         if let Some((etiqueta, linea)) = self.otro_comando(id) {
@@ -377,7 +380,7 @@ impl Panel {
                     "Also run “{etiqueta}” alongside"
                 ),
                 &linea,
-                "⧉",
+                Icono::Capas,
                 AccionPaleta::OtroALaVez(id),
             ));
         }
@@ -385,7 +388,7 @@ impl Panel {
             v.push(entrada(
                 tr!("Editar «{}»", "Edit “{}”", c.etiqueta),
                 &c.linea,
-                "✎",
+                Icono::Editar,
                 AccionPaleta::EditarComando {
                     proyecto: id,
                     linea: c.linea.clone(),
@@ -394,7 +397,7 @@ impl Panel {
             v.push(entrada(
                 tr!("Borrar «{}»", "Delete “{}”", c.etiqueta),
                 &c.linea,
-                "×",
+                Icono::Quitar,
                 AccionPaleta::BorrarComando {
                     proyecto: id,
                     linea: c.linea.clone(),
@@ -407,7 +410,7 @@ impl Panel {
                 "Lee otra vez package.json, Cargo.toml, executor.toml…",
                 "Reads package.json, Cargo.toml, executor.toml… again",
             ),
-            "↻",
+            Icono::Reiniciar,
             AccionPaleta::Detectar(id),
         ));
         v
@@ -777,12 +780,7 @@ impl Panel {
     }
 }
 
-fn entrada(
-    titulo: String,
-    detalle: &str,
-    icono: &'static str,
-    accion: AccionPaleta,
-) -> EntradaPaleta {
+fn entrada(titulo: String, detalle: &str, icono: Icono, accion: AccionPaleta) -> EntradaPaleta {
     EntradaPaleta {
         titulo,
         detalle: detalle.to_string().into(),
@@ -801,14 +799,14 @@ fn acciones_de(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Ctrl C al proceso; si no sale, se fuerza",
                 "Ctrl C to the process; forced if it doesn't exit",
             ),
-            "■",
+            Icono::Detener,
             AccionPaleta::Detener(p.id),
         ));
     } else if let Some(comando) = p.comando_activo() {
         v.push(entrada(
             tr!("Ejecutar {nombre}", "Run {nombre}"),
             comando,
-            "▶",
+            Icono::Ejecutar,
             AccionPaleta::Ejecutar(p.id),
         ));
     }
@@ -816,7 +814,7 @@ fn acciones_de(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             tr!("Reiniciar {nombre}", "Restart {nombre}"),
             p.comando_activo().unwrap_or(""),
-            "↻",
+            Icono::Reiniciar,
             AccionPaleta::Reiniciar(p.id),
         ));
         if let Some(url) = p.direccion() {
@@ -826,7 +824,7 @@ fn acciones_de(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                     "Open {nombre} in the browser"
                 ),
                 sin_esquema(&url),
-                "↗",
+                Icono::Abrir,
                 AccionPaleta::Navegador(url.clone()),
             ));
         }
@@ -861,9 +859,9 @@ fn entradas_ramas(
             r.nombre.clone(),
             &detalle,
             match (r.actual, &r.remoto) {
-                (true, _) => "✓",
-                (false, Some(_)) => "↓",
-                (false, None) => "⑂",
+                (true, _) => Icono::Hecho,
+                (false, Some(_)) => Icono::Traer,
+                (false, None) => Icono::Rama,
             },
             AccionPaleta::CambiarRama {
                 proyecto,
@@ -901,7 +899,7 @@ fn acciones_git(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             t("Traer cambios (pull)", "Pull changes").into(),
             &format!("{detalle}{ocupado}"),
-            "⇣",
+            Icono::Traer,
             AccionPaleta::TraerCambios(p.id),
         ));
     }
@@ -918,7 +916,7 @@ fn acciones_git(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "to see what there is to pull and any new branches"
             )
         ),
-        "↻",
+        Icono::Reiniciar,
         AccionPaleta::BuscarCambios(p.id),
     ));
 }
@@ -933,7 +931,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 d.nombre,
                 d.pid
             ),
-            "⚡",
+            Icono::Rayo,
             AccionPaleta::LiberarPuerto(p.id),
         ));
     }
@@ -942,7 +940,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
             v.push(entrada(
                 t("Copiar el enlace público", "Copy the public link").into(),
                 &url,
-                "⧉",
+                Icono::Copiar,
                 AccionPaleta::CopiarEnlace(p.id),
             ));
             v.push(entrada(
@@ -951,14 +949,14 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                     "Deja de estar accesible desde internet",
                     "It stops being reachable from the internet",
                 ),
-                "⊘",
+                Icono::Prohibido,
                 AccionPaleta::CerrarEnlace(p.id),
             ));
         }
         Some(None) => v.push(entrada(
             t("Cancelar el enlace público", "Cancel the public link").into(),
             t("Todavía se está abriendo", "It's still opening"),
-            "⊘",
+            Icono::Prohibido,
             AccionPaleta::CerrarEnlace(p.id),
         )),
         None if Panel::se_puede_compartir(p) => v.push(entrada(
@@ -971,7 +969,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Un túnel de cloudflared o ngrok: cualquiera con el enlace puede abrirlo",
                 "A cloudflared or ngrok tunnel: anyone with the link can open it",
             ),
-            "⇪",
+            Icono::Compartir,
             AccionPaleta::Compartir(p.id),
         )),
         None => {}
@@ -983,7 +981,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Vuelve a ejecutar en el siguiente puerto libre después del {puerto}",
                 "Runs again on the next free port after {puerto}"
             ),
-            "⇢",
+            Icono::Derecha,
             AccionPaleta::UsarOtroPuerto(p.id),
         ));
     }
@@ -996,7 +994,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 o.nuevo,
                 o.ocupado
             ),
-            "⇠",
+            Icono::Izquierda,
             AccionPaleta::VolverAlPuerto(p.id),
         ));
     }
@@ -1005,7 +1003,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             t("Elegir comando", "Choose command").into(),
             comando,
-            "$",
+            Icono::Terminal,
             AccionPaleta::Comandos,
         ));
     }
@@ -1013,7 +1011,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         v.push(entrada(
             t("Cambiar de rama", "Switch branch").into(),
             &tr!("Ahora en «{rama}»", "Now on “{rama}”"),
-            "⑂",
+            Icono::Rama,
             AccionPaleta::Ramas,
         ));
     }
@@ -1025,7 +1023,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "{} commits to pull (git pull --ff-only)",
                 s.por_traer
             ),
-            "⇣",
+            Icono::Traer,
             AccionPaleta::TraerCambios(p.id),
         ));
     }
@@ -1034,19 +1032,19 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
         entrada(
             t("Abrir en el editor", "Open in the editor").into(),
             &ruta,
-            "✎",
+            Icono::Editor,
             AccionPaleta::Abrir(Abrir::Editor),
         ),
         entrada(
             t("Abrir una terminal", "Open a terminal").into(),
             &ruta,
-            ">_",
+            Icono::Terminal,
             AccionPaleta::Abrir(Abrir::Terminal),
         ),
         entrada(
             t("Abrir la carpeta", "Open the folder").into(),
             &ruta,
-            "▤",
+            Icono::Directorio,
             AccionPaleta::Abrir(Abrir::Carpeta),
         ),
         entrada(
@@ -1055,19 +1053,19 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
                 "Nombre, entorno y .env, cuándo está listo, reinicio automático",
                 "Name, environment and .env, when it's ready, automatic restart",
             ),
-            "⚙",
+            Icono::Ajustes,
             AccionPaleta::Ajustes,
         ),
         entrada(
             t("Ir al siguiente error", "Go to the next error").into(),
             t("En la salida del proyecto", "In the project output"),
-            "⚠",
+            Icono::Alerta,
             AccionPaleta::SiguienteError,
         ),
         entrada(
             t("Limpiar la salida", "Clear the output").into(),
             t("Vacía el registro del proyecto", "Empties the project log"),
-            "⌫",
+            Icono::Limpiar,
             AccionPaleta::Limpiar,
         ),
         entrada(
@@ -1077,7 +1075,7 @@ fn entradas_del_actual(p: &Proyecto, v: &mut Vec<EntradaPaleta>) {
             )
             .into(),
             t("Como texto, en un .log", "As text, in a .log"),
-            "⤓",
+            Icono::Guardar,
             AccionPaleta::Exportar,
         ),
     ]);

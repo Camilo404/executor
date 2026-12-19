@@ -11,7 +11,7 @@ use crate::{
     proceso::Fin,
     tr,
     ui::{
-        Icono, Tono, alfa, avatar, boton, boton_icono, color, icono, icono_grupo, indicador,
+        Icono, Tono, alfa, avatar, boton, boton_icono_suave, color, icono, icono_grupo, indicador,
         insignia, logo, pista, sombra_tarjeta,
     },
 };
@@ -181,8 +181,15 @@ impl Panel {
             })
             .child(div().flex_1())
             .child(
-                accion_lateral("nuevo-grupo", Icono::Mas, t("nuevo", "new"), color::ACENTO)
-                    .on_click(cx.listener(|this, _, window, cx| this.nuevo_grupo(window, cx))),
+                boton_icono_suave(
+                    "nuevo-grupo",
+                    Icono::Mas,
+                    22.,
+                    color::SECUNDARIO,
+                    color::ACENTO_SUAVE,
+                )
+                .tooltip(pista(t("Nuevo grupo", "New group"), None))
+                .on_click(cx.listener(|this, _, window, cx| this.nuevo_grupo(window, cx))),
             );
         Some(
             div()
@@ -273,12 +280,14 @@ impl Panel {
             )
             .when(puede_arrancar, |d| {
                 d.child(
-                    boton_icono(
+                    boton_icono_suave(
                         ("arrancar-grupo", gid),
                         Icono::Ejecutar,
                         24.,
-                        Tono::Fantasma,
+                        color::SECUNDARIO,
+                        color::VERDE,
                     )
+                    .tooltip(pista(t("Ejecutar el grupo", "Run the group"), None))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.arrancar_grupo(gid, cx);
@@ -287,11 +296,18 @@ impl Panel {
             })
             .when(puede_detener, |d| {
                 d.child(
-                    boton_icono(("detener-grupo", gid), Icono::Detener, 24., Tono::Peligro)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.detener_grupo(gid, cx);
-                        })),
+                    boton_icono_suave(
+                        ("detener-grupo", gid),
+                        Icono::Detener,
+                        24.,
+                        color::ROJO,
+                        color::ROJO,
+                    )
+                    .tooltip(pista(t("Detener el grupo", "Stop the group"), None))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.detener_grupo(gid, cx);
+                    })),
                 )
             })
             .into_any_element()
@@ -318,23 +334,27 @@ impl Panel {
             .child(div().flex_1())
             .when(hay_ejecutables && self.proyectos.len() > 1, |d| {
                 d.child(
-                    accion_lateral(
+                    boton_icono_suave(
                         "ejecutar-todos",
                         Icono::Ejecutar,
-                        t("todos", "all"),
+                        22.,
+                        color::SECUNDARIO,
                         color::VERDE,
                     )
+                    .tooltip(pista(t("Ejecutar todos", "Run all"), Some("Ctrl F5")))
                     .on_click(cx.listener(|this, _, _, cx| this.ejecutar_todos(cx))),
                 )
             })
             .when(hay_activos, |d| {
                 d.child(
-                    accion_lateral(
+                    boton_icono_suave(
                         "detener-todos",
                         Icono::Detener,
-                        t("todos", "all"),
+                        22.,
+                        color::ROJO,
                         color::ROJO,
                     )
+                    .tooltip(pista(t("Detener todos", "Stop all"), Some("Ctrl Alt F5")))
                     .on_click(cx.listener(|this, _, _, cx| this.detener_todos(cx))),
                 )
             })
@@ -437,7 +457,7 @@ impl Panel {
         {
             return None;
         }
-        let (icono, hex, titulo, detalle) = self.textos_actualizacion(a);
+        let (simbolo, hex, titulo, detalle) = self.textos_actualizacion(a);
         let acciones = self.acciones_actualizacion(a, cx);
         let se_puede_ocultar = matches!(
             a.estado,
@@ -470,10 +490,7 @@ impl Panel {
                                 .rounded_md()
                                 .bg(alfa(hex, 0.18))
                                 .text_color(rgb(hex))
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::BOLD)
-                                .font_family(self.fuente_mono.clone())
-                                .child(icono),
+                                .child(icono(simbolo, 12., rgb(hex))),
                         )
                         .child(
                             div()
@@ -517,18 +534,18 @@ impl Panel {
         )
     }
 
-    fn textos_actualizacion(&self, a: &Actualizacion) -> (&'static str, u32, String, String) {
+    fn textos_actualizacion(&self, a: &Actualizacion) -> (Icono, u32, String, String) {
         let version = &a.release.version;
         let en_marcha = self.en_marcha();
         match &a.estado {
             EstadoActualizacion::Disponible => (
-                "↑",
+                Icono::Subir,
                 color::ACENTO,
                 tr!("Executor {version} disponible", "Executor {version} is out"),
                 tr!("Tienes la {}", "You have {}", crate::actualizacion::VERSION),
             ),
             EstadoActualizacion::Descargando => (
-                "↓",
+                Icono::Traer,
                 color::ACENTO,
                 tr!("Descargando {version}…", "Downloading {version}…"),
                 if cfg!(windows) {
@@ -542,13 +559,13 @@ impl Panel {
                 .into(),
             ),
             EstadoActualizacion::Instalando(_) if cfg!(windows) => (
-                "↓",
+                Icono::Traer,
                 color::ACENTO,
                 tr!("Instalando {version}…", "Installing {version}…"),
                 t("Solo un momento", "Just a moment").into(),
             ),
             EstadoActualizacion::Instalando(_) => (
-                ">_",
+                Icono::Terminal,
                 color::AMARILLO,
                 t("Termina en la terminal", "Finish in the terminal").into(),
                 t(
@@ -558,7 +575,7 @@ impl Panel {
                 .into(),
             ),
             EstadoActualizacion::Instalada => (
-                "✓",
+                Icono::Hecho,
                 color::VERDE,
                 tr!("{version} instalada", "{version} installed"),
                 if en_marcha > 0 {
@@ -576,7 +593,7 @@ impl Panel {
                 },
             ),
             EstadoActualizacion::Error(e) => (
-                "!",
+                Icono::Alerta,
                 color::ROJO,
                 t("No se pudo actualizar", "Couldn't update").into(),
                 e.clone(),
@@ -738,7 +755,7 @@ impl Panel {
             })
             .when(activo || puede_ejecutar, |d| {
                 d.child(
-                    boton_icono(
+                    boton_icono_suave(
                         ("accion", id),
                         if activo {
                             Icono::Detener
@@ -747,11 +764,20 @@ impl Panel {
                         },
                         24.,
                         if activo {
-                            Tono::Peligro
+                            color::ROJO
                         } else {
-                            Tono::Fantasma
+                            color::SECUNDARIO
                         },
+                        if activo { color::ROJO } else { color::VERDE },
                     )
+                    .tooltip(pista(
+                        if activo {
+                            t("Detener", "Stop")
+                        } else {
+                            t("Ejecutar", "Run")
+                        },
+                        None,
+                    ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         if activo {
@@ -848,33 +874,6 @@ fn resumen_grupo(g: &Grupo, miembros: &[&Proyecto]) -> ResumenGrupo {
             punto: Some((color::VERDE, Some(1800))),
         },
     }
-}
-
-fn accion_lateral(
-    id: &'static str,
-    simbolo: Icono,
-    texto: &'static str,
-    hex: u32,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .group("accion-lateral")
-        .flex()
-        .items_center()
-        .gap_1()
-        .px_1p5()
-        .py_0p5()
-        .rounded_md()
-        .text_size(px(10.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(alfa(hex, 0.85))
-        .cursor_pointer()
-        .hover(move |s| s.bg(alfa(hex, 0.14)).text_color(rgb(hex)))
-        .child(
-            icono(simbolo, 10., alfa(hex, 0.85))
-                .group_hover("accion-lateral", move |s| s.text_color(rgb(hex))),
-        )
-        .child(texto)
 }
 
 fn subtitulo_proyecto(p: &Proyecto) -> Div {

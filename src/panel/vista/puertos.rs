@@ -6,7 +6,7 @@ use crate::idioma::t;
 use crate::panel::Panel;
 use crate::sistema::Escucha;
 use crate::tr;
-use crate::ui::{Tono, alfa, boton, chip_de, color, sombra_tarjeta, tecla};
+use crate::ui::{Icono, Tono, alfa, boton, boton_con, chip_de, color, sombra_tarjeta, tecla};
 
 impl Panel {
     pub(super) fn mapa_puertos(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -122,8 +122,9 @@ impl Panel {
                 .min_w(px(ANCHO_CERRAR))
                 .on_click(cx.listener(move |this, _, _, cx| this.cerrar_puerto(&escucha, cx)))
         });
-        let abrir = boton(
+        let abrir = boton_con(
             ("abrir-puerto", puerto as usize),
+            Icono::Abrir,
             t("Abrir", "Open"),
             Tono::Fantasma,
         )

@@ -67,6 +67,31 @@ pub fn boton_icono(
         .child(icono_de_boton(simbolo, (lado * 0.5).round(), true, tono))
 }
 
+pub fn boton_icono_suave(
+    id: impl Into<ElementId>,
+    simbolo: Icono,
+    lado: f32,
+    reposo: u32,
+    hex: u32,
+) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .group(GRUPO_BOTON)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(lado))
+        .rounded_md()
+        .cursor_pointer()
+        .hover(move |s| s.bg(alfa(hex, 0.14)))
+        .active(|s| s.opacity(0.8))
+        .child(
+            icono(simbolo, (lado * 0.5).round(), rgb(reposo))
+                .group_hover(GRUPO_BOTON, move |s| s.text_color(rgb(hex))),
+        )
+}
+
 fn icono_de_boton(simbolo: Icono, tamano: f32, habilitado: bool, tono: Tono) -> gpui::Svg {
     let (normal, encima) = if !habilitado {
         (color::TENUE, color::TENUE)

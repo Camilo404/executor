@@ -119,20 +119,20 @@ impl Panel {
     }
 
     fn registro_vacio(&self, cuerpo: Stateful<Div>, vacio_del_todo: bool) -> Stateful<Div> {
-        let (icono, texto) = match (vacio_del_todo, self.filtro) {
+        let (simbolo, texto) = match (vacio_del_todo, self.filtro) {
             (true, _) => (
-                ">_",
+                Icono::Terminal,
                 t(
                     "Sin salida todavía. Pulsa Ejecutar o F5 para iniciar.",
                     "No output yet. Press Run or F5 to start.",
                 ),
             ),
             (false, Filtro::Errores) => (
-                "✓",
+                Icono::Hecho,
                 t("No hay errores en la salida.", "No errors in the output."),
             ),
             (false, _) => (
-                "✓",
+                Icono::Hecho,
                 t(
                     "No hay avisos ni errores en la salida.",
                     "No warnings or errors in the output.",
@@ -146,13 +146,7 @@ impl Panel {
             .justify_center()
             .gap_2()
             .text_xs()
-            .child(
-                div()
-                    .text_xl()
-                    .font_family(self.fuente_mono.clone())
-                    .text_color(rgb(color::BORDE))
-                    .child(icono),
-            )
+            .child(icono(simbolo, 22., rgb(color::BORDE)))
             .child(div().text_color(rgb(color::TENUE)).child(texto))
     }
 
@@ -454,11 +448,11 @@ impl Panel {
                     ),
             )
             .child(
-                boton_barra("anterior", "↑", false)
+                boton_barra_icono("anterior", Icono::ChevronArriba, false, None)
                     .on_click(cx.listener(|this, _, _, cx| this.ir_a_coincidencia(-1, cx))),
             )
             .child(
-                boton_barra("siguiente", "↓", false)
+                boton_barra_icono("siguiente", Icono::ChevronAbajo, false, None)
                     .on_click(cx.listener(|this, _, _, cx| this.ir_a_coincidencia(1, cx))),
             )
             .child(div().flex_1())
@@ -531,7 +525,14 @@ fn fila_registro(
     actual: Option<Range<usize>>,
     medida: Medida,
 ) -> (Div, TextLayout) {
+    let separador = l.tipo == TipoLinea::Sistema && l.texto.starts_with("── ");
     let (marca, fondo, color_numero, color_texto) = match l.nivel() {
+        None if separador => (
+            alfa(color::BLANCO, 0.),
+            alfa(color::BLANCO, 0.),
+            rgb(color::LOG_NUMERO_LINEA),
+            rgb(color::LOG_TENUE),
+        ),
         None => (
             alfa(color::ACENTO, 0.8),
             alfa(color::ACENTO, 0.07),
@@ -613,7 +614,17 @@ fn fila_registro(
                 .text_color(color_numero)
                 .child(numero.to_string()),
         )
-        .child(div().text_color(color_texto).child(texto));
+        .child(div().text_color(color_texto).child(texto))
+        .when(separador, |d| {
+            d.child(
+                div()
+                    .flex_1()
+                    .min_w(px(24.))
+                    .ml_3()
+                    .h(px(1.))
+                    .bg(rgb(color::BORDE)),
+            )
+        });
     (fila, layout)
 }
 
@@ -671,15 +682,12 @@ fn estilo_clase(clase: Clase) -> HighlightStyle {
 
 fn boton_pliegue(inicio: usize, n: usize, abierto: bool, cx: &mut Context<Panel>) -> Stateful<Div> {
     let texto = if abierto {
-        tr!("▾ ocultar {n}", "▾ hide {n}")
+        tr!("ocultar {n}", "hide {n}")
     } else {
-        format!(
-            "▸ {}",
-            crate::formato::plural(
-                n,
-                t("línea más", "more line"),
-                t("líneas más", "more lines")
-            )
+        crate::formato::plural(
+            n,
+            t("línea más", "more line"),
+            t("líneas más", "more lines"),
         )
     };
     div()
@@ -696,6 +704,18 @@ fn boton_pliegue(inicio: usize, n: usize, abierto: bool, cx: &mut Context<Panel>
         .hover(|s| s.bg(alfa(color::ACENTO, 0.2)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| this.alternar_pliegue(inicio, cx)))
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(icono(
+            if abierto {
+                Icono::ChevronAbajo
+            } else {
+                Icono::ChevronDerecha
+            },
+            10.,
+            rgb(color::ACENTO_SUAVE),
+        ))
         .child(texto)
 }
 

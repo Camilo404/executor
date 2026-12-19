@@ -284,7 +284,7 @@ impl Panel {
                         .child(format!("↑{por_subir}")),
                 )
             })
-            .child(div().text_color(alfa(color::ACENTO_2, 0.6)).child("▾"))
+            .child(icono(Icono::ChevronAbajo, 10., alfa(color::ACENTO_2, 0.6)))
             .tooltip(pista(explicacion, Some("Ctrl B")))
             .on_click(cx.listener(move |this, _, window, cx| this.abrir_ramas(id, window, cx)))
     }
@@ -561,11 +561,11 @@ impl Panel {
                         .border_color(alfa(color::ACENTO, 0.5))
                 })
                 .when(propio, |d| {
-                    d.child(div().text_color(rgb(color::ACENTO_2)).child("✦"))
+                    d.child(icono(Icono::Destello, 11., rgb(color::ACENTO_2)))
                 })
                 .child(recortar(etiqueta, 22))
                 .when(cuantos > 1, |d| {
-                    d.child(div().text_color(rgb(color::TENUE)).child("▾"))
+                    d.child(icono(Icono::ChevronAbajo, 10., rgb(color::TENUE)))
                 })
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.abrir_comandos(id, window, cx)),

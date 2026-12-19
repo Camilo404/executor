@@ -18,44 +18,82 @@ pub enum Icono {
     Abrir,
     Ajustes,
     Alerta,
+    Ayuda,
     Buscar,
+    Campana,
+    Capas,
     Carpeta,
+    ChevronAbajo,
+    ChevronArriba,
+    ChevronDerecha,
     Compartir,
+    Contraste,
     Copiar,
+    Derecha,
+    Destello,
     Detener,
+    Directorio,
+    Editar,
     Editor,
     Ejecutar,
     Guardar,
     Hecho,
+    Idioma,
+    Info,
+    Izquierda,
     Limpiar,
     Mas,
+    Prohibido,
+    Puertos,
     Punto,
     Quitar,
+    Rama,
+    Rayo,
     Reiniciar,
     Reloj,
+    Subir,
     Terminal,
     Traer,
 }
 
-const TODOS: [Icono; 20] = [
+const TODOS: [Icono; 39] = [
     Icono::Abrir,
     Icono::Ajustes,
     Icono::Alerta,
+    Icono::Ayuda,
     Icono::Buscar,
+    Icono::Campana,
+    Icono::Capas,
     Icono::Carpeta,
+    Icono::ChevronAbajo,
+    Icono::ChevronArriba,
+    Icono::ChevronDerecha,
     Icono::Compartir,
+    Icono::Contraste,
     Icono::Copiar,
+    Icono::Derecha,
+    Icono::Destello,
     Icono::Detener,
+    Icono::Directorio,
+    Icono::Editar,
     Icono::Editor,
     Icono::Ejecutar,
     Icono::Guardar,
     Icono::Hecho,
+    Icono::Idioma,
+    Icono::Info,
+    Icono::Izquierda,
     Icono::Limpiar,
     Icono::Mas,
+    Icono::Prohibido,
+    Icono::Puertos,
     Icono::Punto,
     Icono::Quitar,
+    Icono::Rama,
+    Icono::Rayo,
     Icono::Reiniciar,
     Icono::Reloj,
+    Icono::Subir,
     Icono::Terminal,
     Icono::Traer,
 ];
@@ -63,6 +101,25 @@ const TODOS: [Icono; 20] = [
 impl Icono {
     fn nombre(self) -> &'static str {
         match self {
+            Icono::Ayuda => "ayuda",
+            Icono::Campana => "campana",
+            Icono::Capas => "capas",
+            Icono::Contraste => "contraste",
+            Icono::Derecha => "derecha",
+            Icono::Destello => "destello",
+            Icono::Directorio => "directorio",
+            Icono::Editar => "editar",
+            Icono::Idioma => "idioma",
+            Icono::Izquierda => "izquierda",
+            Icono::Prohibido => "prohibido",
+            Icono::Puertos => "puertos",
+            Icono::Rama => "rama",
+            Icono::Rayo => "rayo",
+            Icono::Subir => "subir",
+            Icono::ChevronAbajo => "chevron-abajo",
+            Icono::ChevronArriba => "chevron-arriba",
+            Icono::ChevronDerecha => "chevron-derecha",
+            Icono::Info => "info",
             Icono::Abrir => "abrir",
             Icono::Ajustes => "ajustes",
             Icono::Alerta => "alerta",
@@ -92,6 +149,45 @@ impl Icono {
 
     fn svg(self) -> &'static str {
         match self {
+            Icono::Ayuda => trazo!(
+                "<circle cx='12' cy='12' r='8.5'/><path d='M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01'/>"
+            ),
+            Icono::Campana => trazo!(
+                "<path d='M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z'/><path d='M10 20.5a2 2 0 0 0 4 0'/>"
+            ),
+            Icono::Capas => trazo!(
+                "<path d='m12 3.5 8.5 4.5-8.5 4.5L3.5 8z'/><path d='m3.5 12.5 8.5 4.5 8.5-4.5'/>"
+            ),
+            Icono::Contraste => trazo!(
+                "<circle cx='12' cy='12' r='8.5'/><path d='M12 3.5a8.5 8.5 0 0 1 0 17z' fill='#000' stroke='none'/>"
+            ),
+            Icono::Derecha => trazo!("<path d='M4 12h15M14 7l5 5-5 5'/>"),
+            Icono::Destello => {
+                trazo!("<path d='M12 3.5 13.8 10l6.7 2-6.7 2-1.8 6.5-1.8-6.5-6.7-2 6.7-2z'/>")
+            }
+            Icono::Directorio => trazo!(
+                "<path d='M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z'/>"
+            ),
+            Icono::Editar => trazo!("<path d='M4 20h4L19 9l-4-4L4 16z'/><path d='m13 7 4 4'/>"),
+            Icono::Idioma => trazo!(
+                "<circle cx='12' cy='12' r='8.5'/><path d='M3.5 12h17M12 3.5c2.3 2.5 3.4 5.3 3.4 8.5s-1.1 6-3.4 8.5c-2.3-2.5-3.4-5.3-3.4-8.5s1.1-6 3.4-8.5z'/>"
+            ),
+            Icono::Izquierda => trazo!("<path d='M20 12H5M10 7l-5 5 5 5'/>"),
+            Icono::Prohibido => trazo!("<circle cx='12' cy='12' r='8.5'/><path d='m6 6 12 12'/>"),
+            Icono::Puertos => {
+                trazo!("<path d='M4 8h14M14.5 4.5 18 8l-3.5 3.5M20 16H6M9.5 12.5 6 16l3.5 3.5'/>")
+            }
+            Icono::Rama => trazo!(
+                "<circle cx='6' cy='5.5' r='2'/><circle cx='6' cy='18.5' r='2'/><circle cx='18' cy='7.5' r='2'/><path d='M6 7.5v9M18 9.5a5 5 0 0 1-5 5H9a3 3 0 0 0-3 2'/>"
+            ),
+            Icono::Rayo => trazo!("<path d='M13 3 5 13.5h6L10 21l8-10.5h-6z'/>"),
+            Icono::Subir => trazo!("<path d='M12 20V5M6.5 10.5 12 5l5.5 5.5'/>"),
+            Icono::ChevronAbajo => trazo!("<path d='m6 9 6 6 6-6'/>"),
+            Icono::ChevronArriba => trazo!("<path d='m6 15 6-6 6 6'/>"),
+            Icono::ChevronDerecha => trazo!("<path d='m9 6 6 6-6 6'/>"),
+            Icono::Info => {
+                trazo!("<circle cx='12' cy='12' r='8.5'/><path d='M12 11v5.5M12 7.5h.01'/>")
+            }
             Icono::Abrir => trazo!(
                 "<path d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/>"
             ),

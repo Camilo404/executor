@@ -655,7 +655,7 @@ pub(super) struct EntradaPaleta {
     pub(super) titulo: String,
     pub(super) detalle: SharedString,
     pub(super) proyecto: Option<(SharedString, Estado)>,
-    pub(super) icono: &'static str,
+    pub(super) icono: crate::ui::Icono,
     pub(super) accion: AccionPaleta,
 }
 
