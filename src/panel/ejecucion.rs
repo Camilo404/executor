@@ -697,7 +697,7 @@ impl Panel {
                 if p.puerto_ocupado != Some(Some(puerto)) {
                     return;
                 }
-                p.dueno_puerto = dueno.filter(|d| d.grupo.is_none() || d.grupo != p.pgid);
+                p.dueno_puerto = dueno.filter(|d| p.pgid.is_none_or(|g| !d.grupos.contains(&g)));
                 cx.notify();
             })
             .ok();
@@ -1042,7 +1042,7 @@ impl Panel {
             return;
         };
         let otro = self
-            .proyecto_del_grupo(dueno.grupo)
+            .proyecto_del_grupo(&dueno.grupos)
             .filter(|q| q.id != id)
             .map(|q| (q.id, q.nombre()));
         let quien = match &otro {

@@ -31,7 +31,7 @@ pub struct Uso {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dueno {
     pub pid: i32,
-    pub grupo: Option<i32>,
+    pub grupos: Vec<i32>,
     pub nombre: String,
 }
 

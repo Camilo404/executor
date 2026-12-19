@@ -365,7 +365,7 @@ impl Panel {
         let otro = p
             .dueno_puerto
             .as_ref()
-            .and_then(|d| self.proyecto_del_grupo(d.grupo))
+            .and_then(|d| self.proyecto_del_grupo(&d.grupos))
             .map(|q| q.nombre());
         let quien = match (&p.dueno_puerto, &otro) {
             (_, Some(nombre)) => tr!(

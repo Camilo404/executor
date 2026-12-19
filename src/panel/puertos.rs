@@ -60,7 +60,7 @@ impl Panel {
         let Some(dueno) = &escucha.dueno else {
             return;
         };
-        if let Some(id) = self.proyecto_del_grupo(dueno.grupo).map(|p| p.id) {
+        if let Some(id) = self.proyecto_del_grupo(&dueno.grupos).map(|p| p.id) {
             self.detener(id, cx);
             self.repasar_puertos_ya(cx);
             return;
@@ -98,7 +98,7 @@ impl Panel {
         let dueno = escucha
             .dueno
             .as_ref()
-            .and_then(|d| self.proyecto_del_grupo(d.grupo));
+            .and_then(|d| self.proyecto_del_grupo(&d.grupos));
         let bloqueados = self
             .proyectos
             .iter()

@@ -328,8 +328,10 @@ impl Panel {
         self.proyectos.iter_mut().find(|p| p.id == id)
     }
 
-    fn proyecto_del_grupo(&self, grupo: Option<i32>) -> Option<&Proyecto> {
-        grupo.and_then(|g| self.proyectos.iter().find(|p| p.pgid == Some(g)))
+    fn proyecto_del_grupo(&self, grupos: &[i32]) -> Option<&Proyecto> {
+        grupos
+            .iter()
+            .find_map(|&g| self.proyectos.iter().find(|p| p.pgid == Some(g)))
     }
 
     fn actual(&self) -> Option<&Proyecto> {

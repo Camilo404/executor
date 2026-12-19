@@ -12,19 +12,17 @@ pub fn medir_grupos(pgids: &[i32], con_puertos: bool) -> Vec<(Option<Uso>, Optio
     let mut usos = vec![Uso::default(); pgids.len()];
     let mut miembros: Vec<Vec<i32>> = vec![Vec::new(); pgids.len()];
     let mut bufer = Vec::with_capacity(512);
-    for pid in pids() {
-        let Some(stat) = leer_stat(pid, &mut bufer) else {
-            continue;
-        };
-        let Some(k) = pgids.iter().position(|&g| g == stat.grupo) else {
-            continue;
-        };
+    let procesos: Vec<(i32, Stat)> = pids()
+        .filter_map(|pid| Some((pid, leer_stat(pid, &mut bufer)?)))
+        .collect();
+    for (pid, k) in propietarios(pgids, &procesos) {
+        let stat = &procesos[pid].1;
         let uso = &mut usos[k];
         uso.ticks += stat.ticks;
         uso.memoria += stat.rss * pagina;
         uso.procesos += 1;
         if con_puertos {
-            miembros[k].push(pid);
+            miembros[k].push(procesos[pid].0);
         }
     }
     let inodos = if con_puertos {
@@ -41,8 +39,51 @@ pub fn medir_grupos(pgids: &[i32], con_puertos: bool) -> Vec<(Option<Uso>, Optio
         .collect()
 }
 
+fn propietarios(pgids: &[i32], procesos: &[(i32, Stat)]) -> Vec<(usize, usize)> {
+    let indice: HashMap<i32, usize> = procesos
+        .iter()
+        .enumerate()
+        .map(|(i, (pid, _))| (*pid, i))
+        .collect();
+    let mut propietario: Vec<Option<Option<usize>>> = vec![None; procesos.len()];
+    let mut camino = Vec::new();
+    for inicio in 0..procesos.len() {
+        let mut i = inicio;
+        let resultado = loop {
+            if let Some(r) = propietario[i] {
+                break r;
+            }
+            let stat = &procesos[i].1;
+            if let Some(k) = pgids.iter().position(|&g| g == stat.grupo) {
+                break Some(k);
+            }
+            camino.push(i);
+            match indice.get(&stat.padre) {
+                Some(&padre)
+                    if stat.padre > 1 && camino.len() < 128 && !camino.contains(&padre) =>
+                {
+                    i = padre
+                }
+                _ => break None,
+            }
+        };
+        if propietario[i].is_none() {
+            propietario[i] = Some(resultado);
+        }
+        for j in camino.drain(..) {
+            propietario[j] = Some(resultado);
+        }
+    }
+    propietario
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, k)| Some((i, k??)))
+        .collect()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Stat {
+    padre: i32,
     grupo: i32,
     ticks: u64,
     inicio: u64,
@@ -61,12 +102,14 @@ fn interpretar_stat(stat: &[u8]) -> Option<Stat> {
     let cierre = stat.iter().rposition(|&b| b == b')')?;
     let resto = std::str::from_utf8(stat.get(cierre + 1..)?).ok()?;
     let mut campos = resto.split_ascii_whitespace();
-    let grupo = campos.nth(2)?.parse().ok()?;
+    let padre = campos.nth(1)?.parse().ok()?;
+    let grupo = campos.next()?.parse().ok()?;
     let utime: u64 = campos.nth(8)?.parse().ok()?;
     let stime: u64 = campos.next()?.parse().ok()?;
     let inicio = campos.nth(6)?.parse().ok()?;
     let rss = u64::try_from(campos.nth(1)?.parse::<i64>().ok()?).unwrap_or(0);
     Some(Stat {
+        padre,
         grupo,
         ticks: utime + stime,
         inicio,
@@ -178,8 +221,23 @@ pub fn procesos_de_grupo(pgid: i32) -> Vec<(i32, u64)> {
         .collect()
 }
 
-fn grupo_de(pid: i32) -> Option<i32> {
-    leer_stat(pid, &mut Vec::new()).map(|s| s.grupo)
+fn grupos_de(pid: i32) -> Vec<i32> {
+    let mut grupos = Vec::new();
+    let mut bufer = Vec::new();
+    let mut actual = pid;
+    for _ in 0..64 {
+        let Some(stat) = leer_stat(actual, &mut bufer) else {
+            break;
+        };
+        if !grupos.contains(&stat.grupo) {
+            grupos.push(stat.grupo);
+        }
+        if stat.padre <= 1 {
+            break;
+        }
+        actual = stat.padre;
+    }
+    grupos
 }
 
 fn puertos_de(pids: &[i32], inodos: &HashMap<u64, u16>) -> Vec<u16> {
@@ -257,7 +315,7 @@ fn dueno(pid: i32) -> Dueno {
         .unwrap_or_else(|_| format!("pid {pid}"));
     Dueno {
         pid,
-        grupo: grupo_de(pid),
+        grupos: grupos_de(pid),
         nombre,
     }
 }
@@ -298,6 +356,7 @@ mod tests {
         assert_eq!(
             interpretar_stat(stat.as_bytes()),
             Some(Stat {
+                padre: 1,
                 grupo: 999,
                 ticks: 10,
                 inicio: 5,
@@ -333,5 +392,28 @@ mod tests {
         hijo.kill().unwrap();
         hijo.wait().unwrap();
         assert!(procesos_de_grupo(pid).is_empty());
+    }
+
+    #[test]
+    fn cuenta_los_descendientes_en_otros_grupos() {
+        let stat = |padre, grupo| Stat {
+            padre,
+            grupo,
+            ticks: 0,
+            inicio: 0,
+            rss: 0,
+        };
+        let procesos = vec![
+            (10, stat(1, 10)),
+            (12, stat(11, 11)),
+            (11, stat(10, 11)),
+            (13, stat(12, 13)),
+            (20, stat(1, 20)),
+            (21, stat(20, 21)),
+            (30, stat(1, 30)),
+        ];
+        let mut asignados = propietarios(&[10, 20], &procesos);
+        asignados.sort();
+        assert_eq!(asignados, [(0, 0), (1, 0), (2, 0), (3, 0), (4, 1), (5, 1)]);
     }
 }

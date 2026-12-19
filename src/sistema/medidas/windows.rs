@@ -215,7 +215,7 @@ pub fn dueno_puerto(puerto: u16) -> Option<Dueno> {
     let (pid, _) = escuchando().into_iter().find(|&(_, p)| p == puerto)?;
     Some(Dueno {
         pid: pid as i32,
-        grupo: grupo_de(pid),
+        grupos: grupo_de(pid).into_iter().collect(),
         nombre: nombre_de_proceso(pid).unwrap_or_else(|| format!("pid {pid}")),
     })
 }
@@ -230,7 +230,7 @@ pub fn en_escucha() -> Vec<Escucha> {
                 local,
                 dueno: (pid > 4).then(|| Dueno {
                     pid: pid as i32,
-                    grupo: grupo_de(pid),
+                    grupos: grupo_de(pid).into_iter().collect(),
                     nombre: nombre_de_proceso(pid).unwrap_or_else(|| format!("pid {pid}")),
                 }),
             }),
