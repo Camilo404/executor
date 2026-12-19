@@ -563,11 +563,15 @@ impl Panel {
             TipoAviso::Info,
             cx,
         );
+        let rutas = self.rutas_git(id);
         cx.spawn(async move |this, cx| {
             let rutas_nombre = nombre.clone();
-            let resultado = cx
+            let (resultado, lectura) = cx
                 .background_executor()
-                .spawn(async move { crate::sistema::git::cambiar(&ruta, &rutas_nombre, crear) })
+                .spawn(async move {
+                    let resultado = crate::sistema::git::cambiar(&ruta, &rutas_nombre, crear);
+                    (resultado, rutas.leer())
+                })
                 .await;
             this.update(cx, |this, cx| {
                 match resultado {
@@ -591,13 +595,7 @@ impl Panel {
                         cx,
                     ),
                 }
-                for p in &mut this.proyectos {
-                    p.rama = crate::sistema::git::rama(&p.ruta);
-                }
-                if let Some(ruta) = this.proyecto(id).map(|p| p.ruta.clone()) {
-                    this.poner_estado_git(id, crate::sistema::git::estado(&ruta));
-                }
-                cx.notify();
+                this.aplicar_git(lectura, cx);
             })
             .ok();
         })

@@ -23,7 +23,7 @@ impl Panel {
         if p.comandos().next().is_none() && formulario.is_none() {
             return Some(self.banda_sin_comandos(id, cx).into_any_element());
         }
-        let instalar = p.deteccion.necesita_instalar(&p.ruta).map(|instalar| {
+        let instalar = p.instalar_pendiente().map(|instalar| {
             div().text_xs().text_color(rgb(color::AMARILLO)).child(tr!(
                 "Falta node_modules: antes se ejecuta «{instalar}»",
                 "node_modules is missing: “{instalar}” runs first"

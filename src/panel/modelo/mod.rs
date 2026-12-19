@@ -3,6 +3,7 @@ mod registro;
 pub(super) use registro::{Filtro, Linea, Registro, TipoLinea};
 
 use std::{
+    cell::Cell,
     collections::VecDeque,
     path::PathBuf,
     time::{Duration, Instant},
@@ -157,6 +158,7 @@ pub(super) struct Proyecto {
     pub(super) carpeta: SharedString,
     pub(super) alias: Option<String>,
     pub(super) deteccion: Deteccion,
+    pub(super) revision_instalar: Cell<Option<(Instant, bool)>>,
     pub(super) propios: Vec<ComandoPropio>,
     pub(super) comando: Option<String>,
     pub(super) entorno: String,
@@ -199,7 +201,57 @@ pub(super) struct Proyecto {
     pub(super) _lector: Option<Task<()>>,
 }
 
+pub(super) struct HistorialPrevio {
+    lineas: Vec<Linea>,
+    cuando: std::time::SystemTime,
+    como: String,
+}
+
+impl HistorialPrevio {
+    pub(super) fn leer(ruta: &std::path::Path, clave: Option<&str>) -> Option<Self> {
+        let anterior = historial::leer(ruta, clave).filter(|a| !a.lineas.is_empty())?;
+        let lineas = anterior
+            .lineas
+            .into_iter()
+            .map(|l| {
+                let tipo = match l.tipo {
+                    historial::Tipo::Normal => TipoLinea::Normal,
+                    historial::Tipo::Error => TipoLinea::Error,
+                    historial::Tipo::Sistema => TipoLinea::Sistema,
+                };
+                let resaltado = match tipo {
+                    TipoLinea::Sistema => Default::default(),
+                    _ => crate::salida::resaltado::analizar(&l.texto),
+                };
+                Linea::analizada(l.texto, tipo, resaltado, l.hora.into())
+            })
+            .collect();
+        Some(HistorialPrevio {
+            lineas,
+            cuando: anterior.cuando,
+            como: anterior.como,
+        })
+    }
+}
+
+const VIGENCIA_INSTALAR: Duration = Duration::from_secs(2);
+
 impl Proyecto {
+    pub(super) fn instalar_pendiente(&self) -> Option<&str> {
+        let ahora = Instant::now();
+        match self.revision_instalar.get() {
+            Some((cuando, falta)) if ahora.duration_since(cuando) < VIGENCIA_INSTALAR => {
+                self.deteccion.instalar.as_deref().filter(|_| falta)
+            }
+            _ => {
+                let instalar = self.deteccion.necesita_instalar(&self.ruta);
+                self.revision_instalar
+                    .set(Some((ahora, instalar.is_some())));
+                instalar
+            }
+        }
+    }
+
     pub(super) fn nombre(&self) -> SharedString {
         match &self.alias {
             Some(a) if !a.trim().is_empty() => a.trim().to_string().into(),
@@ -396,35 +448,23 @@ impl Proyecto {
         }
     }
 
-    pub(super) fn cargar_historial(&mut self) {
-        let Some(anterior) =
-            historial::leer(&self.ruta, self.clave.as_deref()).filter(|a| !a.lineas.is_empty())
-        else {
+    pub(super) fn poner_historial(&mut self, previo: Option<HistorialPrevio>) {
+        let Some(previo) = previo else {
             return;
         };
-        for l in anterior.lineas {
-            let tipo = match l.tipo {
-                historial::Tipo::Normal => TipoLinea::Normal,
-                historial::Tipo::Error => TipoLinea::Error,
-                historial::Tipo::Sistema => TipoLinea::Sistema,
-            };
-            let resaltado = match tipo {
-                TipoLinea::Sistema => Default::default(),
-                _ => crate::salida::resaltado::analizar(&l.texto),
-            };
-            self.registro
-                .agregar_linea(Linea::analizada(l.texto, tipo, resaltado, l.hora.into()));
+        for linea in previo.lineas {
+            self.registro.agregar_linea(linea);
         }
-        let cuando = crate::formato::fecha_corta(anterior.cuando);
+        let cuando = crate::formato::fecha_corta(previo.cuando);
         self.registro.agregar(
             tr!(
                 "── Hasta aquí, la sesión anterior · {cuando} · {} ──",
                 "── End of the previous session · {cuando} · {} ──",
-                anterior.como
+                previo.como
             ),
             TipoLinea::Sistema,
         );
-        self.anterior = Some((anterior.cuando, anterior.como));
+        self.anterior = Some((previo.cuando, previo.como));
     }
 
     pub(super) fn guardado(&self) -> ProyectoGuardado {

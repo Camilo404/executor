@@ -36,8 +36,10 @@ impl Panel {
                     let Some(mapa) = &mut this.puertos else {
                         return false;
                     };
-                    mapa.filas = Some(filas);
-                    cx.notify();
+                    if mapa.filas.as_ref() != Some(&filas) {
+                        mapa.filas = Some(filas);
+                        cx.notify();
+                    }
                     true
                 });
                 if !matches!(sigue, Ok(true)) {

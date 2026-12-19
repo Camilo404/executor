@@ -32,15 +32,12 @@ impl Senal {
         }
     }
 
-    pub fn en_linea(&self, linea: &str) -> Option<Motivo> {
+    pub fn en_linea(&self, linea: &str, minusculas: &str) -> Option<Motivo> {
         match self {
             Senal::Auto => diagnostico::extraer_url(linea)
                 .map(Motivo::Url)
-                .or_else(|| frase_de_listo(linea).then_some(Motivo::Frase)),
-            Senal::Texto(texto) => linea
-                .to_lowercase()
-                .contains(texto)
-                .then_some(Motivo::Frase),
+                .or_else(|| frase_de_listo(minusculas).then_some(Motivo::Frase)),
+            Senal::Texto(texto) => minusculas.contains(texto.as_str()).then_some(Motivo::Frase),
             Senal::Puerto(_) | Senal::Http(_) => None,
         }
     }
@@ -107,8 +104,7 @@ const COMPILADO: &[&str] = &[
     "done in ",
 ];
 
-pub fn fase(linea: &str) -> Option<Fase> {
-    let l = linea.to_lowercase();
+pub fn fase(l: &str) -> Option<Fase> {
     if COMPILADO.iter().any(|f| l.contains(f)) {
         Some(Fase::Compilado)
     } else if COMPILANDO.iter().any(|f| l.contains(f)) || l.trim_start().starts_with("compiling ") {
@@ -118,8 +114,7 @@ pub fn fase(linea: &str) -> Option<Fase> {
     }
 }
 
-pub fn frase_de_listo(linea: &str) -> bool {
-    let l = linea.to_lowercase();
+fn frase_de_listo(l: &str) -> bool {
     FRASES.iter().any(|f| l.contains(f))
         || (l.contains("started ") && l.contains(" in ") && l.contains(" seconds"))
 }
@@ -127,6 +122,12 @@ pub fn frase_de_listo(linea: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Senal {
+        fn en(&self, linea: &str) -> Option<Motivo> {
+            self.en_linea(linea, &linea.to_lowercase())
+        }
+    }
 
     #[test]
     fn lee_la_senal_de_los_ajustes() {
@@ -160,7 +161,7 @@ mod tests {
             "[12:00:00 AM] Found 0 errors. Watching for file changes.",
             "Done in 120ms.",
         ] {
-            assert!(Senal::Auto.en_linea(linea).is_some(), "{linea}");
+            assert!(Senal::Auto.en(linea).is_some(), "{linea}");
         }
         for linea in [
             "Compiling serde v1.0.200",
@@ -168,7 +169,7 @@ mod tests {
             "error: could not compile `app`",
             "GET /api 200 12ms",
         ] {
-            assert_eq!(Senal::Auto.en_linea(linea), None, "{linea}");
+            assert_eq!(Senal::Auto.en(linea), None, "{linea}");
         }
     }
 
@@ -196,14 +197,14 @@ mod tests {
             ("Failed to compile.", Some(Fase::Compilado)),
         ];
         for (linea, esperado) in angular {
-            assert_eq!(fase(linea), esperado, "{linea}");
+            assert_eq!(fase(&linea.to_lowercase()), esperado, "{linea}");
         }
     }
 
     #[test]
     fn la_url_cuenta_como_listo() {
         assert_eq!(
-            Senal::Auto.en_linea("  ➜  Local:   http://localhost:5173/"),
+            Senal::Auto.en("  ➜  Local:   http://localhost:5173/"),
             Some(Motivo::Url("http://localhost:5173/".into()))
         );
     }
@@ -212,10 +213,10 @@ mod tests {
     fn senal_propia_por_texto_o_puerto() {
         let propia = Senal::leer("Bot conectado");
         assert_eq!(
-            propia.en_linea("[INFO] BOT CONECTADO como @x"),
+            propia.en("[INFO] BOT CONECTADO como @x"),
             Some(Motivo::Frase)
         );
-        assert_eq!(propia.en_linea("Listening on :8080"), None);
-        assert_eq!(Senal::Puerto(5432).en_linea("ready in 3 ms"), None);
+        assert_eq!(propia.en("Listening on :8080"), None);
+        assert_eq!(Senal::Puerto(5432).en("ready in 3 ms"), None);
     }
 }

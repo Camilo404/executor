@@ -5,8 +5,51 @@ use gpui::{Context, PathPromptOptions};
 use super::{Panel, modelo::*};
 use crate::{config::ProyectoGuardado, deteccion, idioma::t, proceso, sistema, tr};
 
+pub(super) struct Preparado {
+    deteccion: deteccion::Deteccion,
+    rama: Option<String>,
+    historial: Option<HistorialPrevio>,
+}
+
+impl Preparado {
+    pub(super) fn de(guardado: &ProyectoGuardado) -> Self {
+        Preparado {
+            deteccion: deteccion::detectar(&guardado.ruta),
+            rama: sistema::git::rama(&guardado.ruta),
+            historial: HistorialPrevio::leer(&guardado.ruta, guardado.clave.as_deref()),
+        }
+    }
+
+    pub(super) fn todos(guardados: &[ProyectoGuardado]) -> Vec<Self> {
+        std::thread::scope(|hilos| {
+            let hilos: Vec<_> = guardados
+                .iter()
+                .map(|g| hilos.spawn(|| Preparado::de(g)))
+                .collect();
+            hilos
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        })
+    }
+}
+
 impl Panel {
     pub(super) fn crear_proyecto(&mut self, guardado: ProyectoGuardado) -> usize {
+        let preparado = Preparado::de(&guardado);
+        self.crear_preparado(guardado, preparado)
+    }
+
+    pub(super) fn crear_preparado(
+        &mut self,
+        guardado: ProyectoGuardado,
+        preparado: Preparado,
+    ) -> usize {
+        let Preparado {
+            deteccion,
+            rama,
+            historial,
+        } = preparado;
         let id = self.siguiente_id;
         self.siguiente_id += 1;
         let ruta = guardado.ruta;
@@ -14,8 +57,6 @@ impl Panel {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| ruta.display().to_string());
-        let deteccion = deteccion::detectar(&ruta);
-        let rama = sistema::git::rama(&ruta);
         let mut p = Proyecto {
             id,
             clave: guardado.clave,
@@ -23,6 +64,7 @@ impl Panel {
             carpeta: carpeta.into(),
             alias: guardado.alias,
             deteccion,
+            revision_instalar: Default::default(),
             propios: guardado.propios,
             comando: None,
             entorno: guardado.entorno,
@@ -65,7 +107,7 @@ impl Panel {
             _lector: None,
         };
         p.comando = guardado.comando.filter(|c| p.existe_comando(c));
-        p.cargar_historial();
+        p.poner_historial(historial);
         self.proyectos.push(p);
         id
     }

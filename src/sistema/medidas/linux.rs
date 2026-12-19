@@ -226,7 +226,11 @@ pub fn en_escucha() -> Vec<Escucha> {
             }),
         }
     }
-    for pid in pids() {
+    let mut sin_dueno = escuchas.len();
+    'pids: for pid in pids() {
+        if sin_dueno == 0 {
+            break;
+        }
         for inodo in sockets(pid) {
             let Some(&(puerto, _)) = sockets_en_escucha.get(&inodo) else {
                 continue;
@@ -236,6 +240,10 @@ pub fn en_escucha() -> Vec<Escucha> {
                 .find(|e| e.puerto == puerto && e.dueno.is_none())
             {
                 e.dueno = Some(dueno(pid));
+                sin_dueno -= 1;
+                if sin_dueno == 0 {
+                    break 'pids;
+                }
             }
         }
     }

@@ -85,30 +85,38 @@ impl Panel {
                 let (medidas, en_su_puerto, respuestas) = cx
                     .background_executor()
                     .spawn(async move {
-                        let pgids: Vec<i32> = grupos.iter().map(|&(_, g)| g).collect();
-                        let medidas = sistema::medir_grupos(&pgids, con_puertos);
-                        let medidas: Vec<_> = grupos
-                            .into_iter()
-                            .zip(medidas)
-                            .map(|((id, _), (uso, puertos))| (id, uso, puertos))
-                            .collect();
-                        let en_su_puerto: Vec<(usize, u16)> = esperas
-                            .into_iter()
-                            .filter_map(|(id, senal)| match senal {
-                                Senal::Puerto(n) if sistema::puerto_en_uso(n) => Some((id, n)),
-                                _ => None,
-                            })
-                            .collect();
-                        let respuestas: Vec<Sonda> = sondas
-                            .into_iter()
-                            .map(|(id, url, arrancando)| Sonda {
-                                id,
-                                codigo: sistema::http::estado(&url, LIMITE_SONDA),
-                                url,
-                                arrancando,
-                            })
-                            .collect();
-                        (medidas, en_su_puerto, respuestas)
+                        std::thread::scope(|hilos| {
+                            let sondas: Vec<_> = sondas
+                                .into_iter()
+                                .map(|(id, url, arrancando)| {
+                                    hilos.spawn(move || Sonda {
+                                        id,
+                                        codigo: sistema::http::estado(&url, LIMITE_SONDA),
+                                        url,
+                                        arrancando,
+                                    })
+                                })
+                                .collect();
+                            let pgids: Vec<i32> = grupos.iter().map(|&(_, g)| g).collect();
+                            let medidas = sistema::medir_grupos(&pgids, con_puertos);
+                            let medidas: Vec<_> = grupos
+                                .into_iter()
+                                .zip(medidas)
+                                .map(|((id, _), (uso, puertos))| (id, uso, puertos))
+                                .collect();
+                            let en_su_puerto: Vec<(usize, u16)> = esperas
+                                .into_iter()
+                                .filter_map(|(id, senal)| match senal {
+                                    Senal::Puerto(n) if sistema::puerto_en_uso(n) => Some((id, n)),
+                                    _ => None,
+                                })
+                                .collect();
+                            let respuestas: Vec<Sonda> = sondas
+                                .into_iter()
+                                .filter_map(|hilo| hilo.join().ok())
+                                .collect();
+                            (medidas, en_su_puerto, respuestas)
+                        })
                     })
                     .await;
                 if this
@@ -135,7 +143,10 @@ impl Panel {
                         .iter()
                         .map(|p| (p.id, p.ruta.clone()))
                         .collect();
-                    let actual = this.actual().map(|p| (p.id, p.ruta.clone()));
+                    let actual = this
+                        .actual()
+                        .filter(|_| this.ventana_activa)
+                        .map(|p| (p.id, p.ruta.clone()));
                     (rutas, actual)
                 }) else {
                     break;
@@ -576,15 +587,14 @@ impl Panel {
                     if error && p.falta_programa.is_none() {
                         p.falta_programa = diagnostico::programa_no_encontrado(&texto);
                     }
-                    if senal.is_some()
-                        && let Some(fase) = listo::fase(&texto)
-                    {
-                        p.compilando = fase == listo::Fase::Compilando;
-                    }
-                    if listo.is_none()
-                        && let Some(senal) = &senal
-                    {
-                        listo = senal.en_linea(&texto);
+                    if let Some(senal) = &senal {
+                        let minusculas = texto.to_lowercase();
+                        if let Some(fase) = listo::fase(&minusculas) {
+                            p.compilando = fase == listo::Fase::Compilando;
+                        }
+                        if listo.is_none() {
+                            listo = senal.en_linea(&texto, &minusculas);
+                        }
                     }
                     p.ultima_salida = Some(Instant::now());
                     let tipo = if error {
@@ -1065,7 +1075,11 @@ impl Panel {
                 cx.background_executor()
                     .timer(Duration::from_millis(100))
                     .await;
-                if !sistema::puerto_en_uso(puerto) {
+                if !cx
+                    .background_executor()
+                    .spawn(async move { sistema::puerto_en_uso(puerto) })
+                    .await
+                {
                     libre = true;
                     break;
                 }

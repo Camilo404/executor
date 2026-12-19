@@ -20,6 +20,12 @@ fn plegar(c: char) -> char {
 }
 
 pub fn puntuar(consulta: &str, texto: &str) -> Option<Coincidencia> {
+    if consulta.trim().is_empty() {
+        return Some(Coincidencia {
+            puntos: 0,
+            rangos: Vec::new(),
+        });
+    }
     let letras: Vec<(usize, char, char)> = texto
         .char_indices()
         .map(|(i, c)| (i, c, plegar(c)))

@@ -22,12 +22,41 @@ impl Panel {
         cambio
     }
 
-    fn releer_git(&mut self, id: usize, cx: &mut Context<Self>) {
-        for p in &mut self.proyectos {
-            p.rama = git::rama(&p.ruta);
+    pub(super) fn rutas_git(&self, id: usize) -> RutasGit {
+        RutasGit {
+            todas: self
+                .proyectos
+                .iter()
+                .map(|p| (p.id, p.ruta.clone()))
+                .collect(),
+            id,
         }
-        if let Some(ruta) = self.proyecto(id).map(|p| p.ruta.clone()) {
-            self.poner_estado_git(id, git::estado(&ruta));
+    }
+
+    pub(super) fn refrescar_git_actual(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.actual().filter(|p| p.rama.is_some()).map(|p| p.id) else {
+            return;
+        };
+        let rutas = self.rutas_git(id);
+        cx.spawn(async move |this, cx| {
+            let lectura = cx
+                .background_executor()
+                .spawn(async move { rutas.leer() })
+                .await;
+            this.update(cx, |this, cx| this.aplicar_git(lectura, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn aplicar_git(&mut self, lectura: LecturaGit, cx: &mut Context<Self>) {
+        for (pid, rama) in lectura.ramas {
+            if let Some(p) = self.proyecto_mut(pid) {
+                p.rama = rama;
+            }
+        }
+        if let Some(estado) = lectura.estado {
+            self.poner_estado_git(lectura.id, estado);
         }
         cx.notify();
     }
@@ -52,16 +81,20 @@ impl Panel {
             );
         }
         cx.notify();
+        let rutas = self.rutas_git(id);
         cx.spawn(async move |this, cx| {
-            let resultado = cx
+            let (resultado, lectura) = cx
                 .background_executor()
-                .spawn(async move { git::buscar(&ruta) })
+                .spawn(async move {
+                    let resultado = git::buscar(&ruta);
+                    (resultado, rutas.leer())
+                })
                 .await;
             this.update(cx, |this, cx| {
                 if let Some(p) = this.proyecto_mut(id) {
                     p.git_ocupado = false;
                 }
-                this.releer_git(id, cx);
+                this.aplicar_git(lectura, cx);
                 this.refrescar_ramas_abiertas(id, cx);
                 match resultado {
                     Ok(()) if avisar => {
@@ -114,16 +147,20 @@ impl Panel {
             cx,
         );
         cx.notify();
+        let rutas = self.rutas_git(id);
         cx.spawn(async move |this, cx| {
-            let resultado = cx
+            let (resultado, lectura) = cx
                 .background_executor()
-                .spawn(async move { git::traer(&ruta) })
+                .spawn(async move {
+                    let resultado = git::traer(&ruta);
+                    (resultado, rutas.leer())
+                })
                 .await;
             this.update(cx, |this, cx| {
                 if let Some(p) = this.proyecto_mut(id) {
                     p.git_ocupado = false;
                 }
-                this.releer_git(id, cx);
+                this.aplicar_git(lectura, cx);
                 let traido = match resultado {
                     Ok(t) => t,
                     Err(e) => {
@@ -189,4 +226,35 @@ impl Panel {
 
 fn plural_commits(n: usize) -> String {
     crate::formato::plural(n, "commit", "commits")
+}
+
+pub(super) struct RutasGit {
+    todas: Vec<(usize, std::path::PathBuf)>,
+    id: usize,
+}
+
+pub(super) struct LecturaGit {
+    ramas: Vec<(usize, Option<String>)>,
+    estado: Option<Option<Estado>>,
+    id: usize,
+}
+
+impl RutasGit {
+    pub(super) fn leer(self) -> LecturaGit {
+        let estado = self
+            .todas
+            .iter()
+            .find(|(pid, _)| *pid == self.id)
+            .map(|(_, ruta)| git::estado(ruta));
+        let ramas = self
+            .todas
+            .into_iter()
+            .map(|(pid, ruta)| (pid, git::rama(&ruta)))
+            .collect();
+        LecturaGit {
+            ramas,
+            estado,
+            id: self.id,
+        }
+    }
 }

@@ -248,9 +248,10 @@ impl Panel {
         panel.conectar_ventana(window, cx);
         panel.empezar_bandeja(cx);
         let mut al_abrir = Vec::new();
-        for guardado in config.proyectos {
+        let preparados = proyectos::Preparado::todos(&config.proyectos);
+        for (guardado, preparado) in config.proyectos.into_iter().zip(preparados) {
             let arrancar = guardado.al_abrir;
-            let id = panel.crear_proyecto(guardado);
+            let id = panel.crear_preparado(guardado, preparado);
             if arrancar {
                 al_abrir.push(id);
             }
@@ -285,9 +286,13 @@ impl Panel {
             cx.subscribe_in(&self.campo_paleta, window, Self::evento_paleta),
             cx.subscribe_in(&self.campo_entrada, window, Self::evento_entrada),
             cx.observe_window_activation(window, |this, window, cx| {
+                let antes = this.ventana_activa;
                 this.ventana_activa = window.is_window_active();
                 if this.ventana_activa {
                     this.marcar_leido();
+                    if !antes {
+                        this.refrescar_git_actual(cx);
+                    }
                 }
                 cx.notify();
             }),
