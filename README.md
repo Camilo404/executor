@@ -8,7 +8,7 @@ Add a folder and Executor works out how to run it (`pnpm run dev`, `cargo run`,
 No terminal tab per dev server, and closing Executor leaves no stray processes
 behind.
 
-![Executor running a Vite + React project, with a FastAPI service and a crashed Rust worker in the sidebar](assets/screenshot.png)
+![Executor running a Vite + React project and a FastAPI service, with a Rust worker, a Go gateway and Hugo docs stopped in the sidebar](assets/screenshot.png)
 
 ## Features
 
